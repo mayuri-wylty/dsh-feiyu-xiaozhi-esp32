@@ -100,8 +100,9 @@ L1（`raw/` + `ep/`）是唯一真相源，**不要删**；它只追加，回滚
 | 每周 | 备份 + 校验 | `mem backup` → `mem verify --dir <备份目录>` |
 | 按需 | 导出人读版 | `mem export`（episode/fact/intent 一份 JSONL） |
 
-调度器只需保证 `nightly.run()` 一天跑一次；睡眠跨天由 `nightly.catchUp()` 补，
-最多补 `brain.nightly.maxCatchUpDays` 天，不重复跑同一天。
+qq-server 心跳与宿主调度器都会在 `nightly.at`（默认 04:30）后触发 `brain nightly --catch-up`；
+两侧撞车由 nightly 的跨进程锁裁决，只跑一次。睡眠跨天由 `catchUp()` 补，
+最多补 `brain.nightly.maxCatchUpDays` 天，不重复跑同一天；失败的一天会记 `ok:false`，不自动重试。
 
 ## 7. 观测
 

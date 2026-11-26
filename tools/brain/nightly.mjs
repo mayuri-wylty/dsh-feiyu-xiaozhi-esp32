@@ -14,6 +14,7 @@
 import path from 'node:path'
 import { config } from '../lib/config.mjs'
 import { readJson, writeJsonAtomic } from './json.mjs'
+import { tryExclusive } from './store.mjs'
 import { metaDir, dayName } from './paths.mjs'
 import * as story from './story.mjs'
 import * as review from './review.mjs'
@@ -23,6 +24,7 @@ import * as dream from './dream.mjs'
 export const NIGHTLY_VERSION = 1
 
 const DEFAULT_ORDER = ['story', 'review', 'consolidate', 'dream']
+const NIGHTLY_LOCK = 'brain-nightly'
 const STEP_LAYER = { story: 'daily', review: 'review', consolidate: 'consolidate', dream: 'dream' }
 const MAX_HISTORY = 200
 
@@ -179,10 +181,19 @@ const STEPS = {
  * @param {{now?:number, chatFn?:Function|null, dryRun?:boolean, deps?:object}} [opts]
  * @returns {{ok:boolean, reason?:string, order:string[], results:Array, at:number, day:string}}
  */
-export function run({ now = Date.now(), chatFn = null, dryRun = false, deps = null } = {}) {
-  const at = Number(now) || Date.now()
+export function run(opts = {}) {
+  const at = Number(opts.now) || Date.now()
   const order = orderOf()
   if (!nightlyEnabled()) return { ok: false, reason: 'nightly-off', order, results: [], at, day: dayName(new Date(at)) }
+  // 单飞：qq-server 与宿主调度器可能同时到点，跨进程锁只放一个进来。
+  const release = tryExclusive(NIGHTLY_LOCK, { staleMs: 15 * 60_000 })
+  if (!release) return { ok: false, reason: 'busy', order, results: [], at, day: dayName(new Date(at)) }
+  try { return runUnlocked(opts) } finally { release() }
+}
+
+function runUnlocked({ now = Date.now(), chatFn = null, dryRun = false, deps = null } = {}) {
+  const at = Number(now) || Date.now()
+  const order = orderOf()
 
   const layers = layersOf()
   const results = []
@@ -217,7 +228,13 @@ export function run({ now = Date.now(), chatFn = null, dryRun = false, deps = nu
 export function catchUp({ now = Date.now(), chatFn = null, dryRun = false, deps = null } = {}) {
   const at = Number(now) || Date.now()
   if (!nightlyEnabled()) return { ok: false, reason: 'nightly-off', ran: [], skipped: [], at }
+  const release = tryExclusive(NIGHTLY_LOCK, { staleMs: 15 * 60_000 })
+  if (!release) return { ok: false, reason: 'busy', ran: [], skipped: [], at }
+  try { return catchUpUnlocked({ now: at, chatFn, dryRun, deps }) } finally { release() }
+}
 
+function catchUpUnlocked({ now = Date.now(), chatFn = null, dryRun = false, deps = null } = {}) {
+  const at = Number(now) || Date.now()
   const n = maxCatchUpDays()
   const base = new Date(at)
   const slots = []
@@ -237,7 +254,7 @@ export function catchUp({ now = Date.now(), chatFn = null, dryRun = false, deps 
       skipped.push({ day: slot.day, reason: 'done' })
       continue
     }
-    const result = run({ now: slot.at, chatFn, dryRun, deps })
+    const result = runUnlocked({ now: slot.at, chatFn, dryRun, deps })
     ran.push({ day: slot.day, ok: result.ok !== false, reason: result.reason || '', results: result.results })
   }
   return { ok: ran.every((r) => r.ok), ran, skipped, at }
