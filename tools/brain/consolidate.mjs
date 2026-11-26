@@ -81,7 +81,7 @@ export function run({ now = Date.now(), chatFn = null, dryRun = false, limit = 2
     const pending = all.filter((e) => !done.has(e.id) && Number(e.at) <= now + 60_000).slice(0, limit)
     const out = { ok: true, processed: 0, facts: { added: 0, merged: 0, rejected: 0 }, llmCalls: 0, clusters: 0 }
     if (!pending.length) {
-      setValue('consolidateAt', now)
+      if (!dryRun) setValue('consolidateAt', now)
       return out
     }
     const clusters = clusterEps(pending)
