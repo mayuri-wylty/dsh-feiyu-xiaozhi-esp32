@@ -1,8 +1,8 @@
 /**
- * 记忆页（T20）渲染测试。
+ * 记忆页（T20）渲染测试 —— 独立设置页 dsh-feiyu-memory。
  *
- * 用极小 hooks 运行时 + 假 fetch 把「大肥鱼」页真正渲染一遍，然后：
- *   · 切到「记忆」页，验证概览 chips / 模式 chip / 旧库信息；
+ * 用极小 hooks 运行时 + 假 fetch 把记忆页真正渲染一遍，然后：
+ *   · 首屏验证概览 chips / 模式 chip / 旧库信息；
  *   · 逐个切 8 个 tab：只在该 tab 首次进入时 fetch 对应 v2 视图，再点不重复拉；
  *   · 空态（还没有记录）、错误态（行内原因 + 重试）、加载骨架；
  *   · 点时间线条目打开溯源 drawer：原文 → 情景 → 故事 → 话题/事实 的缩进链，能继续跳 id；
@@ -276,10 +276,10 @@ const mod = spec.factory((n) => {
 mod.apply({
   slots: {
     inject: (_slot, fn) => fn(),
-    register: (_opts, C) => { Component = C; return () => {} },
+    register: (opts, C) => { if (opts && opts.id === 'dsh-feiyu-memory') Component = C; return () => {} },
   },
 })
-assert.equal(typeof Component, 'function', '没拿到注册的组件')
+assert.equal(typeof Component, 'function', '没拿到记忆页组件')
 
 // ── 渲染工具 ──────────────────────────────────────────────────────────────
 const flush = () => new Promise((r) => setTimeout(r, 0))
@@ -312,7 +312,6 @@ const allText = (node) => {
 }
 const byCls = (c) => collect(tree, (n) => String((n.props && n.props.className) || '').split(/\s+/).includes(c))
 const btnText = (n) => (n.children || []).filter((c) => typeof c === 'string').join('')
-const pageTab = (label) => byCls('fy-pagetab').find((n) => btnText(n) === label)
 const memTab = (label) => byCls('fy-mp-tab').find((n) => btnText(n) === label)
 const v2Calls = () => fetchCalls
   .map((url) => new URL(url, 'http://localhost'))
@@ -322,15 +321,8 @@ const countView = (view) => v2Calls().filter((c) => c.view === view).length
 const callsMatching = (pred) => v2Calls().filter(pred).length
 const click = async (node) => { await node.props.onClick(); return render() }
 
-// ── 初始：设置页不预拉记忆 ────────────────────────────────────────────────
+// ── 独立记忆页：首渲染拉概览 + 旧库 + 首个 tab（时间线）──────────────────────
 await render()
-assert.equal(v2Calls().length, 0, '没切到记忆页时不得请求 /memory/v2')
-assert.ok(allText(tree).includes('大肥鱼'), '设置页应正常渲染')
-assert.ok(pageTab('设置') && pageTab('记忆'), '页内顶部应有「设置 / 记忆」两个 tab')
-assert.equal(pageTab('设置').props['aria-selected'], 'true')
-
-// ── 切到记忆页：概览 + 旧库 + 首个 tab（时间线） ──────────────────────────────
-await click(pageTab('记忆'))
 const memText = allText(tree)
 for (const must of ['记忆', '影子模式', '今天', '全部', '待复习', '闹钟', '128', '还没有记录']) {
   if (must === '还没有记录') continue

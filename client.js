@@ -5,7 +5,7 @@
  *   · 本文件由 dsh-client-modules 通过 package.json 的 exports["./client"] +
  *     dsh.client 声明发现，用 window.__ModuleLoader__ 包装成客户端模块；
  *   · inject: ["slots"] —— 等 slots 服务就绪再 apply；
- *   · 只注册一个槽位 settings.section，于是「设置」左栏多出一行「大肥鱼」。
+ *   · 注册两个槽位 settings.section：「大肥鱼」（设置）与「大肥鱼 · 记忆」（只读记忆页）。
  *
  * 所有请求走同源 /dsh-feiyu/api/*，凭据由宿主会话自带，不需要任何 token。
  */
@@ -2367,10 +2367,9 @@ span.fy-mp-id{cursor:default}
 
 		// ===== FeiyuSection =====
 		// ── 主面板 ────────────────────────────────────────────────────────────
-		function FeiyuSection(props) {
+		function FeiyuSection() {
 			useStyles();
 
-			const [pageTab, setPageTab] = useState(props && props.initialPage === "memory" ? "memory" : "settings");
 			const [cfg, setCfg] = useState(null);
 			const [draft, setDraft] = useState(null);
 			const [voices, setVoices] = useState([]);
@@ -2701,9 +2700,8 @@ span.fy-mp-id{cursor:default}
 			const chAction = (id) => h(ChannelAction, { id: id, cx: cx, busy: busy, status: status, startNapcat: startNapcat, restartService: restartService });
 			const chTop = (id) => h(ConnTop, { id: id, cx: cx, svc: svc });
 
-			// 页内两个视图：设置（原有全部卡片）与记忆（只读八层）。只挂当前视图，避免记忆页在后台预拉数据。
-			const showSettings = pageTab !== "memory";
-			const S = (node) => (showSettings ? node : null);
+			// 设置有独立左栏入口，这里只挂设置卡片（记忆页是另一个 section，不在后台预拉数据）。
+			const S = (node) => node;
 
 			return h("div", { className: "fy-panel" },
 
@@ -2711,19 +2709,6 @@ span.fy-mp-id{cursor:default}
 				h("div", { className: "fy-hero", title: "配置文件：" + (cfgPath || "~/.dsh/feiyu.config.json") + "（面板改动即时写入，下次唤醒/重启生效）" },
 					h("div", { className: "fy-avatar" }, "🐟"),
 					h("div", { className: "fy-h1" }, "大肥鱼 · 私享版")),
-
-				// 页内顶部 tab
-				h("div", { className: "fy-pagetabs", role: "tablist" },
-					[{ id: "settings", label: "设置" }, { id: "memory", label: "记忆" }].map((item) =>
-						h("button", {
-							key: item.id, type: "button", role: "tab",
-							"aria-selected": pageTab === item.id ? "true" : "false",
-							className: "fy-pagetab" + (pageTab === item.id ? " on" : ""),
-							onClick: () => setPageTab(item.id),
-						}, item.label))),
-
-				// 记忆页（只读）
-				pageTab === "memory" ? h(MemoryPage) : null,
 
 				// 状态条（置顶）：5 通道状态点 | 演练·真发 | 体检
 				S(h(StatusBar, {
@@ -2780,6 +2765,12 @@ span.fy-mp-id{cursor:default}
 		}
 
 		// ── 客户端插件入口 ────────────────────────────────────────────────────
+		// 记忆页独立成一个设置页（只读八层），与设置页共享同一套样式。
+		function MemorySection() {
+			useStyles();
+			return h(MemoryPage);
+		}
+
 		function apply(ctx) {
 			ctx.slots.inject("settings.section", () => ctx.slots.register({
 				name: "settings.section",
@@ -2787,6 +2778,12 @@ span.fy-mp-id{cursor:default}
 				order: 460,
 				label: () => "大肥鱼",
 			}, FeiyuSection));
+			ctx.slots.inject("settings.section", () => ctx.slots.register({
+				name: "settings.section",
+				id: "dsh-feiyu-memory",
+				order: 461,
+				label: () => "大肥鱼 · 记忆",
+			}, MemorySection));
 		}
 
 		exports.name = name;

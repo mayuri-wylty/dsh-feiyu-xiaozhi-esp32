@@ -148,10 +148,10 @@ const mod = spec.factory((n) => {
 mod.apply({
   slots: {
     inject: (_slot, fn) => fn(),
-    register: (_opts, C) => { Component = C; return () => {} },
+    register: (opts, C) => { if (opts && opts.id === 'dsh-feiyu') Component = C; return () => {} },
   },
 })
-assert.equal(typeof Component, 'function', '没拿到注册的组件')
+assert.equal(typeof Component, 'function', '没拿到设置页组件')
 
 // ── 渲染直到稳定（数据回来后会有一次重渲染）────────────────────────────────
 const flush = () => new Promise((r) => setTimeout(r, 0))
@@ -184,7 +184,7 @@ const allText = (node) => {
 
 assert.ok(!dump.includes('载入失败'), '不该走到错误态：' + allText(tree).slice(0, 200))
 const text = allText(tree)
-for (const must of ['大肥鱼', '设置', '记忆', '演练', '真发', '体检', '主人', '音色', '微信', '作息', '角色设定']) {
+for (const must of ['大肥鱼', '演练', '真发', '体检', '主人', '音色', '微信', '作息', '角色设定']) {
   assert.ok(text.includes(must), '缺少区块：' + must)
 }
 for (const must of ['3082864371', 'sunshine_girl', '20:00', '生物钟 运行中']) {

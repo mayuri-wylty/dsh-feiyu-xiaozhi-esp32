@@ -116,14 +116,21 @@ const ctx = {
 }
 
 mod.apply(ctx)
-assert.equal(registered.length, 1, '应该只注册一个槽位')
+assert.equal(registered.length, 2, '应注册「大肥鱼」与「大肥鱼 · 记忆」两个槽位')
 
-const { spec, Component } = registered[0]
-assert.equal(spec.name, 'settings.section')
-assert.equal(spec.id, 'dsh-feiyu', '二建插件的槽位 id 必须全局唯一')
-assert.equal(typeof spec.label, 'function')
-assert.equal(spec.label(), '大肥鱼')
-assert.equal(typeof spec.order, 'number')
+const settingsEntry = registered.find((r) => r.spec.id === 'dsh-feiyu')
+const memoryEntry = registered.find((r) => r.spec.id === 'dsh-feiyu-memory')
+assert.ok(settingsEntry && memoryEntry, '两个槽位 id 必须都在')
+for (const { spec } of registered) {
+  assert.equal(spec.name, 'settings.section')
+  assert.equal(typeof spec.label, 'function')
+  assert.equal(typeof spec.order, 'number')
+}
+assert.equal(settingsEntry.spec.label(), '大肥鱼')
+assert.equal(memoryEntry.spec.label(), '大肥鱼 · 记忆')
+assert.ok(memoryEntry.spec.order > settingsEntry.spec.order, '记忆页排在设置页之后')
+
+const { spec, Component } = settingsEntry
 
 // —— 首次渲染（loading 态，不发请求）——
 const firstTree = Component({ close: () => {} })

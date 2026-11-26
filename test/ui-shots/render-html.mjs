@@ -10,7 +10,7 @@
  * 用法：node test/ui-shots/render-html.mjs [--out <name>] [--dir <outDir>] [--conn loggedIn|loggedOut|probeFailed|douyinWaiting] [--view settings|memory] [--expand]
  *   --out     输出文件名（不含 .html），默认 current
  *   --dir     输出目录，默认 test/ui-shots/out
- *   --view    渲染哪个页内视图：settings（默认）| memory（记忆页）
+ *   --view    渲染哪个设置页：settings（默认）| memory（记忆页）
  *   --expand  额外塞一段 CSS 展开所有折叠分组（只影响截图观感，不改 DOM 结构）
  *   React 位置：环境变量 UI_SHOTS_REACT_DIR（含 node_modules/react 的目录，或 node_modules 本身）；
  *   未设置时回退到仓库外的 D:\AI_Code\_tmp_react。
@@ -156,8 +156,10 @@ const mod = spec.factory((n) => {
   if (n === 'react') return react
   throw new Error('未预期的 require：' + n)
 })
-mod.apply({ slots: { inject: (_s, fn) => fn(), register: (_o, C) => { Component = C; return () => {} } } })
-if (typeof Component !== 'function') throw new Error('没拿到注册的组件')
+const components = {}
+mod.apply({ slots: { inject: (_s, fn) => fn(), register: (o, C) => { components[o.id] = C; return () => {} } } })
+Component = view === 'memory' ? components['dsh-feiyu-memory'] : components['dsh-feiyu']
+if (typeof Component !== 'function') throw new Error('没拿到注册的组件：' + view)
 
 // ── 渲染到稳定 ────────────────────────────────────────────────────────────
 const tick = () => new Promise((r) => setImmediate(r))
@@ -168,7 +170,7 @@ for (; passes < 25; passes++) {
   cur = null
   dirty = false
   pendingEffects = []
-  html = renderToStaticMarkup(react.createElement(Component, { close() {}, initialPage: view === 'memory' ? 'memory' : undefined }))
+  html = renderToStaticMarkup(react.createElement(Component, { close() {} }))
   const effs = pendingEffects
   pendingEffects = []
   for (const run of effs) { ranEffects++; run() }
