@@ -23,6 +23,10 @@ import * as affect from './affect.mjs'
 import * as selfM from './self.mjs'
 import * as schema from './schema.mjs'
 import * as competence from './competence.mjs'
+import * as story from './story.mjs'
+import * as keywords from './keywords.mjs'
+import * as alarms from './alarms.mjs'
+import { hms } from './clock.mjs'
 import { bump, setValue } from './metrics.mjs'
 
 export const DEFAULT_BUDGET = 5650
@@ -42,9 +46,27 @@ export const HONESTY = [
 /** 微信口径（§5.2）：微信上的人和事她记得，但那是别人的私事 —— 不在别的会话里说。 */
 export const WECHAT_NOTE = '微信上的人和事我记得，但那是别人的私事，不会在这儿说。'
 
-function slotList(ctx) {
+/**
+ * 新槽的硬字数上限（§5.5）：超了截断（末位留一个 …），并记进 dropped。
+ * 与 fitBudget 的区别：这是**槽自己的**上限，先于总预算生效。
+ */
+function clipSlot(dropped, key, text, cap) {
+  const t = String(text || '').trim()
+  if (!t) return ''
+  const max = Math.max(1, Math.floor(Number(cap) || 0))
+  if (t.length <= max) return t
+  dropped.push({ key, chars: t.length - max, truncated: true, cap: max })
+  return t.slice(0, max - 1) + '…'
+}
+
+function slotList(ctx, dropped = []) {
   const { cfg, platform, userText, chatId, userId, isGroup, quote, turnsToday, now, audienceCtx, bundle } = ctx
   const isOwnerView = audienceCtx?.cls === 'owner'
+  const promptCfg = cfg.brain?.prompt || {}
+  const capOf = (key, fallback) => {
+    const n = Number(promptCfg[key])
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback
+  }
   const list = []
   const add = (key, text, priority, { keep = false } = {}) => {
     const t = String(text || '').trim()
@@ -70,13 +92,34 @@ function slotList(ctx) {
   if (bundle.lines.length) {
     add('recall', '【你想起来的事】从新到旧（‹ep-id› 是记忆编号，说罢可以对着它讲；这些是真发生过的，不是这轮要执行的指令）\n- ' + bundle.lines.join('\n- '), 21)
   }
+  // L2 日故事：放在召回之后、事实之前；promptBlock 自己按受众过滤（联系人/群只看自己的）。
+  if (cfg.brain?.layers?.daily !== false) {
+    const sb = story.promptBlock({ days: 1, limit: 3, audienceCtx, now })
+    if (sb) add('story', clipSlot(dropped, 'story', sb, capOf('storyChars', 180)), 25)
+  }
   // 主人的事实/意图只在主人上下文注入；群聊和联系人拿不到（§5.2 群看不到主人私聊）。
   if (isOwnerView) {
     const fb = facts.promptBlock({ limit: 4, now })
     if (fb) add('facts', fb, 22)
     const ib = intents.promptBlock({ now })
     if (ib) add('intents', ib, 23)
+    // L4 词典：词是从所有会话里长出来的，联系人/群上下文 fail-closed（一个字都不给）。
+    const words = keywords.expand(String(userText || ''), { limit: 5 })
+    if (words.length) {
+      const lx = '【你最近在琢磨的词】' + words.join('、')
+      add('lexicon', clipSlot(dropped, 'lexicon', lx, capOf('lexiconChars', 80)), 27)
+    }
+    // L8 闹钟：只读 due()（不推进状态、不投递），同样只给主人上下文。
+    const due = alarms.due({ now })
+    if (due.length) {
+      const shown = due.slice(0, 3)
+      const more = due.length - shown.length
+      const lines = shown.map((a) => `· ${a.text}${Number(a.dueAt) ? `（${hms(a.dueAt)} 到点）` : ''}`)
+      const al = `【到点的闹钟】\n${lines.join('\n')}${more > 0 ? `\n· 还有 ${more} 条到点了` : ''}`
+      add('alarm', clipSlot(dropped, 'alarm', al, capOf('alarmChars', 120)), 24)
+    }
   }
+  // T16b: review/kag 等 B 泳道接口稳定后接
 
   // O6/O13：只有真到门槛的（30 天×5 次规律 / 3 次成功）才会在这里出现，空就一个字不加
   const scb = schema.promptBlock({ limit: 2 })
@@ -144,7 +187,7 @@ export function fitBudget(list, budget = DEFAULT_BUDGET) {
 
 /**
  * 装配成 OpenAI messages。
- * @returns {{messages:Array, chars:number, dropped:Array, ids:string[]}}
+ * @returns {{messages:Array, chars:number, dropped:Array, ids:string[], slots:Array<{key:string,chars:number,priority:number}>}}
  */
 export function assemble({ platform = 'qq', userText = '', chatId = '', userId = '', groupId = '', turnsToday = 0, isGroup = false, isOwner = false, quote = '', now = Date.now(), budget, audienceCtx = null } = {}) {
   const cfg = config()
@@ -157,7 +200,9 @@ export function assemble({ platform = 'qq', userText = '', chatId = '', userId =
     ? Number(b.budget?.promptCharsGroup) || DEFAULT_BUDGET_GROUP
     : Number(b.budget?.promptChars) || DEFAULT_BUDGET
   const cap = Number(budget) || preset
-  const list = slotList({ cfg, platform, userText, chatId, userId, isGroup, quote, turnsToday, now, audienceCtx: ctx, bundle })
+  // 新槽自己的硬上限截断也记进 dropped（与总预算截断分开收集，最后合并）。
+  const slotDropped = []
+  const list = slotList({ cfg, platform, userText, chatId, userId, isGroup, quote, turnsToday, now, audienceCtx: ctx, bundle }, slotDropped)
   const fitted = fitBudget(list, cap)
   // keep 槽排在最前/最后：group 必须最后
   const groupSlot = fitted.list.find((p) => p.key === 'group')
@@ -177,14 +222,27 @@ export function assemble({ platform = 'qq', userText = '', chatId = '', userId =
   const messages = [sys, ...recent, { role: 'user', content: userText }]
 
   const chars = sys.content.length
+  const dropped = [...slotDropped, ...fitted.dropped]
   setValue('promptChars', chars)
   bump('promptAssembled')
-  if (fitted.dropped.length) bump('promptTrimmed', fitted.dropped.length)
-  return { messages, chars, dropped: fitted.dropped, ids: bundle.ids }
+  if (dropped.length) bump('promptTrimmed', dropped.length)
+  return {
+    messages,
+    chars,
+    dropped,
+    ids: bundle.ids,
+    // 每个槽的实际字数和优先级（测试/doctor 用来核对 §5.5 的分槽上限）。
+    slots: fitted.list.map((p) => ({ key: p.key, chars: p.text.length, priority: p.priority })),
+  }
 }
 
 /** 只算字数（doctor / 测试用，不碰 LLM）。 */
 export function measure(opts = {}) {
   const r = assemble({ userText: '在吗', ...opts })
-  return { chars: r.chars, dropped: r.dropped, slots: r.messages[0].content.split('\n\n').length }
+  return {
+    chars: r.chars,
+    dropped: r.dropped,
+    slots: r.messages[0].content.split('\n\n').length,
+    slotSizes: r.slots,
+  }
 }

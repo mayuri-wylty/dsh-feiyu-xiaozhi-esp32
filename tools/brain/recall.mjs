@@ -11,6 +11,7 @@ import { search as indexSearch } from './index-inv.mjs'
 import * as facts from './facts.mjs'
 import * as intents from './intents.mjs'
 import * as affect from './affect.mjs'
+import * as review from './review.mjs'
 import * as visibility from './visibility.mjs'
 import { appendJsonl } from './json.mjs'
 import { recallsPath } from './paths.mjs'
@@ -195,6 +196,16 @@ export function bundle({
   for (const { ep, score } of found.items) {
     lines.push(`${renderLine(ep, now)}  ‹${ep.id}·${score.toFixed(2)}›`)
     ids.push(ep.id)
+  }
+  // L6：真的被想起来 → 强化一次（同一 id 30 分钟内不重复写盘）。
+  if (ids.length) {
+    try {
+      const fresh = ids.filter((id) => {
+        const st = review.stateOf(id)
+        return !st?.lastHit || now - Number(st.lastHit) > 30 * 60_000
+      })
+      if (fresh.length) review.touch(fresh, { grade: 4, now })
+    } catch { /* 强化失败不影响这轮召回 */ }
   }
   // 事实也按受众过滤：s='owner' 只给 owner 上下文，群/联系人上下文一条主人事实都拿不到。
   const factRows = (() => {
