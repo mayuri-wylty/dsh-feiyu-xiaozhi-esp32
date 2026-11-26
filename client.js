@@ -261,12 +261,7 @@ textarea.fy-input{width:100%;min-height:136px;resize:vertical;line-height:1.65;f
 .fy-field .fy-btn,.fy-field .fy-tag{white-space:nowrap;flex:none}
 .fy-conn-cap{font-size:12px}
 .fy-esp32-sec{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,#8b95a5)}
-/* ── T20：记忆页（页内顶部 tab + 只读八层）── */
-.fy-pagetabs{display:flex;align-self:flex-start;width:100%;gap:2px;border-bottom:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 14%,transparent))}
-.fy-pagetab{background:transparent;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:7px 14px;font:inherit;font-size:13px;
-  color:var(--dsw-alias-label-secondary,#8b95a5);cursor:pointer}
-.fy-pagetab:hover{color:var(--dsw-alias-label-primary,inherit)}
-.fy-pagetab.on{color:var(--dsw-alias-label-primary,inherit);font-weight:600;border-bottom-color:var(--dsw-alias-brand-primary,#3b6cf6)}
+/* ── T20：记忆页（独立设置页 + 只读八层）── */
 .fy-mp{display:flex;flex-direction:column;gap:12px;min-width:0}
 .fy-mp-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px}
 .fy-mp-title{font-size:15px;font-weight:600}
