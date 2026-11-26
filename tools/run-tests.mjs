@@ -42,6 +42,7 @@ const TESTS = [
   'produce-plan-test.mjs',
   'wanvid-test.mjs',
   // 脑（v3）：事件/巩固/装配/意图/隔离 —— 这五套挂了就别切 live
+  'brain-contract-test.mjs',
   'brain-event-test.mjs',
   'brain-consolidate-test.mjs',
   'brain-prompt-test.mjs',

@@ -316,13 +316,54 @@ export const DEFAULTS = {
     liveChats: [],                  // 空 = livePlatforms 里的私聊全切；填了就只切这几个 chatId
     liveGroups: [],                 // 群聊要逐群切（群里的对照最要紧）：填 chatId 才走新装配
     executor: 'promises',           // promises=旧账本执行 | intents=脑的意图账本执行（S4）
-    ownerIds: [],                   // 主人 QQ/uid（空 = 私聊一律当主人；群友永远不是主人）
+    ownerIds: [],                   // 主人 QQ/uid（微信里不填就永远当联系人不当主人）
     consolidateAt: '04:30',         // 每天巩固时刻（睡过头靠 shouldConsolidate + 子进程补）
-    budget: { promptChars: 5650, consolidateCalls: 6, consolidateTokens: 40000 },
+    budget: { promptChars: 5650, promptCharsGroup: 4800, consolidateCalls: 6, consolidateTokens: 40000 },
     recall: { weights: {} },        // 空 = 用 brain/recall.mjs 的校准值（10-29 量过：Recall@6 0.875）
     claim: { enabled: true },       // 声称-证据闸（只在 live 模式下真的改口）
-    wechatIsolated: true,           // 微信独立代理：不写、不读、不进叙事（I7）
+    wechatIsolated: false,          // 兼容字段（已失效）；真正的开关是 wechat.mode
     task: { enabled: true, pollSec: 20, maxPerTick: 1 }, // 身体/工具协议：认领队列里的活
+
+    // ── v4 八层记忆（11-26）────────────────────────────────────────────
+    // 隐私：标签在写入时打（vis），读取按受众过滤；live 必须有主人名单，否则 fail-closed。
+    privacy: {
+      requireOwnerIdsForLive: true,   // live 前 ownerIds 必须非空
+      groupSeesOwnerPrivate: false,   // 群聊永远看不到主人私聊（硬锁，代码里不读配置也不能放开）
+    },
+    // 微信：全部纳入统一脑，但跨联系人硬隔离（见 visibility.mjs）。
+    wechat: {
+      mode: 'audience',               // audience | off（off=回滚到"入口拒收"）
+      source: 'tail',                 // tail=Node 侧跟读 per-wxid JSONL（不改生产 Python）
+      pollSec: 15,
+      ownerSeesAllContacts: true,     // 主人私聊能回忆所有联系人（联系人之间仍然互不可见）
+      crossContact: false,            // 硬锁：联系人 A 的内容永不出现在 B 的上下文
+      shareToGroups: false,
+      shareToPublic: false,
+      allowLLM: 'per-contact',        // per-contact=L2/L7 按联系人生成，不跨人拼提示
+    },
+    // 两代共存：dual=双写（旧文件继续投影）｜brain=只写脑｜legacy=回滚
+    compat: { mode: 'dual', legacyReads: true, legacyWrites: true, qqSummary: 'legacy' },
+    // 逐层 kill switch：关掉哪层就只停哪层，其他层照常。
+    layers: {
+      raw: true, daily: true, monthly: true, lexicon: true,
+      kag: true, vector: false, review: true, dream: true, alarms: true,
+    },
+    daily: { at: '03:40', llm: false, maxChars: 800, maxThreads: 8 },
+    monthly: { tailLines: 40 },
+    lexicon: { maxTerms: 5000, topK: 8, maxTopics: 500, maxLinksPerEp: 12, rebuildDaily: true },
+    kag: { maxHops: 2, maxItems: 6, maxChars: 600 },
+    vector: {
+      enabled: false, provider: 'hash', dim: 128, topK: 12, weight: 0,
+      http: { base_url: '', api_key: '', model: '' },
+    },
+    review: {
+      at: '04:10', dailyMax: 40, intervalsDays: [1, 2, 4, 8, 16, 32, 64, 128],
+      hitTop: 6, decayPerDay: 0.97, minStrength: 0.05, maxStrength: 3, capDays: 180,
+    },
+    dream: { at: '04:50', llm: false, days: 7, journalLines: 12, maxItems: 20, promptInjection: false },
+    alarms: { checkEverySec: 60, graceMin: 90, patrolAfterMin: 180, maxCatchUp: 5, channel: 'qq-owner' },
+    nightly: { enabled: true, order: ['story', 'review', 'consolidate', 'dream'], maxCatchUpDays: 7 },
+    prompt: { storyChars: 180, lexiconChars: 80, reviewChars: 80, alarmChars: 120, kagChars: 600 },
   },
 
   // ── 小智 ESP32 第五通道（10-30）：契约见 lib/esp32/contracts.js ─────────────

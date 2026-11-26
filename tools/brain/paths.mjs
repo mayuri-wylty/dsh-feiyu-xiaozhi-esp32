@@ -65,3 +65,61 @@ export const diaryPath = (date = new Date()) => {
   return path.join(consDir(), `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.md`)
 }
 export const workingPath = (chatId) => path.join(workDir(), String(chatId || 'misc').replace(/[^\w.-]/g, '_') + '.json')
+
+/* ── v4 八层：新增目录（旧文件一个都不动） ─────────────────────────────── */
+
+const pad = (n) => String(n).padStart(2, '0')
+const asDate = (d) => (d instanceof Date ? d : new Date(d ?? Date.now()))
+
+/** 日键：2026-11-26（raw / story / dream 的文件名）。 */
+export const dayName = (date = new Date()) => {
+  const d = asDate(date)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/** 月键：2026-11（ep / journal 的分片名）。 */
+export const monthName = (date = new Date()) => {
+  const d = asDate(date)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`
+}
+
+/** L1 原文：brain/raw/YYYY-MM-DD.jsonl（不可变，可追溯）。 */
+export const rawDir = () => path.join(BRAIN(), 'raw')
+export const rawFile = (date = new Date()) => path.join(rawDir(), `${dayName(date)}.jsonl`)
+
+/** L2 日故事：brain/story/YYYY-MM-DD.json。 */
+export const storyDir = () => path.join(BRAIN(), 'story')
+export const storyFile = (day = dayName()) => path.join(storyDir(), `${dayName(day)}.json`)
+
+/** L3 月志：brain/journal/YYYY-MM.jsonl + 派生 .md（名字避开 intent 的 journalPath）。 */
+export const monthJournalDir = () => path.join(BRAIN(), 'journal')
+export const monthJournalFile = (month = monthName()) => path.join(monthJournalDir(), `${monthName(month)}.jsonl`)
+export const monthJournalMd = (month = monthName()) => path.join(monthJournalDir(), `${monthName(month)}.md`)
+
+/** L4 词典 / 话题树 / 实体 / 原文链接（index 目录原本就是给派生物的）。 */
+export const termsPath = () => path.join(indexPath(), 'terms.json')
+export const topicsPath = () => path.join(indexPath(), 'topics.json')
+export const topicLinksPath = () => path.join(indexPath(), 'topic-links.jsonl')
+export const entityIndexPath = () => path.join(indexPath(), 'entities.json')
+
+/** L5 向量（可选，默认关）：brain/index/vector/YYYY-MM.jsonl。 */
+export const vectorDir = () => path.join(indexPath(), 'vector')
+export const vectorFile = (month = monthName()) => path.join(vectorDir(), `${monthName(month)}.jsonl`)
+
+/** L5 KAG 图：brain/kag/graph.json。 */
+export const kagDir = () => path.join(BRAIN(), 'kag')
+export const kagGraphPath = () => path.join(kagDir(), 'graph.json')
+
+/** L7 梦境：brain/dream/YYYY-MM-DD.md + items.jsonl。 */
+export const dreamDir = () => path.join(BRAIN(), 'dream')
+export const dreamFile = (day = dayName()) => path.join(dreamDir(), `${dayName(day)}.md`)
+export const dreamItemsPath = () => path.join(dreamDir(), 'items.jsonl')
+
+/** L8 闹钟：brain/alarm/alarms.json + fires.jsonl。 */
+export const alarmDir = () => path.join(BRAIN(), 'alarm')
+export const alarmsPath = () => path.join(alarmDir(), 'alarms.json')
+export const alarmFiresPath = () => path.join(alarmDir(), 'fires.jsonl')
+
+/** L1 消费游标改名（两阶段消费：ack 才推进）。 */
+export const rawAckPath = (file) => path.join(inboxDir(), '.ack-' + path.basename(String(file)).replace(/\.jsonl$/i, '') + '.json')
+export const deadDir = () => path.join(inboxDir(), '.dead')
