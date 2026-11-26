@@ -50,6 +50,7 @@ const COMMANDS = {
   binge: '看番/看剧（真的看完一集）：binge --search "番名" | binge --show "番名" --ep 2 --go | binge --bvid BV1xx --go | binge --list',
   promises: '承诺账本：promises（列）| promises done <id> | promises fail <id> "为什么" | promises --due（到点的）',
   brain: '脑（v3）：brain doctor（8 条不变量体检）| brain stats | brain recall "线索" | brain consolidate [--llm] [--dry] | brain intents | brain facts | brain migrate [owner|lore|all] | brain eval [--calibrate] | brain self | brain emit "…" | brain tick',
+  alarm: '闹钟（L8）：alarm list | add "…" [--at 19:30] | ack <id> | check | patrol | stats',
 }
 
 const cmd = process.argv[2]

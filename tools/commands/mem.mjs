@@ -6,6 +6,7 @@
 //   node feiyu.mjs mem recall  --query "上次说想养猫"
 //   node feiyu.mjs mem old | stats
 import * as memory from '../lib/memory.mjs'
+import * as backup from '../brain/backup.mjs'
 import { config } from '../lib/config.mjs'
 
 function arg(argv, name) {
@@ -72,6 +73,31 @@ export function run(argv = []) {
     const r = memory.recallAll(chatId, { hours: Number(arg(argv, '--hours') || 12), max: Number(arg(argv, '--max') || 12) })
     if (!r.lines.length) { console.log('（这块是空的）'); return }
     for (const l of r.lines) console.log('· ' + l)
+    return
+  }
+  // 备份 / 导出 / 校验（T23）：记忆是删了就没了的东西
+  if (cmd === 'backup') {
+    const r = backup.backup({ dest: arg(argv, '--out') })
+    if (!r.ok) { console.error('✗ 备份失败：' + r.error); process.exit(1) }
+    console.log(`✓ 备份到 ${r.dir}（${r.files} 个文件 / ${(r.bytes / 1048576).toFixed(1)}MB）`)
+    return
+  }
+  if (cmd === 'export') {
+    const r = backup.exportAll({ out: arg(argv, '--out') })
+    if (!r.ok) { console.error('✗ 导出失败：' + r.error); process.exit(1) }
+    console.log(`✓ 导出 ${r.episodes} 条情景到 ${r.file}`)
+    return
+  }
+  if (cmd === 'verify') {
+    const dir = arg(argv, '--dir') || arg(argv, '--out')
+    if (!dir) { console.error('用法：node feiyu.mjs mem verify --dir <备份目录>'); process.exit(2) }
+    const r = backup.verify({ dir })
+    if (!r.ok) {
+      console.error(`✗ 校验失败：缺 ${r.missing.length} / 不一致 ${r.mismatched.length}${r.error ? '（' + r.error + '）' : ''}`)
+      for (const f of [...r.missing, ...r.mismatched].slice(0, 10)) console.error('  · ' + f)
+      process.exit(1)
+    }
+    console.log(`✓ 校验通过：${r.checked} 个文件 sha1 一致`)
     return
   }
   // stats

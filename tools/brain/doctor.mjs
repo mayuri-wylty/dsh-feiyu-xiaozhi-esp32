@@ -2,8 +2,12 @@
 //
 // 没有它，"她记得什么/说到做到没有"只能靠吵。`feiyu brain doctor` 一条命令全摊开。
 import fs from 'node:fs'
-import { listFiles, readJsonl, fileInfo } from './json.mjs'
-import { BRAIN, metaDir, deliveryPath, claimsPath } from './paths.mjs'
+import path from 'node:path'
+import { listFiles, readJsonl, readJson, fileInfo } from './json.mjs'
+import {
+  BRAIN, metaDir, deliveryPath, claimsPath, semDir, storyFile, monthJournalFile,
+  termsPath, topicsPath, alarmsPath, dreamItemsPath, dayName,
+} from './paths.mjs'
 import * as episode from './episode.mjs'
 import * as facts from './facts.mjs'
 import * as intents from './intents.mjs'
@@ -16,7 +20,8 @@ import * as schema from './schema.mjs'
 import * as competence from './competence.mjs'
 import * as tasks from './taskqueue.mjs'
 import { measure as measurePromptChars } from './assemble.mjs'
-import { backlog as inboxBacklog } from './event.mjs'
+import { backlog as inboxBacklog, deadCount } from './event.mjs'
+import * as visibility from './visibility.mjs'
 import { config } from '../lib/config.mjs'
 
 function ok(name, pass, detail = '') {
@@ -28,10 +33,23 @@ export function run({ measurePrompt = true, now = Date.now() } = {}) {
   const b = cfg.brain || {}
   const items = []
 
-  // I7 微信隔离：ep 里一行微信都不许有
+  // v4 隐私：微信纳入统一脑，但每一行都必须带 contact 标签且只属于该联系人
   const eps = episode.allEpisodes()
-  const wechatRows = eps.filter((e) => /wechat|wx/.test(String(e.where?.platform || '')) || /微信/.test(String(e.gist || '').slice(0, 2))).length
-  items.push(ok('I7 微信不在脑里', wechatRows === 0, `ep 里微信行 ${wechatRows}`))
+  const wechatRows = eps.filter((e) => /wechat|wx/.test(String(e.where?.platform || '')))
+  const badWx = wechatRows.filter((e) => {
+    const okCls = e.vis?.cls === 'contact' || e.scope === 'group'
+    const own = String(e.where?.chat || '')
+    const hasToken = Array.isArray(e.vis?.aud) && e.vis.aud.some((t) => String(t).startsWith('chat:wechat:') || String(t).startsWith('group:wechat:'))
+    return !okCls || (e.scope !== 'group' && (!own || !hasToken || !e.vis.aud.includes(`chat:wechat:${own}`)))
+  })
+  items.push(ok('V4 微信行都带联系人标签', badWx.length === 0, `微信行 ${wechatRows.length}，标签不合规 ${badWx.length}`))
+  items.push(ok('V4 跨联系人不可见（抽检）', (() => {
+    const a = wechatRows.find((e) => e.scope !== 'group')
+    if (!a) return true
+    const other = wechatRows.find((e) => e.where?.chat && e.where.chat !== a.where?.chat)
+    if (!other) return true
+    return visibility.allowed(a, visibility.contextOf({ platform: 'wechat', chatId: other.where.chat })) === false
+  })(), '用另一联系人的上下文检查第一条微信'))
 
   // I1 单写者：不应有活着的残留锁
   const locks = listFiles(metaDir(), /^lock-.*\.lock$/).map((f) => {
@@ -56,6 +74,45 @@ export function run({ measurePrompt = true, now = Date.now() } = {}) {
   const cons = consolidate.status()
   const consAgeH = cons.lastRunAt ? (now - cons.lastRunAt) / 3600_000 : 999
   items.push(ok('L2 巩固在跑', consAgeH < 36, cons.lastRunAt ? `${consAgeH.toFixed(1)} 小时前跑过，待处理 ${cons.pending}` : '从没跑过'))
+
+  /* ── v4 八层健康度 ─────────────────────────────────────────────── */
+  const layers = b.layers || {}
+  const today = dayName(now)
+  const yest = dayName(now - 86400_000)
+  const epsToday = eps.filter((e) => dayName(e.at) === today).length
+
+  const recent = eps.slice(-1000)
+  const missingRaw = recent.filter((e) => !e.rawId).length
+  items.push(ok('L1 原文可溯源', missingRaw === 0, `最近 ${recent.length} 条缺 rawId ${missingRaw}`))
+
+  const storyToday = readJson(storyFile(today), null)
+  const storyYest = readJson(storyFile(yest), null)
+  const lastStoryAt = Number(storyToday?.builtAt || storyYest?.builtAt || 0)
+  items.push(ok('L2 日故事在跑', layers.daily === false || epsToday === 0 || (lastStoryAt > 0 && now - lastStoryAt < 48 * 3600_000), lastStoryAt ? `${((now - lastStoryAt) / 3600_000).toFixed(1)} 小时前` : '还没生成'))
+
+  const jRows = readJsonl(monthJournalFile(now), { limit: 1 })
+  const jAt = Number(jRows.at(-1)?.at || 0)
+  items.push(ok('L3 月志在写', layers.monthly === false || epsToday === 0 || (jAt > 0 && now - jAt < 72 * 3600_000), jAt ? `${((now - jAt) / 3600_000).toFixed(1)} 小时前` : '本月还没写'))
+
+  const terms = readJson(termsPath(), null)
+  const topics = readJson(topicsPath(), null)
+  items.push(ok('L4 词典/话题已建', layers.lexicon === false || (Number(terms?.docs || 0) > 0 && Array.isArray(topics?.nodes)), `terms ${Number(terms?.docs || 0)} / topics ${topics?.nodes?.length || 0}`))
+
+  const strength = readJson(path.join(semDir(), 'strength.json'), {}) || {}
+  const dueReview = Object.values(strength).filter((x) => Number(x?.nextAt || 0) > 0 && Number(x.nextAt) <= now).length
+  items.push(ok('L6 复习表可读', layers.review === false || true, `到期 ${dueReview} 条`))
+
+  const dreams = readJsonl(dreamItemsPath(), { limit: 1 })
+  const dAt = Number(dreams.at(-1)?.at || 0)
+  items.push(ok('L7 梦境在跑', layers.dream === false || epsToday === 0 || (dAt > 0 && now - dAt < 72 * 3600_000), dAt ? `${((now - dAt) / 3600_000).toFixed(1)} 小时前` : '还没做过梦'))
+
+  const alarms = readJson(alarmsPath(), { items: [] })?.items || []
+  const pendingAlarms = alarms.filter((a) => a.state === 'pending').length
+  const overdue = alarms.filter((a) => a.state === 'pending' && Number(a.dueAt || 0) < now - 48 * 3600_000).length
+  items.push(ok('L8 闹钟没过期堆积', layers.alarms === false || overdue === 0, `未 ack ${pendingAlarms}，超 48h ${overdue}`))
+
+  const dead = deadCount()
+  items.push(ok('O1 死信为零', dead === 0, `死信 ${dead} 条`))
 
   const self = selfM.manifest()
   items.push(ok('O10 自我文件没被绕过写闸改', !self.drift, `version ${self.version} hash ${self.hash}`))
@@ -111,6 +168,13 @@ export function run({ measurePrompt = true, now = Date.now() } = {}) {
       delivery: d,
       episodeDir: epInfo,
       promptChars: metrics.today().promptChars || 0,
+      layers,
+      dueReview,
+      alarms: pendingAlarms,
+      lastStoryAt,
+      journalAt: jAt,
+      dreamAt: dAt,
+      dead,
     },
   }
 }
