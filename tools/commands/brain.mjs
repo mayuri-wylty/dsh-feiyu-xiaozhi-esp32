@@ -43,6 +43,8 @@ import * as tasks from '../brain/taskqueue.mjs'
 import * as story from '../brain/story.mjs'
 import * as journal from '../brain/journal.mjs'
 import * as review from '../brain/review.mjs'
+import * as dream from '../brain/dream.mjs'
+import * as nightly from '../brain/nightly.mjs'
 import * as livecheck from '../brain/livecheck.mjs'
 import { dayName, monthName } from '../brain/paths.mjs'
 
@@ -82,6 +84,8 @@ export async function run(argv = []) {
       consolidation: consolidate.status(),
       attention: attention.state().inbox?.length || 0,
       metrics: metrics.snapshot().last30,
+      nightly: nightly.status(),
+      dream: dream.status(),
     }, null, 1))
     return
   }
@@ -350,7 +354,6 @@ export async function run(argv = []) {
   }
 
   if (sub === 'dream') {
-    const dream = await import('../brain/dream.mjs')
     if (has('--run')) {
       const r = dream.run({ dryRun: has('--dry') })
       console.log(JSON.stringify(r, null, 1))
@@ -364,7 +367,6 @@ export async function run(argv = []) {
   }
 
   if (sub === 'nightly') {
-    const nightly = await import('../brain/nightly.mjs')
     if (has('--status') || (!has('--run') && !has('--catch-up'))) {
       console.log(JSON.stringify(nightly.status(), null, 1))
       return
