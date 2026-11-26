@@ -26,6 +26,7 @@ import * as competence from './competence.mjs'
 import * as story from './story.mjs'
 import * as keywords from './keywords.mjs'
 import * as alarms from './alarms.mjs'
+import * as review from './review.mjs'
 import { hms } from './clock.mjs'
 import { bump, setValue } from './metrics.mjs'
 
@@ -118,8 +119,11 @@ function slotList(ctx, dropped = []) {
       const al = `【到点的闹钟】\n${lines.join('\n')}${more > 0 ? `\n· 还有 ${more} 条到点了` : ''}`
       add('alarm', clipSlot(dropped, 'alarm', al, capOf('alarmChars', 120)), 24)
     }
+    // L6 复习：快淡出的事给一个想起的由头（只读，不触碰复习状态）。
+    const rb = review.promptBlock({ limit: 2, audienceCtx, now })
+    if (rb) add('review', clipSlot(dropped, 'review', rb, capOf('reviewChars', 80)), 26)
   }
-  // T16b: review/kag 等 B 泳道接口稳定后接
+  // KAG（L5）不入日常装配：build() 每次全量建图，留给按需/实验路径。
 
   // O6/O13：只有真到门槛的（30 天×5 次规律 / 3 次成功）才会在这里出现，空就一个字不加
   const scb = schema.promptBlock({ limit: 2 })
