@@ -44,6 +44,8 @@ const TESTS = [
   // 脑（v3）：事件/巩固/装配/意图/隔离 —— 这五套挂了就别切 live
   'brain-contract-test.mjs',
   'brain-event-test.mjs',
+  'brain-raw-test.mjs',
+  'brain-ingest-atomic-test.mjs',
   'brain-consolidate-test.mjs',
   'brain-prompt-test.mjs',
   'brain-intents-test.mjs',

@@ -4,16 +4,18 @@
 //   1. 一条 = 事情（gist），不是一句话的 120 字截断。quote 留原文，gist 给渲染。
 //   2. gist 在**写入时**就产出（规则），夜间 LLM 只负责重写 —— 白天也有东西可召回。
 //   3. 行**永不改写**（append-only）；强度/复述次数放在 sem/strength.json 里单独进化。
-import fs from 'node:fs'
 import path from 'node:path'
-import { appendJsonl, readJsonl, readJson, mutateJson, fileInfo, listFiles } from './json.mjs'
-import { epDir, epFile } from './paths.mjs'
+import { readJson, mutateJson, shortHash } from './json.mjs'
 import { semDir } from './paths.mjs'
-import { isoOf, relTime } from './clock.mjs'
-import { consume as consumeEvents } from './event.mjs'
+import { isoOf, relTime, dayKey } from './clock.mjs'
+import { consumeDetailed, ack, deadLetter, bumpAttempt, clearAttempt } from './event.mjs'
+import { audienceOfEvent } from './visibility.mjs'
+import * as store from './episode-store.mjs'
+import * as rawlog from './rawlog.mjs'
+import { tryExclusive } from './store.mjs'
 import { bump } from './metrics.mjs'
 
-const EP_RE = /^\d{4}-\d{2}\.jsonl$/
+const MAX_TRIES = 3
 
 /** 强度表（唯一可变的记忆元数据；与正文分离，正文永不改）。 */
 const strengthPath = () => path.join(semDir(), 'strength.json')
@@ -151,20 +153,26 @@ export function salienceOf({ text = '', who = {}, act = 'say', feel = {}, entiti
   return Math.max(0, Math.min(1, Number(s.toFixed(3))))
 }
 
+/** 确定性情景 id：同一个事件（含崩溃重放）永远落到同一个 id。 */
+export function epIdOf(ev) {
+  return `ep-${dayKey(ev.at)}-${shortHash(String(ev.ev || `${ev.at}|${ev.text || ''}`), 10)}`
+}
+
 /** 事件 → 情景行（不改写、不丢字段）。 */
-export function makeEpisode(ev, { recentGists = [], knownNames = [] } = {}) {
+export function makeEpisode(ev, { recentGists = [], knownNames = [], id = '' } = {}) {
   const gist = gistOf(ev)
   const feel = feelOf(ev.text, { emotion: ev.meta?.emotion })
   const entities = extractEntities(ev.text, knownNames)
   const novelty = noveltyOf(gist, recentGists)
   const salience = salienceOf({ text: ev.text, who: ev.who, act: ev.act, feel, entities, novelty })
   return {
-    id: `ep-${isoOf(ev.at).slice(0, 10).replace(/-/g, '')}-${String(new Date(ev.at).getHours()).padStart(2, '0')}${String(new Date(ev.at).getMinutes()).padStart(2, '0')}-${Math.random().toString(36).slice(2, 6)}`,
+    id: id || epIdOf(ev),
     at: ev.at,
     atIso: isoOf(ev.at),
     who: { self: 'feiyu', others: ev.who.kind === 'self' ? [] : [ev.who] },
     where: ev.where,
     scope: ev.scope,
+    vis: ev.vis || audienceOfEvent(ev),
     act: ev.act,
     gist,
     quote: cleanText(ev.text).slice(0, 120),
@@ -181,37 +189,17 @@ export function makeEpisode(ev, { recentGists = [], knownNames = [] } = {}) {
 
 /* ── 读取 ─────────────────────────────────────────────────────────── */
 
-const cache = { stamp: '', rows: [] }
-
-function epFiles() {
-  return listFiles(epDir(), EP_RE).map((f) => path.join(epDir(), f))
-}
-
-function stampOf(files) {
-  return files.map((f) => { const i = fileInfo(f); return `${f}:${i.size}:${i.mtime}` }).join('|')
-}
-
-/** 全部情景（带 2 秒缓存；60k 行约 1~2 秒，够用）。 */
+/** 全部情景（增量索引，见 episode-store.mjs）。 */
 export function allEpisodes() {
-  const files = epFiles()
-  const st = stampOf(files)
-  if (cache.stamp === st) return cache.rows
-  const rows = []
-  for (const f of files) for (const r of readJsonl(f)) rows.push(r)
-  rows.sort((a, b) => Number(a.at) - Number(b.at))
-  cache.stamp = st
-  cache.rows = rows
-  return rows
+  return store.all()
 }
 
 export function recentEpisodes({ hours = 26, now = Date.now(), limit = 0 } = {}) {
-  const from = now - hours * 3600_000
-  const rows = allEpisodes().filter((r) => Number(r.at) >= from)
-  return limit > 0 ? rows.slice(-limit) : rows
+  return store.recent({ hours, now, limit })
 }
 
 export function episodeById(id) {
-  return allEpisodes().find((r) => r.id === id) || null
+  return store.byId(id)
 }
 
 /** 渲染一行：相对时间 + 谁 + 事（带 id，方便"你说的哪句"对质）。 */
@@ -238,39 +226,110 @@ function saveSeen(set) {
 }
 
 /**
- * 把 inbox 里的事件变成情景行。幂等：同一个 srcEv 只会落一条。
- * @returns {{ingested:number, skipped:number}}
+ * 把 inbox 里的事件变成情景行（两阶段：consume 只读，raw+ep 都成功才 ack）。
+ * 幂等：确定性 id + seen-srcev 双保险，崩溃重放不会多出一条。
+ * @returns {{ingested:number, skipped:number, deferred:number, dead:number}}
  */
 export function ingest({ limit = 500, now = Date.now() } = {}) {
-  const events = consumeEvents({ max: limit })
-  if (!events.length) return { ingested: 0, skipped: 0 }
-  const seen = seenSet()
-  const rows = allEpisodes()
-  const recentGists = rows.slice(-20).map((r) => r.gist)
-  const known = entities().map((e) => e.name).filter(Boolean)
-  let ingested = 0, skipped = 0
-  for (const ev of events) {
-    if (!ev || !ev.ev) { skipped++; continue }
-    if (seen.has(ev.ev)) { skipped++; continue }
-    // 同一条消息重复上报（重连/重放）：srcEv 之外再用 msgId+文本兜一道
-    const dup = ev.src?.msgId
-      ? rows.slice(-60).some((r) => r.srcEv === ev.ev || (r.meta?.msgId && String(r.meta.msgId) === String(ev.src.msgId)))
-      : false
-    if (dup) { seen.add(ev.ev); skipped++; continue }
-    const ep = makeEpisode(ev, { recentGists, knownNames: known })
-    if (!appendJsonl(epFile(new Date(ep.at)), ep)) { skipped++; continue }
-    seen.add(ev.ev)
-    recentGists.push(ep.gist)
-    rows.push(ep)               // 同批次里的重放也要认出来（rows 是开跑前的快照）
-    ingested++
+  // 多进程都会调 ingest：同一时刻只让一个进程消费，避免同一行被写两遍
+  const release = tryExclusive('brain-ingest', { staleMs: 60_000 })
+  if (!release) return { ingested: 0, skipped: 0, deferred: 0, dead: 0, locked: true }
+  try {
+    return ingestUnlocked({ limit, now })
+  } finally {
+    try { release() } catch {}
   }
+}
+
+function ingestUnlocked({ limit = 500, now = Date.now() } = {}) {
+  const batch = consumeDetailed({ max: limit })
+  if (!batch.length) return { ingested: 0, skipped: 0, deferred: 0, dead: 0 }
+
+  const seen = seenSet()
+  const recentGists = store.all().slice(-20).map((r) => r.gist)
+  const known = entities().map((e) => e.name).filter(Boolean)
+  const progress = new Map()      // file -> 已消费行数（只推进到连续成功的位置）
+  const blocked = new Set()       // 这个分片有坏事件还没到死信次数：后面的先不越过它
+  let ingested = 0, skipped = 0, deferred = 0, dead = 0
+
+  for (const { file, line, event: ev } of batch) {
+    if (blocked.has(file)) continue
+    try {
+      if (!ev || !ev.ev) throw new Error('bad-event')
+      const id = epIdOf(ev)
+      if (seen.has(String(ev.ev)) || store.has(id)) {
+        skipped++
+        progress.set(file, line)
+        continue
+      }
+      const ep = makeEpisode(ev, { recentGists, knownNames: known })
+      const rawId = rawlog.append(ev, ep)
+      if (!rawId) throw new Error('raw-append-failed')
+      ep.rawId = rawId
+      store.append(ep)            // 已存在也算成功（重放）
+      seen.add(String(ev.ev))
+      recentGists.push(ep.gist)
+      ingested++
+      clearAttempt(ev.ev)
+      progress.set(file, line)
+    } catch (e) {
+      const key = ev?.ev || `${file}:${line}`
+      const n = bumpAttempt(key)
+      if (n >= MAX_TRIES) {
+        deadLetter(file, line, ev, String((e && e.message) || e))
+        dead++
+        progress.set(file, line)  // 死信后越过它，别把整个分片卡死
+      } else {
+        deferred++
+        blocked.add(file)
+      }
+    }
+  }
+
+  for (const [file, lines] of progress) ack(file, lines)
   if (ingested || skipped) {
     saveSeen(seen)
     bump('episodesIn', ingested)
     if (skipped) bump('episodesDup', skipped)
-    cache.stamp = ''            // 强制下次重读
   }
-  return { ingested, skipped }
+  if (deferred) bump('episodesDeferred', deferred)
+  return { ingested, skipped, deferred, dead }
+}
+
+/** raw 行 → 情景行（崩溃恢复用；保持原 ep id）。 */
+export function fromRaw(row = {}) {
+  if (!row?.ep) return null
+  const at = Number(row.at) || Date.now()
+  const ev = {
+    v: 2,
+    ev: String(row.ev || ''),
+    at,
+    atIso: isoOf(at),
+    src: row.src || { proc: 'recover', platform: row.platform, msgId: '' },
+    where: { platform: String(row.platform || ''), chat: String(row.chat || ''), group: row.group || null },
+    who: row.who || { kind: 'owner', id: '', name: '主人' },
+    act: String(row.act || 'say'),
+    text: String(row.text || ''),
+    quote: String(row.quote || ''),
+    scope: String(row.scope || 'private'),
+    vis: row.vis || undefined,
+    meta: { isGroup: row.scope === 'group', atMe: false, emotion: '', vision: '', replyTo: '' },
+  }
+  const ep = makeEpisode(ev, { id: String(row.ep) })
+  ep.rawId = String(row.id || '')
+  return store.append(ep) ? ep : null
+}
+rawlog.setRebuilder(fromRaw)
+
+let _lastRecover = 0
+/** 启动/心跳时补"有 raw、没 ep"的记录（默认 10 分钟最多一次）。 */
+export function recoverRaw({ minGapMs = 10 * 60_000, days = 7, limit = 200 } = {}) {
+  const now = Date.now()
+  if (now - _lastRecover < minGapMs) return { skipped: true }
+  _lastRecover = now
+  const r = rawlog.recover({ days, limit, hasEp: (id) => store.has(id) })
+  if (r.recovered) bump('episodesRecovered', r.recovered)
+  return r
 }
 
 /** 已知实体（先只做人和作品；v3 O12 的最小版）。 */
@@ -290,10 +349,10 @@ export function appendAction({ text, at = Date.now(), platform = 'tools', scope 
     act: 'action', text, quote: '', scope,
     meta: { isGroup: scope === 'group', atMe: false, emotion: '', vision: '', replyTo: '' },
   }
-  const ep = makeEpisode(ev, { recentGists: allEpisodes().slice(-20).map((r) => r.gist) })
+  const ep = makeEpisode(ev, { recentGists: store.all().slice(-20).map((r) => r.gist) })
   ep.evidence = evidence
-  if (!appendJsonl(epFile(new Date(at)), ep)) return null
-  cache.stamp = ''
+  if (!rawlog.append(ev, ep)) return null
+  if (!store.append(ep)) return null
   bump('actionsLogged')
   return ep
 }

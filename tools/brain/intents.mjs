@@ -7,6 +7,7 @@
 //   ③ 没有租约 → 两个进程同时执行同一条。v3：lease + fencing。
 //   ④ 机器睡过去就永远错过 → 每次唤醒先 catchUp，分 <6h / 6~24h / >24h 三档。
 import { readJson, mutateJson, appendJsonl } from './json.mjs'
+import { withLock } from './store.mjs'
 import { intentsPath, journalPath } from './paths.mjs'
 import { isoOf, parseCue } from './clock.mjs'
 import { reward, tension } from './affect.mjs'
@@ -56,7 +57,15 @@ export function due(now = Date.now()) {
  * @param {string} [p.text] 她当时说的原话
  * @param {string} [p.verify] delivery|file|ledger|api|human（kind=intent 必填）
  */
-export function create({
+export function create(input = {}) {
+  try {
+    return withLock('intents', () => createUnlocked(input))
+  } catch (e) {
+    return { ok: false, reason: 'lock-busy', detail: String((e && e.message) || e) }
+  }
+}
+
+function createUnlocked({
   kind = 'intent', object = '', text = '', cue = null, action = '', verify = '', origin = '',
   priority = 0.5, now = Date.now(), retryAt = 0, dueAt = 0,
 } = {}) {
@@ -65,7 +74,7 @@ export function create({
   const k = KINDS.includes(kind) ? kind : 'intent'
   if (k === 'intent' && !VERIFY_TYPES.includes(verify)) {
     // 抽不出验收方式 → 降级成 blocked（仍然落账，绝不静默丢）
-    return create({ ...arguments[0], kind: 'blocked', verify: '', retryAt: retryAt || now + 24 * 3600_000 })
+    return createUnlocked({ ...arguments[0], kind: 'blocked', verify: '', retryAt: retryAt || now + 24 * 3600_000 })
   }
 
   const cueObj = (() => {
@@ -108,7 +117,15 @@ export function create({
 }
 
 /** 拿租约（同一条同时只能被一个执行者持有）。 */
-export function lease(id, holder = String(process.pid), { ttlMs = 120_000, now = Date.now() } = {}) {
+export function lease(id, holder = String(process.pid), opts = {}) {
+  try {
+    return withLock('intents', () => leaseUnlocked(id, holder, opts))
+  } catch (e) {
+    return { ok: false, reason: 'lock-busy', detail: String((e && e.message) || e) }
+  }
+}
+
+function leaseUnlocked(id, holder = String(process.pid), { ttlMs = 120_000, now = Date.now() } = {}) {
   const items = all()
   const x = items.find((i) => i.id === id)
   if (!x) return { ok: false, reason: 'not-found' }
@@ -129,7 +146,15 @@ export function lease(id, holder = String(process.pid), { ttlMs = 120_000, now =
  * 结算。
  * @param {{ok:boolean, reason?:string, evidence?:string[], force?:boolean}} r
  */
-export function settle(id, { ok = false, reason = '', evidence = [], force = false, now = Date.now() } = {}) {
+export function settle(id, opts = {}) {
+  try {
+    return withLock('intents', () => settleUnlocked(id, opts))
+  } catch (e) {
+    return { ok: false, reason: 'lock-busy', detail: String((e && e.message) || e) }
+  }
+}
+
+function settleUnlocked(id, { ok = false, reason = '', evidence = [], force = false, now = Date.now() } = {}) {
   const items = all()
   const x = items.find((i) => i.id === id)
   if (!x) return { ok: false, reason: 'not-found' }
@@ -156,7 +181,13 @@ export function settle(id, { ok = false, reason = '', evidence = [], force = fal
   return { ok: true, intent: x }
 }
 
-export function markMissed(id, { reason = '过了 24 小时还没做', now = Date.now() } = {}) {
+export function markMissed(id, opts = {}) {
+  try {
+    return withLock('intents', () => markMissedUnlocked(id, opts))
+  } catch { return null }
+}
+
+function markMissedUnlocked(id, { reason = '过了 24 小时还没做', now = Date.now() } = {}) {
   const items = all()
   const x = items.find((i) => i.id === id)
   if (!x || ['done', 'missed'].includes(x.state)) return null
@@ -191,7 +222,13 @@ export function catchUp(now = Date.now()) {
 }
 
 /** 这次没做成但不是她的错（额度满/材料缺）：退回 open 并顺延，不算失信。 */
-export function defer(id, mins = 360, why = '这次没做成', { now = Date.now() } = {}) {
+export function defer(id, mins = 360, why = '这次没做成', opts = {}) {
+  try {
+    return withLock('intents', () => deferUnlocked(id, mins, why, opts))
+  } catch { return null }
+}
+
+function deferUnlocked(id, mins = 360, why = '这次没做成', { now = Date.now() } = {}) {
   const items = all()
   const x = items.find((i) => i.id === id)
   if (!x || ['done', 'missed'].includes(x.state)) return null

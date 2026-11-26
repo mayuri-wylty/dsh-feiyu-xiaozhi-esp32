@@ -31,7 +31,10 @@ const OWNER_KEY_MAP = { food: 'food.eat', doing: 'activity.do', plan: 'plan.go',
 export function configure(cfg = config()) {
   try {
     const b = cfg.brain || {}
-    event.setOwnerIds(b.ownerIds || [])
+    event.configure({
+      ownerIds: b.ownerIds || [],
+      wechat: b.wechat?.mode || (b.wechatIsolated === true ? 'off' : 'audience'),
+    })
     if (b.enabled !== false) selfM.ensure()
   } catch {}
 }
@@ -151,6 +154,7 @@ export function assembleFor(opts = {}) {
 export function tick(now = Date.now()) {
   const out = { catchUp: null, shouldConsolidate: false, backlog: 0, due: [] }
   try { episode.ingest({ limit: 200 }) } catch {}
+  try { episode.recoverRaw() } catch {}
   try { out.catchUp = intents.catchUp(now) } catch {}
   try { out.backlog = event.backlog() } catch {}
   try { out.due = intents.due(now).map((x) => ({ id: x.id, object: x.object, action: x.action, verify: x.verify, lateH: Math.round((now - Number(x.dueAt)) / 3600_000) })) } catch {}

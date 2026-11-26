@@ -7,6 +7,7 @@
 //      一周前的"今天吃了烧鸭"到现在还在误导她 —— 这类错误在这里不可能再犯。
 //   3. **冲突不硬删**：两个来源打架就标 disputed，让她照实说"我记的是 X，Y 也说过"。
 import { readJson, mutateJson } from './json.mjs'
+import { withLock } from './store.mjs'
 import { factsPath, loreClassPath } from './paths.mjs'
 import { endOfDay, isoOf, stamp } from './clock.mjs'
 
@@ -73,10 +74,18 @@ export function active(now = Date.now()) {
 }
 
 /**
- * 记一条事实。
+ * 记一条事实（跨进程锁：多个 IO 进程都可能抽事实，读-改-写必须原子）。
  * @returns {{ok:true, action:'added'|'merged'|'superseded'|'disputed', fact:object}|{ok:false, reason:string}}
  */
-export function add({
+export function add(input = {}) {
+  try {
+    return withLock('facts', () => addUnlocked(input))
+  } catch (e) {
+    return { ok: false, reason: 'lock-busy', detail: String((e && e.message) || e) }
+  }
+}
+
+function addUnlocked({
   s = 'owner', p, o, validFrom, validUntil, prov, source = 'owner', conf = 0.7, raw = '', now = Date.now(),
 } = {}) {
   const pred = PREDICATES.includes(String(p)) ? String(p) : 'note'
@@ -135,13 +144,17 @@ export function add({
 }
 
 export function setStatus(id, status) {
-  const items = all()
-  const f = items.find((x) => x.id === id)
-  if (!f) return null
-  f.status = status
-  f.updatedAt = Date.now()
-  save(items)
-  return f
+  try {
+    return withLock('facts', () => {
+      const items = all()
+      const f = items.find((x) => x.id === id)
+      if (!f) return null
+      f.status = status
+      f.updatedAt = Date.now()
+      save(items)
+      return f
+    })
+  } catch { return null }
 }
 
 /** 按线索找事实（召回用）。 */

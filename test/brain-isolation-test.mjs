@@ -1,4 +1,4 @@
-// brain 隔离与时钟测试（I7 + 存储口径）：微信进不来、群聊看不到私聊、时间按本地 +08:00 存 / 按人话渲染。
+// brain 隔离与时钟测试（v4 + 存储口径）：微信纳入但只属于该联系人、群聊看不到私聊、时间按本地 +08:00 存。
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -20,26 +20,19 @@ const event = await import('../tools/brain/event.mjs')
 const episode = await import('../tools/brain/episode.mjs')
 const clock = await import('../tools/brain/clock.mjs')
 const recall = await import('../tools/brain/recall.mjs')
-const paths = await import('../tools/brain/paths.mjs')
+const visibility = await import('../tools/brain/visibility.mjs')
 
-// ① 微信完全隔离
+// ① 微信纳入统一脑，但只属于该联系人
 const r = event.emit({ proc: 'i', platform: 'wechat', chatId: 'wx:1', userId: '9', role: 'user', text: '微信暗号QQQ' })
-ok('微信事件被拒（wechat-isolated）', r.ok === false && r.reason === 'wechat-isolated')
-const wxDir = path.join(paths.BRAIN(), 'wechat')
-ok('没有生成 wechat 目录', !fs.existsSync(wxDir), wxDir)
-const allFiles = []
-const walk = (d) => {
-  if (!fs.existsSync(d)) return
-  for (const f of fs.readdirSync(d, { withFileTypes: true })) {
-    const p = path.join(d, f.name)
-    if (f.isDirectory()) walk(p)
-    else allFiles.push(p)
-  }
-}
-walk(paths.BRAIN())
-let hits = 0
-for (const f of allFiles) { try { if (fs.readFileSync(f, 'utf8').includes('微信暗号QQQ')) hits++ } catch {} }
-ok('脑目录里零处微信内容', hits === 0, `命中 ${hits} 个文件`)
+ok('微信事件被接受（v4 纳入统一脑）', r.ok === true, JSON.stringify(r.reason || ''))
+ok('微信事件带 contact 标签', r.event?.vis?.cls === 'contact' && r.event.vis.aud.includes('chat:wechat:wx:1'), JSON.stringify(r.event?.vis))
+episode.ingest({ limit: 20 })
+const wxEps = episode.allEpisodes().filter((e) => e.where?.platform === 'wechat')
+ok('微信落成情景（L1）', wxEps.length === 1 && wxEps[0].vis?.cls === 'contact', `${wxEps.length}`)
+const ownerCtx = visibility.contextOf({ platform: 'qq', chatId: 'qq:1', isOwner: true })
+const otherContact = visibility.contextOf({ platform: 'wechat', chatId: 'wx:2' })
+ok('主人能回忆微信', visibility.allowed(wxEps[0], ownerCtx))
+ok('别的联系人看不到（跨联系人硬锁）', visibility.allowed(wxEps[0], otherContact) === false)
 
 // ② 群聊 audience 看不到私聊情景
 event.emit({ proc: 'i', platform: 'qq', chatId: 'qq:1', userId: '1', role: 'user', text: '私聊暗号ZZZ 说了个秘密', isOwner: true, msgId: 'i1' })

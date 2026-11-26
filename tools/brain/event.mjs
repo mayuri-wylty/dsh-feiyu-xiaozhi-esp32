@@ -1,93 +1,51 @@
-// brain/event —— 事件层：一切进脑的东西先变成一个"事件"（v3 §3/§10）。
+// brain/event —— 事件层：一切进脑的东西先变成一个"事件"（v3 §3/§10，v4 §3.1）。
 //
 // 为什么要多这一层（不改就永远治不好的三个病）：
 //   1. 群聊里"谁说的"以前靠 `昵称：正文` 拼字符串（qq-server.mjs:344），
 //      回到私聊再召回就被当成了主人说的话 —— 现在是结构化 who.kind。
 //   2. 平台只是"在哪说的"，不是"归谁存"；scope 在捕获时定死，读时按 audience 渲染。
-//   3. 微信是独立代理：**入口直接拒收**，不是"存了不读"（I7）。
+//   3. 微信现在**全部纳入**统一脑（v4）：入口不再拒收，改为写入时打 vis 标签，
+//      跨联系人由 visibility.mjs 的结构规则隔离。v3 的"入口拒收"只在 wechat.mode=off 时回滚启用。
 import fs from 'node:fs'
 import path from 'node:path'
-import { appendJsonl, readJsonl, readJson, writeJsonAtomic } from './json.mjs'
-import { inboxFile, inboxCursor, inboxDir } from './paths.mjs'
+import { appendJsonl, readJsonl, readJson, writeJsonAtomic, ensureDir } from './json.mjs'
+import { inboxFile, inboxCursor, inboxDir, deadDir } from './paths.mjs'
 import { isoOf } from './clock.mjs'
 import { bump } from './metrics.mjs'
+import { mutateJson as lockMutate } from './store.mjs'
+import { normalize as wireNormalize, ACTS, SCOPES, EVENT_VERSION } from './wire.mjs'
 
-export const ACTS = ['say', 'action', 'observe', 'promise', 'feel', 'push']
-export const SCOPES = ['private', 'group', 'public']
+export { ACTS, SCOPES, EVENT_VERSION }
 
-/** 微信：独立代理，不进中枢（I7）。 */
-export const ISOLATED_PLATFORMS = new Set(['wechat', 'wx'])
+/** 兼容导出：v4 起微信默认纳入；只有 wechat.mode=off 才会拒收。 */
+export const ISOLATED_PLATFORMS = new Set()
 
 let _ownerIds = null
-/** 主人身份由 index.mjs 装配时注入（避免 config ⇄ brain 的循环依赖）。 */
+let _wechatMode = 'audience'
+
+/** 主人身份/微信开关由 index.mjs 装配时注入（避免 config ⇄ brain 的循环依赖）。 */
 export function setOwnerIds(list) {
   _ownerIds = Array.isArray(list) ? list.map(String) : null
+}
+export function setWechatMode(mode) {
+  _wechatMode = mode === false || mode === 'off' ? 'off' : 'audience'
+}
+export function configure({ ownerIds: ids = null, wechat = null } = {}) {
+  if (ids) setOwnerIds(ids)
+  if (wechat !== null) setWechatMode(wechat)
 }
 function ownerIds() {
   return _ownerIds || []
 }
 
 /**
- * 归一化一条事件。
+ * 归一化一条事件（纯逻辑在 wire.mjs；这里只注入主人名单与微信开关）。
  * @returns {{ok:true, event:object}|{ok:false, reason:string}}
  */
 export function normalize(input = {}) {
-  const platform = String(input.platform || 'qq')
-  if (ISOLATED_PLATFORMS.has(platform)) {
-    bump('wechatRejected')
-    return { ok: false, reason: 'wechat-isolated' }
-  }
-  const text = String(input.text ?? '').trim()
-  if (!text && !input.vision && !input.kind) return { ok: false, reason: 'empty' }
-
-  const isGroup = input.isGroup === true || input.scope === 'group'
-  const role = String(input.role || 'user')
-  const uid = String(input.userId ?? '')
-  const owners = ownerIds()
-  let whoKind
-  if (role === 'assistant' || role === 'self') whoKind = 'self'
-  else if (isGroup) whoKind = 'group_member'
-  else if (platform === 'bili' || platform === 'web') whoKind = 'external'
-  else if (owners.length) whoKind = owners.includes(uid) ? 'owner' : 'stranger'
-  else whoKind = 'owner'          // 私聊默认就是主人（qq/抖音私信本来只陪他一个人）
-  if (input.isOwner === true) whoKind = 'owner'
-
-  const act = (() => {
-    const k = String(input.kind || '')
-    if (ACTS.includes(k)) return k
-    if (role === 'assistant') return 'say'
-    if (k === 'push' || k === 'share') return 'push'
-    if (role === 'event' || k === 'action' || k === 'self') return 'action'
-    return 'say'
-  })()
-
-  const scope = SCOPES.includes(input.scope) ? input.scope
-    : isGroup ? 'group'
-      : (platform === 'bili' || platform === 'web') ? 'public' : 'private'
-
-  const at = Number(input.at) || Date.now()
-  const event = {
-    ev: String(input.ev || `e_${at.toString(36)}_${String(input.proc || platform).slice(0, 6)}_${Math.random().toString(36).slice(2, 6)}`),
-    at,
-    atIso: isoOf(at),
-    src: { proc: String(input.proc || platform), platform, msgId: input.msgId ? String(input.msgId) : '' },
-    where: { platform, chat: String(input.chatId ?? ''), group: isGroup ? String(input.groupId ?? input.chatId ?? '') : null },
-    who: {
-      kind: whoKind, id: uid,
-      name: String(input.name || (whoKind === 'self' ? '我' : whoKind === 'owner' ? '主人' : uid || '某人')).slice(0, 24),
-    },
-    act, text: text.slice(0, 2000),
-    quote: input.quote ? String(input.quote).slice(0, 500) : '',
-    scope,
-    meta: {
-      isGroup,
-      atMe: input.atMe === true,
-      emotion: input.emotion ? String(input.emotion).slice(0, 20) : '',
-      vision: input.vision ? String(input.vision).slice(0, 300) : '',
-      replyTo: input.replyTo ? String(input.replyTo) : '',
-    },
-  }
-  return { ok: true, event }
+  const n = wireNormalize(input, { ownerIds: ownerIds(), wechat: _wechatMode })
+  if (!n.ok && n.reason === 'wechat-isolated') bump('wechatRejected')
+  return n
 }
 
 /**
@@ -107,30 +65,100 @@ export function emit(input = {}) {
   }
 }
 
-/**
- * 取走所有还没消费的事件（每个分片一个行号游标）。
- * 只被 brain 的 ingest 调用；游标写回是原子的。
- */
-export function consume({ max = 500 } = {}) {
-  const out = []
-  let files = []
+/* ── 两阶段消费：consume 只读，ack 才推进 ─────────────────────────── */
+
+function inboxFiles() {
   try {
-    files = fs.readdirSync(inboxDir()).filter((f) => f.endsWith('.jsonl')).sort()
-  } catch { return out }
-  for (const name of files) {
-    const file = path.join(inboxDir(), name)
-    const curFile = inboxCursor(file)
-    const cur = readJson(curFile, { lines: 0 }) || { lines: 0 }
+    return fs.readdirSync(inboxDir())
+      .filter((f) => f.endsWith('.jsonl'))
+      .sort()
+      .map((f) => path.join(inboxDir(), f))
+  } catch { return [] }
+}
+
+function cursorOf(file) {
+  const cur = readJson(inboxCursor(file), null)
+  return cur && Number.isFinite(Number(cur.lines)) ? Math.max(0, Number(cur.lines)) : 0
+}
+
+/**
+ * 列出还没消费的事件（带文件/行号，供 ack 用）。**不推进游标**。
+ * @returns {Array<{file:string, line:number, event:object}>}
+ */
+export function consumeDetailed({ max = 500 } = {}) {
+  const out = []
+  for (const file of inboxFiles()) {
+    const cursor = cursorOf(file)
     const rows = readJsonl(file)
-    let lines = Number(cur.lines || 0)
-    if (rows.length < lines) lines = 0     // 文件被轮转过
-    for (const r of rows.slice(lines)) {
+    const start = rows.length < cursor ? 0 : cursor   // 文件被轮转过
+    for (let i = start; i < rows.length; i++) {
       if (out.length >= max) return out
-      out.push(r)
+      out.push({ file, line: i + 1, event: rows[i] })
     }
-    if (rows.length !== lines) writeJsonAtomic(curFile, { lines: rows.length, at: Date.now() })
   }
   return out
+}
+
+/** 兼容旧调用：只要事件本体（仍然不推进游标）。 */
+export function consume({ max = 500 } = {}) {
+  return consumeDetailed({ max }).map((r) => r.event)
+}
+
+/** 确认某个分片已消费到第 lines 行（1-based 行数）。 */
+export function ack(file, lines) {
+  try {
+    writeJsonAtomic(inboxCursor(file), { lines: Math.max(0, Number(lines) || 0), at: Date.now() })
+    return true
+  } catch { return false }
+}
+
+/* ── 坏事件：3 次不过 → 死信，别卡住整个分片 ─────────────────────── */
+
+const ATTEMPTS = () => path.join(inboxDir(), '.attempts.json')
+
+export function bumpAttempt(key) {
+  let n = 1
+  try {
+    lockMutate(ATTEMPTS(), {}, (cur) => {
+      n = Number(cur[key] || 0) + 1
+      cur[key] = n
+      const keys = Object.keys(cur)
+      if (keys.length > 2000) for (const k of keys.slice(0, keys.length - 2000)) delete cur[k]
+      return cur
+    })
+  } catch { n = 1 }
+  return n
+}
+
+export function clearAttempt(key) {
+  try {
+    if (!fs.existsSync(ATTEMPTS())) return
+    lockMutate(ATTEMPTS(), {}, (cur) => {
+      if (cur[key]) delete cur[key]
+      return cur
+    })
+  } catch {}
+}
+
+export function deadLetter(file, line, ev, reason = '') {
+  try {
+    ensureDir(deadDir())
+    const base = path.basename(String(file)).replace(/\.jsonl$/i, '')
+    appendJsonl(path.join(deadDir(), `${base}.jsonl`), {
+      at: Date.now(), reason: String(reason || '').slice(0, 200),
+      file: path.basename(String(file)), line, event: ev || null,
+    })
+    bump('eventsLost')
+    return true
+  } catch { return false }
+}
+
+/** 死信条数（doctor / metrics 用）。 */
+export function deadCount() {
+  try {
+    return fs.readdirSync(deadDir()).filter((f) => f.endsWith('.jsonl'))
+      .reduce((n, f) => n + readJsonl(path.join(deadDir(), f)).length, 0)
+  } catch { return 0 }
 }
 
 /** 只数一数积压（doctor / metrics 用）。 */

@@ -39,13 +39,17 @@ for (const tag of ['甲', '乙', '丙', '丁']) {
   const r = spawnSync(NODE, [writer, EVENT_URL, '25', tag], { env: { ...process.env }, encoding: 'utf8' })
   if (r.status !== 0) console.log('    子进程失败：' + String(r.stderr).slice(0, 300))
 }
-const consumed = event.consume({ max: 1000 })
-ok('4×25 并发写入全部可消费', consumed.length === 100, `实际 ${consumed.length}`)
-const ids = new Set(consumed.map((e) => e.ev))
-ok('事件 id 唯一（无覆盖）', ids.size === consumed.length, `${ids.size}/${consumed.length}`)
-const texts = new Set(consumed.map((e) => e.text))
+const detailed = event.consumeDetailed({ max: 1000 })
+ok('4×25 并发写入全部可消费', detailed.length === 100, `实际 ${detailed.length}`)
+const ids = new Set(detailed.map((r) => r.event.ev))
+ok('事件 id 唯一（无覆盖）', ids.size === detailed.length, `${ids.size}/${detailed.length}`)
+const texts = new Set(detailed.map((r) => r.event.text))
 ok('每一条内容都在（无丢失）', texts.size === 100, `${texts.size}`)
-ok('第二次消费不再重复给', event.consume({ max: 1000 }).length === 0)
+ok('两阶段消费：ack 之前再读仍是同一批', event.consumeDetailed({ max: 1000 }).length === 100)
+const perFile = new Map()
+for (const r of detailed) perFile.set(r.file, Math.max(perFile.get(r.file) || 0, r.line))
+for (const [f, lines] of perFile) event.ack(f, lines)
+ok('ack 之后不再重复给', event.consumeDetailed({ max: 1000 }).length === 0)
 
 // ② 同一 msgId 重放 → 只落一条情景
 const before = episode.allEpisodes().length
@@ -55,14 +59,15 @@ const ing = episode.ingest({ limit: 50 })
 const after = episode.allEpisodes().length
 ok('msgId 重放只产生 1 条情景', after - before === 1, `新增 ${after - before}（ingested=${ing.ingested} skipped=${ing.skipped}）`)
 
-// ③ 微信：拒绝 + 磁盘上零字节
+// ③ 微信：纳入统一脑，但只属于该联系人
 const wx = event.emit({ proc: 'r', platform: 'wechat', chatId: 'wx:1', userId: '9', role: 'user', text: '微信里说的话' })
-ok('微信事件被拒', wx.ok === false && wx.reason === 'wechat-isolated', JSON.stringify(wx.reason))
-const inboxFiles = fs.readdirSync(paths.inboxDir()).filter((f) => f.endsWith('.jsonl'))
-let wxBytes = 0
-for (const f of inboxFiles) wxBytes += (fs.readFileSync(path.join(paths.inboxDir(), f), 'utf8').match(/微信里说的话/g) || []).length
-ok('微信内容没落盘（0 处）', wxBytes === 0, `命中 ${wxBytes}`)
-ok('ep 里没有微信行', episode.allEpisodes().every((e) => !/wechat|wx/.test(String(e.where?.platform || ''))))
+ok('微信事件被接受（v4）', wx.ok === true && wx.event.vis?.cls === 'contact', JSON.stringify(wx.reason || wx.event?.vis))
+episode.ingest({ limit: 50 })
+const wxEp = episode.allEpisodes().find((e) => e.where?.platform === 'wechat')
+ok('微信落成情景', Boolean(wxEp), wxEp?.id || '')
+ok('微信情景带 contact 标签', wxEp?.vis?.cls === 'contact', JSON.stringify(wxEp?.vis))
+const rawText = fs.readdirSync(paths.rawDir()).map((f) => fs.readFileSync(path.join(paths.rawDir(), f), 'utf8')).join('')
+ok('微信原文进了 raw（可溯源）', rawText.includes('微信里说的话'))
 
 // ④ 情景字段齐（谁说的/在哪说/能不能外说）
 const ep = episode.allEpisodes().find((e) => e.who?.others?.some((w) => w.kind === 'owner'))
