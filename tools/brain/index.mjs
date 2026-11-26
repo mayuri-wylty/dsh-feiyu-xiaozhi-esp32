@@ -26,6 +26,13 @@ import * as record from './record.mjs'
 import * as compat from './compat.mjs'
 import * as keywords from './keywords.mjs'
 import * as story from './story.mjs'
+import * as journal from './journal.mjs'
+import * as topics from './topics.mjs'
+import * as entities from './entities.mjs'
+import * as review from './review.mjs'
+import * as kag from './kag.mjs'
+import * as dream from './dream.mjs'
+import * as nightly from './nightly.mjs'
 import * as alarms from './alarms.mjs'
 import * as wins from './wins.mjs'
 import * as backup from './backup.mjs'
@@ -33,7 +40,8 @@ import * as backup from './backup.mjs'
 export {
   event, episode, working, attention, intents, facts, affect, delivery, claim,
   assembleMod as assemble, consolidate, doctor, metrics, recall, selfM, schema,
-  competence, taskqueue, backfill, record, compat, keywords, story, alarms, wins, backup,
+  competence, taskqueue, backfill, record, compat, keywords, story, journal, topics,
+  entities, review, kag, dream, nightly, alarms, wins, backup,
 }
 
 const OWNER_KEY_MAP = { food: 'food.eat', doing: 'activity.do', plan: 'plan.go', mood: 'mood.state', media: 'media.like' }
@@ -166,12 +174,17 @@ export function assembleFor(opts = {}) {
  * 巩固本身要调 LLM，不许在本进程里做 —— 由调用方 spawn 子进程。
  */
 export function tick(now = Date.now()) {
-  const out = { catchUp: null, shouldConsolidate: false, backlog: 0, due: [] }
+  const out = { catchUp: null, shouldConsolidate: false, shouldNightly: false, nightly: null, backlog: 0, due: [] }
   try { episode.ingest({ limit: 200 }) } catch {}
   try { episode.recoverRaw() } catch {}
   try { out.catchUp = intents.catchUp(now) } catch {}
   try { out.backlog = event.backlog() } catch {}
   try { out.due = intents.due(now).map((x) => ({ id: x.id, object: x.object, action: x.action, verify: x.verify, lateH: Math.round((now - Number(x.dueAt)) / 3600_000) })) } catch {}
+  // 夜间任务（story → review → consolidate → dream）是否到点：只报告，执行交给调用方起子进程。
+  try {
+    out.nightly = nightly.due({ now })
+    out.shouldNightly = out.nightly.due === true
+  } catch {}
   try {
     const b = config().brain || {}
     const at = String(b.consolidateAt || '04:30')

@@ -40,6 +40,11 @@ import * as wechatTail from '../brain/wechat-tail.mjs'
 import * as schema from '../brain/schema.mjs'
 import * as competence from '../brain/competence.mjs'
 import * as tasks from '../brain/taskqueue.mjs'
+import * as story from '../brain/story.mjs'
+import * as journal from '../brain/journal.mjs'
+import * as review from '../brain/review.mjs'
+import * as livecheck from '../brain/livecheck.mjs'
+import { dayName, monthName } from '../brain/paths.mjs'
 
 const has = (flag) => process.argv.includes(flag)
 // run(argv) 收到的是 feiyu.mjs 的 slice(3)：argv[0] 才是子命令，argv[1..] 是它的参数
@@ -293,6 +298,86 @@ export async function run(argv = []) {
     }
   }
 
+  if (sub === 'livecheck') {
+    const r = livecheck.run({ strict: has('--strict') })
+    console.log(`上线门禁 · ${r.ok ? '✓ 通过' : '✗ 有项要修'} · mode=${r.mode}${r.strict ? ' · strict' : ''}`)
+    for (const c of r.checks) {
+      const mark = c.ok ? '✓' : (c.level === 'warn' ? '!' : '✗')
+      console.log(`  ${mark} ${c.name}${c.detail ? ' —— ' + c.detail : ''}`)
+    }
+    process.exitCode = r.ok ? 0 : 1
+    return
+  }
+
+  if (sub === 'story') {
+    const day = flagVal('--day') || dayName()
+    if (has('--build')) {
+      const st = story.buildDay({ day, force: has('--force') })
+      if (!st) { console.log('（日故事层已关闭，没有生成）'); return }
+      console.log(`日故事 ${day} · ${st.threads.length} 个 thread · ${st.method}`)
+      for (const t of st.threads) console.log(`  · ${t.title}（${t.epIds?.length || 0} 条）${t.aud?.join(',')}`)
+      return
+    }
+    const st = story.get(day)
+    if (!st) { console.log(`（${day} 还没有日故事；用 --build 生成）`); return }
+    console.log(has('--json') ? JSON.stringify(st, null, 1) : `${day} · ${st.threads.length} 个 thread\n${st.journalLine || ''}`)
+    return
+  }
+
+  if (sub === 'journal') {
+    const month = flagVal('--month') || monthName()
+    if (has('--tail')) {
+      const text = journal.tailText({ month, lines: Number(flagVal('--tail')) || 12 })
+      console.log(text || '（本月还没有月志）')
+      return
+    }
+    const rows = journal.month(month)
+    if (!rows.length) { console.log(`（${month} 还没有月志）`); return }
+    for (const r of rows) console.log(`${r.day}  ${String(r.text || '').slice(0, 160)}`)
+    return
+  }
+
+  if (sub === 'review') {
+    if (has('--run')) {
+      const r = review.run({ dryRun: has('--dry') })
+      console.log(JSON.stringify(r, null, 1))
+      return
+    }
+    const due = review.due()
+    console.log(`待复习 ${due.length} 条`)
+    for (const x of due.slice(0, 20)) console.log(`  ${x.id}  strength=${Number(x.strength || 0).toFixed(2)}  next=${stampText(x.nextAt)}`)
+    return
+  }
+
+  if (sub === 'dream') {
+    const dream = await import('../brain/dream.mjs')
+    if (has('--run')) {
+      const r = dream.run({ dryRun: has('--dry') })
+      console.log(JSON.stringify(r, null, 1))
+      return
+    }
+    const day = flagVal('--day') || dayName()
+    const d = dream.get?.(day)
+    if (!d) { console.log(`（${day} 还没有梦境；用 --run 生成）`); return }
+    console.log(typeof d === 'string' ? d : JSON.stringify(d, null, 1))
+    return
+  }
+
+  if (sub === 'nightly') {
+    const nightly = await import('../brain/nightly.mjs')
+    if (has('--status') || (!has('--run') && !has('--catch-up'))) {
+      console.log(JSON.stringify(nightly.status(), null, 1))
+      return
+    }
+    if (has('--catch-up')) {
+      console.log(JSON.stringify(nightly.catchUp({ now: Date.now() }), null, 1))
+      return
+    }
+    const r = nightly.run({ dryRun: has('--dry') })
+    console.log(JSON.stringify(r, null, 1))
+    return
+  }
+
   if (sub === 'tick') {
     console.log(JSON.stringify(brain.tick(), null, 1))
     return
@@ -305,7 +390,7 @@ export async function run(argv = []) {
   }
 
   console.log(`不认识的子命令：${sub}`)
-  console.log('可用：doctor / stats / recall / consolidate / intents / facts / migrate / backfill / wechat-tail / eval / self / emit / tick / working')
+  console.log('可用：doctor / livecheck / stats / recall / story / journal / review / dream / nightly / consolidate / intents / facts / migrate / backfill / wechat-tail / eval / self / emit / tick / working')
   process.exit(1)
 }
 

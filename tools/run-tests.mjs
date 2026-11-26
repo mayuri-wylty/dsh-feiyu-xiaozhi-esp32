@@ -58,6 +58,8 @@ const TESTS = [
   'brain-review-test.mjs',
   'brain-vector-test.mjs',
   'brain-kag-test.mjs',
+  'brain-dream-test.mjs',
+  'brain-nightly-test.mjs',
   'brain-consolidate-test.mjs',
   'brain-prompt-test.mjs',
   'brain-prompt-layers-test.mjs',

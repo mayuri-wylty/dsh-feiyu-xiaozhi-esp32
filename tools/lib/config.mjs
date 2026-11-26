@@ -362,7 +362,8 @@ export const DEFAULTS = {
     },
     dream: { at: '04:50', llm: false, days: 7, journalLines: 12, maxItems: 20, promptInjection: false },
     alarms: { checkEverySec: 60, graceMin: 90, patrolAfterMin: 180, maxCatchUp: 5, channel: 'qq-owner' },
-    nightly: { enabled: true, order: ['story', 'review', 'consolidate', 'dream'], maxCatchUpDays: 7 },
+    // 04:30 跑的是"刚结束的那一天"：story 取昨天、dream 写今天（见 brain/nightly.mjs）
+    nightly: { enabled: true, at: '04:30', order: ['story', 'review', 'consolidate', 'dream'], maxCatchUpDays: 7 },
     prompt: { storyChars: 180, lexiconChars: 80, reviewChars: 80, alarmChars: 120, kagChars: 600 },
   },
 
