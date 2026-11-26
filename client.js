@@ -85,6 +85,49 @@ window.__ModuleLoader__.load({
 			return t.length > n ? t.slice(0, n) + "…" : t;
 		};
 
+		// ── 记忆页数据面（T20）：只读 v2 视图 + 本地日期/相对时间 ──────────────
+		// 所有页面数据都走这里，MemoryPage 自己按 tab 首次进入才 fetch（不预拉）。
+		const memoryQuery = (view, params) => {
+			const qs = new URLSearchParams();
+			qs.set("view", String(view));
+			for (const k of Object.keys(params || {})) {
+				const v = params[k];
+				if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+			}
+			return "/memory/v2?" + qs.toString();
+		};
+		const memoryView = (view, params) => api(memoryQuery(view, params));
+
+		const pad2 = (n) => (n < 10 ? "0" : "") + n;
+		const localDayOf = (ts) => {
+			const d = new Date(Number(ts) || Date.now());
+			return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+		};
+		const localMonthOf = (ts) => {
+			const d = new Date(Number(ts) || Date.now());
+			return d.getFullYear() + "-" + pad2(d.getMonth() + 1);
+		};
+		const clockOf = (ts) => {
+			const n = Number(ts);
+			if (!Number.isFinite(n) || n <= 0) return "";
+			const d = new Date(n);
+			return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+		};
+		// 正数=未来（闹钟/复习），负数=过去（记忆）
+		const whenText = (ts) => {
+			const n = Number(ts);
+			if (!Number.isFinite(n) || n <= 0) return "—";
+			const diff = n - Date.now();
+			const abs = Math.abs(diff);
+			const unit = abs < 60_000 ? [Math.max(1, Math.round(abs / 1000)), "秒"]
+				: abs < 3600_000 ? [Math.round(abs / 60_000), "分钟"]
+					: abs < 86400_000 ? [Math.round(abs / 3600_000), "小时"]
+						: [Math.round(abs / 86400_000), "天"];
+			return diff > 0 ? unit[0] + " " + unit[1] + "后" : unit[0] + " " + unit[1] + "前";
+		};
+		const localToday = () => localDayOf(Date.now());
+		const localMonth = () => localMonthOf(Date.now());
+
 		// ── 样式（用 DSH 主题变量，浅色/深色都跟着走）──────────────────────────
 		const CSS = `
 .fy-panel{min-width:0;max-width:100%;display:flex;flex-direction:column;gap:14px;padding:2px 0 48px;color:var(--dsw-alias-label-primary,inherit);font-size:13px}
@@ -218,6 +261,90 @@ textarea.fy-input{width:100%;min-height:136px;resize:vertical;line-height:1.65;f
 .fy-field .fy-btn,.fy-field .fy-tag{white-space:nowrap;flex:none}
 .fy-conn-cap{font-size:12px}
 .fy-esp32-sec{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,#8b95a5)}
+/* ── T20：记忆页（页内顶部 tab + 只读八层）── */
+.fy-pagetabs{display:flex;align-self:flex-start;width:100%;gap:2px;border-bottom:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 14%,transparent))}
+.fy-pagetab{background:transparent;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:7px 14px;font:inherit;font-size:13px;
+  color:var(--dsw-alias-label-secondary,#8b95a5);cursor:pointer}
+.fy-pagetab:hover{color:var(--dsw-alias-label-primary,inherit)}
+.fy-pagetab.on{color:var(--dsw-alias-label-primary,inherit);font-weight:600;border-bottom-color:var(--dsw-alias-brand-primary,#3b6cf6)}
+.fy-mp{display:flex;flex-direction:column;gap:12px;min-width:0}
+.fy-mp-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px}
+.fy-mp-title{font-size:15px;font-weight:600}
+.fy-mp-chips{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.fy-mp-head .fy-btn{margin-left:auto}
+.fy-mp-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 12%,transparent));padding-bottom:6px}
+.fy-mp-tab{background:transparent;border:1px solid transparent;border-radius:999px;padding:4px 11px;font:inherit;font-size:12.5px;
+  color:var(--dsw-alias-label-secondary,#8b95a5);cursor:pointer;white-space:nowrap}
+.fy-mp-tab:hover{background:var(--dsw-alias-bg-l2,color-mix(in srgb,currentColor 6%,transparent));color:var(--dsw-alias-label-primary,inherit)}
+.fy-mp-tab.on{background:var(--dsw-alias-bg-l2,color-mix(in srgb,currentColor 8%,transparent));border-color:var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 16%,transparent));
+  color:var(--dsw-alias-label-primary,inherit);font-weight:600}
+.fy-mp-body{min-width:0}
+.fy-mp-day{border:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 12%,transparent));border-radius:10px;overflow:hidden}
+.fy-mp-day+.fy-mp-day{margin-top:8px}
+.fy-mp-day-head{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;background:transparent;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.fy-mp-day-head:hover{background:var(--dsw-alias-bg-l2,color-mix(in srgb,currentColor 5%,transparent))}
+.fy-mp-day-count{margin-left:auto;font-size:11.5px;color:var(--dsw-alias-label-tertiary,#98a2b3);flex:none}
+.fy-mp-day-body{border-top:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 10%,transparent));padding:4px 10px 8px}
+.fy-mp-thread{padding:5px 0 2px}
+.fy-mp-thread+.fy-mp-thread{border-top:1px dashed var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 9%,transparent))}
+.fy-mp-thread-title{font-size:12px;font-weight:500;color:var(--dsw-alias-label-secondary,#8b95a5);margin:2px 0 4px}
+.fy-mp-item{display:flex;align-items:baseline;gap:8px;width:100%;min-width:0;padding:5px 6px;background:transparent;border:0;border-radius:8px;
+  font:inherit;color:inherit;text-align:left;cursor:pointer}
+.fy-mp-item:hover{background:var(--dsw-alias-bg-l2,color-mix(in srgb,currentColor 6%,transparent))}
+.fy-mp-time{font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,#98a2b3);flex:none}
+.fy-mp-who{font-weight:500;flex:none}
+.fy-mp-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fy-mp-wrap{white-space:normal;overflow:visible}
+.fy-mp-meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-left:auto;flex:none}
+.fy-mp-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;padding:7px 0;
+  border-bottom:1px dashed var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 9%,transparent))}
+.fy-mp-row:last-child{border-bottom:0}
+.fy-mp-rowbtn{width:100%;background:transparent;border:0;border-bottom:1px dashed var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 9%,transparent));
+  padding:7px 2px;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.fy-mp-rowbtn:hover{background:var(--dsw-alias-bg-l2,color-mix(in srgb,currentColor 5%,transparent))}
+.fy-mp-sub{font-size:12px;color:var(--dsw-alias-label-secondary,#8b95a5);min-width:0;overflow-wrap:anywhere}
+.fy-mp-kw{display:flex;flex-wrap:wrap;gap:4px}
+.fy-mp-empty{padding:18px 4px;font-size:12.5px;color:var(--dsw-alias-label-tertiary,#98a2b3)}
+.fy-mp-skel{display:flex;flex-direction:column;gap:8px;padding:6px 0}
+.fy-mp-skel i{display:block;height:12px;border-radius:6px;
+  background:linear-gradient(90deg,var(--dsw-alias-bg-l2,color-mix(in srgb,currentColor 6%,transparent)),var(--dsw-alias-bg-l1,color-mix(in srgb,currentColor 2%,transparent)),var(--dsw-alias-bg-l2,color-mix(in srgb,currentColor 6%,transparent)));
+  background-size:200% 100%;animation:fy-mp-shimmer 1.2s linear infinite}
+.fy-mp-skel i:nth-child(2){width:86%}
+.fy-mp-skel i:nth-child(3){width:64%}
+@keyframes fy-mp-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.fy-mp-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.fy-mp-controls .fy-input{width:auto;max-width:100%}
+.fy-mp-tree-children{margin-left:16px;padding-left:10px;border-left:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 12%,transparent))}
+.fy-mp-drawer{position:fixed;z-index:40;top:72px;right:16px;bottom:16px;width:min(420px,calc(100vw - 32px));overflow:auto;padding:14px 16px;
+  border:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 16%,transparent));border-radius:12px;
+  background:var(--dsw-alias-bg-l1,#fff);box-shadow:0 12px 40px rgba(0,0,0,.22)}
+.fy-mp-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.fy-mp-trace{display:flex;flex-direction:column;gap:6px}
+.fy-mp-trace-row{padding:5px 0;border-bottom:1px dashed var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 9%,transparent))}
+.fy-mp-trace-row:last-child{border-bottom:0}
+.fy-mp-trace-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.fy-mp-trace-ep{margin-left:14px}
+.fy-mp-trace-story{margin-left:28px}
+.fy-mp-trace-topic,.fy-mp-trace-fact,.fy-mp-trace-alarm{margin-left:42px}
+.fy-mp-trace-bullet{font-size:12px;line-height:1.6;margin-top:3px}
+.fy-mp-id{background:var(--dsw-alias-bg-l2,color-mix(in srgb,currentColor 8%,transparent));border:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 12%,transparent));
+  border-radius:5px;padding:0 5px;font:inherit;font-size:11px;color:var(--dsw-alias-label-secondary,#8b95a5);cursor:pointer;overflow-wrap:anywhere;text-align:left}
+button.fy-mp-id:hover{color:var(--dsw-alias-label-primary,inherit);border-color:var(--dsw-alias-brand-primary,#3b6cf6)}
+span.fy-mp-id{cursor:default}
+.fy-mp-legacy{margin-top:14px}
+.fy-mp-legacy-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,#8b95a5);margin-bottom:2px}
+@media (max-width:640px){
+  .fy-mp-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}
+  .fy-mp-tab{flex:0 0 auto}
+  .fy-mp-head{align-items:flex-start}
+  .fy-mp-head .fy-btn{margin-left:0}
+  .fy-mp-item{flex-wrap:wrap}
+  .fy-mp-text{white-space:normal;overflow:visible}
+  .fy-mp-meta{margin-left:0}
+  .fy-mp-drawer{position:static;width:auto;max-height:none;margin-top:12px;box-shadow:none}
+  .fy-mp-trace-story{margin-left:14px}
+  .fy-mp-trace-topic,.fy-mp-trace-fact,.fy-mp-trace-alarm{margin-left:28px}
+}
 `;
 
 		function useStyles() {
@@ -1160,9 +1287,9 @@ textarea.fy-input{width:100%;min-height:136px;resize:vertical;line-height:1.65;f
 		}
 
 		// ===== GeneralCards =====
-		// part: "base"（主人、大脑、音色）| "persona"（角色设定、记忆库）。两段分处面板不同位置，所以拆成两个 part。
+		// part: "base"（主人、大脑、音色）| "persona"（角色设定）。两段分处面板不同位置，所以拆成两个 part。
 		function GeneralCards(props) {
-			const { cfg, draft, setDraft, voices, busy, setBusy, save, flash, saveLlmKey, testVoice, persona, setPersona, savePersona, mem, setMem } = props;
+			const { cfg, draft, setDraft, voices, busy, setBusy, save, flash, saveLlmKey, testVoice, persona, setPersona, savePersona } = props;
 			const { commitProps } = useSave({ save: save });
 			const trim = (v) => String(v == null ? "" : v).trim();
 			const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
@@ -1177,46 +1304,17 @@ textarea.fy-input{width:100%;min-height:136px;resize:vertical;line-height:1.65;f
 			};
 
 			if (props.part === "persona") {
-				const st = mem && mem.stats;
-				const bp = (st && st.byPlatform) || null;
-				const tags = st ? [
-					["对话", st.episodes], ["世界设定", st.lore], ["主人事实", st.facts],
-					["上网", bp ? (bp.web || 0) : null], ["QQ", bp ? (bp.qq || 0) : null],
-					["抖音", bp ? (bp.douyin || 0) : null], ["B站", bp ? (bp.bilibili || 0) : null],
-				].filter((p) => p[1] !== null && p[1] !== undefined) : [];
-				return h(react.Fragment, null,
-					// 角色设定
-					h(Card, {
-						title: "角色设定",
-						extra: h("button", { className: "fy-btn primary", disabled: busy === "persona", onClick: savePersona },
-							busy === "persona" ? "保存中…" : "保存角色设定"),
-					},
-						h("textarea", {
-							className: "fy-input",
-							value: persona,
-							placeholder: "写下她是谁、怎么说话、在意什么……",
-							onChange: (e) => setPersona(e.target.value),
-						})),
-
-					// 记忆库
-					h(Card, {
-						title: "记忆库",
-						extra: h("div", { className: "fy-row", style: { margin: 0 } },
-							st
-								? tags.map((p) => h("span", { className: "fy-tag", key: p[0] }, p[0] + " " + p[1]))
-								: h("span", { className: "fy-tag" }, "还没读到"),
-							h("button", {
-								className: "fy-btn",
-								onClick: () => api("/memory").then(setMem).catch((e) => flash("读记忆失败：" + e.message, true)),
-							}, "刷新")),
-					},
-						h("div", { className: "fy-mem" },
-							mem && (mem.recent || []).length
-								? (mem.recent || []).slice().reverse().map((e, i) => h("div", { className: "fy-mem-item", key: i },
-									h("b", null, e.role === "assistant" ? "她" : "对方"),
-									h("span", { className: "fy-tag" }, String(e.chatId || "").split(":")[0] || e.platform || "?"),
-									short(e.text, 96)))
-								: h("div", { className: "fy-mem-item" }, "还没有记忆"))));
+				return h(Card, {
+					title: "角色设定",
+					extra: h("button", { className: "fy-btn primary", disabled: busy === "persona", onClick: savePersona },
+						busy === "persona" ? "保存中…" : "保存角色设定"),
+				},
+					h("textarea", {
+						className: "fy-input",
+						value: persona,
+						placeholder: "写下她是谁、怎么说话、在意什么……",
+						onChange: (e) => setPersona(e.target.value),
+					}));
 			}
 
 			return h(react.Fragment, null,
@@ -1324,6 +1422,554 @@ textarea.fy-input{width:100%;min-height:136px;resize:vertical;line-height:1.65;f
 									v ? "AI表情包已开：图库里没有的她会自己画一张入库补发" : "AI表情包已关（自制表情退回文字贴纸）");
 							},
 						}))));
+		}
+
+		// ===== MemoryPage =====
+		// 八层记忆只读页：页内顶部 tab（设置 / 记忆）。数据每个 tab 首次进入才拉；
+		// 空态说「还没有记录」，加载是骨架行，失败留在行内并可重试。
+		const MEM_TABS = [
+			{ id: "timeline", label: "时间线" },
+			{ id: "story", label: "日故事" },
+			{ id: "journal", label: "月记" },
+			{ id: "topics", label: "话题" },
+			{ id: "links", label: "联想", tip: "联想：话题之间的父子关系" },
+			{ id: "review", label: "复习" },
+			{ id: "dream", label: "梦" },
+			{ id: "alarms", label: "闹钟" },
+		];
+
+		function memorySpec(tab, day, month) {
+			switch (tab) {
+				case "story": return { key: "story:" + day, view: "story", params: { day: day } };
+				case "journal": return { key: "journal:" + month, view: "journal", params: { month: month, lines: 40 } };
+				case "topics": return { key: "topics", view: "topics", params: { limit: 50 } };
+				case "links": return { key: "links", view: "topics", params: { depth: 3, limit: 200 } };
+				case "review": return { key: "review", view: "review", params: { state: "all" } };
+				case "dream": return { key: "dream", view: "dream", params: { limit: 30 } };
+				case "alarms": return { key: "alarms", view: "alarms", params: {} };
+				default: return { key: "timeline", view: "timeline", params: { limit: 100 } };
+			}
+		}
+
+		const MEM_SCOPE = { private: "私聊", group: "群聊", public: "公开" };
+		const MEM_ALARM_STATE = {
+			pending: "等待", fired: "已响", missed: "错过", done: "完成", acked: "已确认",
+			cancelled: "取消", canceled: "取消", expired: "过期", dismissed: "忽略", closed: "关闭",
+		};
+		const MEM_DREAM_KIND = { replay: "重放", extract: "提炼", reorganize: "整理", forget: "遗忘", narrate: "自述" };
+		const MEM_TRACE = { raw: "原文", ep: "情景", story: "故事", topic: "话题", fact: "事实", alarm: "闹钟" };
+		const memTraceLevel = (kind) => kind === "raw" ? ""
+			: kind === "ep" ? " fy-mp-trace-ep"
+				: kind === "story" ? " fy-mp-trace-story" : " fy-mp-trace-topic";
+
+		const memThreadTitle = (thread, i) => {
+			for (const key of ["title", "name", "topic", "label"]) {
+				const v = thread && thread[key];
+				if (typeof v === "string" && v.trim()) return v;
+			}
+			return "第" + (i + 1) + "段";
+		};
+		const memEpIds = (value) => {
+			if (Array.isArray(value)) return value.map(String);
+			if (value === undefined || value === null || value === "") return [];
+			return [String(value)];
+		};
+		// 找到故事里引用该情景的 bullet（用于 drawer 里「故事」这一跳）
+		function storyBulletsFor(story, epId) {
+			const out = [];
+			const want = String(epId || "");
+			const seen = new Set();
+			const walk = (node, thread, depth) => {
+				if (!node || depth > 8 || out.length > 30) return;
+				if (Array.isArray(node)) { for (const item of node) walk(item, thread, depth + 1); return; }
+				if (typeof node !== "object") return;
+				const ids = [].concat(memEpIds(node.epIds), memEpIds(node.epId));
+				const text = node.text || node.quote;
+				if (ids.includes(want) && typeof text === "string" && text.trim() && !seen.has(text)) {
+					seen.add(text);
+					out.push({ text: text, thread: thread, epIds: ids });
+					return;
+				}
+				const nextThread = typeof node.title === "string" ? node.title : thread;
+				for (const value of Object.values(node)) {
+					if (value && typeof value === "object") walk(value, nextThread, depth + 1);
+				}
+			};
+			walk(story && story.threads, "", 0);
+			return out;
+		}
+
+		function MemSkeleton() {
+			return h("div", { className: "fy-mp-skel", "aria-label": "读取中" }, h("i"), h("i"), h("i"));
+		}
+
+		function MemState(props) {
+			const entry = props.entry;
+			if (!entry || entry.status === "loading") return h(MemSkeleton);
+			if (entry.status === "error") {
+				return h("div", { className: "fy-notice err" },
+					"读取失败：" + entry.error + " ",
+					h("button", { type: "button", className: "fy-btn", onClick: props.onRetry }, "重试"));
+			}
+			const data = entry.data;
+			if (props.empty && props.empty(data)) return h("div", { className: "fy-mp-empty" }, "还没有记录");
+			return props.render(data);
+		}
+
+		function MemDay(props) {
+			const [open, setOpen] = useState(!!props.defaultOpen);
+			const items = (props.day && props.day.items) || [];
+			const groups = [];
+			const index = {};
+			for (const item of items) {
+				const name = item.storyThread || "未入故事";
+				if (!(name in index)) { index[name] = groups.length; groups.push({ name: name, items: [] }); }
+				groups[index[name]].items.push(item);
+			}
+			return h("div", { className: "fy-mp-day" },
+				h("button", {
+					type: "button", className: "fy-mp-day-head", "aria-expanded": open ? "true" : "false",
+					onClick: () => setOpen(!open),
+				},
+					h("b", null, String((props.day && props.day.day) || "")),
+					props.day && props.day.title && props.day.title !== props.day.day
+						? h("span", { className: "fy-mp-sub" }, props.day.title) : null,
+					h("span", { className: "fy-mp-day-count" },
+						(props.day && props.day.count != null ? props.day.count : items.length) + " 条")),
+				h("div", { className: "fy-mp-day-body", style: { display: open ? "block" : "none" } },
+					groups.map((group) => h("div", { className: "fy-mp-thread", key: group.name },
+						h("div", { className: "fy-mp-thread-title" }, group.name),
+						group.items.map((item, i) => h("button", {
+							type: "button", className: "fy-mp-item", key: item.id || i,
+							onClick: () => props.onOpen(item.id),
+						},
+							h("span", { className: "fy-mp-time" }, clockOf(item.at)),
+							h("span", { className: "fy-mp-who" }, (item.who && (item.who.name || item.who.kind)) || "?"),
+							h("span", { className: "fy-mp-text" }, short(item.text, 200)),
+							h("span", { className: "fy-mp-meta" },
+								item.scope && item.scope !== "private"
+									? h("span", { className: "fy-tag" }, MEM_SCOPE[item.scope] || item.scope) : null)))))));
+		}
+
+		function MemLegacy(props) {
+			if (props.error) {
+				return h("div", { className: "fy-notice err" }, "旧库读取失败：" + props.error + " ",
+					h("button", { type: "button", className: "fy-btn", onClick: props.onRetry }, "重试"));
+			}
+			if (!props.legacy) return null;
+			const recent = Array.isArray(props.legacy.recent) ? props.legacy.recent.slice().reverse() : [];
+			return h("div", { className: "fy-mp-legacy" },
+				h("div", { className: "fy-mp-legacy-title" }, "旧库最近"),
+				recent.length
+					? h("div", { className: "fy-mem" }, recent.map((row, i) => h("div", { className: "fy-mem-item", key: i },
+						h("b", null, row.role === "assistant" ? "她" : "对方"),
+						h("span", { className: "fy-tag" }, String(row.chatId || "").split(":")[0] || row.platform || "?"),
+						short(row.text, 96))))
+					: h("div", { className: "fy-mp-empty" }, "还没有记录"));
+		}
+
+		function MemTimeline(props) {
+			const legacyHas = !!(props.legacy && Array.isArray(props.legacy.recent) && props.legacy.recent.length);
+			const legacyPending = !props.legacy && !props.legacyError;
+			return h("div", null,
+				h(MemState, {
+					entry: props.entry, onRetry: props.onRetry,
+					// 新时间线空了、但旧库还有最近记忆/还在读时，不显示「还没有记录」——旧库列表就在下面。
+					empty: (data) => !legacyHas && !legacyPending
+						&& (!data || !Array.isArray(data.days) || data.days.length === 0),
+					render: (data) => h("div", null, ((data && data.days) || []).map((day, i) => h(MemDay, {
+						key: day.day || i, day: day, defaultOpen: i === 0, onOpen: props.onOpen,
+					}))),
+				}),
+				h(MemLegacy, { legacy: props.legacy, error: props.legacyError, onRetry: props.onLegacyRetry }));
+		}
+
+		function MemStoryDoc(props) {
+			const doc = props.doc || {};
+			const opens = Array.isArray(doc.open) ? doc.open : [];
+			return h("div", null,
+				doc.title || doc.journalLine
+					? h("div", { className: "fy-mp-legacy-title" }, short(doc.title || doc.journalLine, 160))
+					: null,
+				(doc.threads || []).map((thread, i) => {
+					const bullets = Array.isArray(thread && thread.bullets) ? thread.bullets : [];
+					return h("div", { className: "fy-mp-thread", key: (thread && thread.id) || i },
+						h("div", { className: "fy-mp-thread-title" }, memThreadTitle(thread, i)),
+						bullets.map((bullet, bi) => h("div", { className: "fy-mp-row", key: bi },
+							h("span", { className: "fy-mp-text fy-mp-wrap" }, short(bullet && bullet.text, 240)),
+							h("span", { className: "fy-mp-kw" }, memEpIds(bullet && bullet.epIds).map((id) =>
+								h("button", { type: "button", className: "fy-mp-id", key: id, onClick: () => props.onOpen(id) }, id))))));
+				}),
+				doc.owner && doc.owner.digest ? h("div", { className: "fy-mp-sub" }, short(doc.owner.digest, 240)) : null,
+				opens.length ? h("div", { className: "fy-mp-thread" },
+					opens.map((item, i) => h("div", { className: "fy-mp-row", key: i },
+						h("span", { className: "fy-mp-text fy-mp-wrap" },
+							short(typeof item === "string" ? item : (item && (item.text || item.title)) || "", 200))))) : null);
+		}
+
+		function MemJournal(props) {
+			return h(MemState, {
+				entry: props.entry, onRetry: props.onRetry,
+				empty: (data) => !data || !Array.isArray(data.lines) || data.lines.length === 0,
+				render: (data) => h("div", null, (data.lines || []).map((line, i) => h("button", {
+					type: "button", className: "fy-mp-rowbtn", key: i, onClick: () => props.onDay(line.day),
+				},
+					h("span", { className: "fy-mp-time" }, String(line.day || "")),
+					h("span", { className: "fy-mp-text" }, short(line.text, 240)),
+					line.rev > 1 ? h("span", { className: "fy-mp-meta" }, h("span", { className: "fy-tag" }, "第 " + line.rev + " 版")) : null))),
+			});
+		}
+
+		function MemTopics(props) {
+			return h(MemState, {
+				entry: props.entry, onRetry: props.onRetry,
+				empty: (data) => !Array.isArray(data) || data.length === 0,
+				render: (data) => h("div", null, data.map((node) => h("div", { className: "fy-mp-row", key: node.id || node.name },
+					h("b", null, node.name || node.id),
+					Array.isArray(node.kw) && node.kw.length
+						? h("span", { className: "fy-mp-kw" }, node.kw.map((kw) => h("span", { className: "fy-tag", key: kw }, kw))) : null,
+					h("span", { className: "fy-mp-meta" },
+						h("span", { className: "fy-chip" }, "情景 ", h("b", null, node.epCount || 0)),
+						node.weight ? h("span", { className: "fy-chip" }, "权重 ", h("b", null, node.weight)) : null)))),
+			});
+		}
+
+		function MemTree(props) {
+			return h("div", null, (props.nodes || []).map((node) => h("div", { key: node.id || node.name },
+				h("div", { className: "fy-mp-row" },
+					h("b", null, node.name || node.id),
+					h("span", { className: "fy-mp-meta" }, h("span", { className: "fy-chip" }, "情景 ", h("b", null, node.epCount || 0)))),
+				Array.isArray(node.children) && node.children.length
+					? h("div", { className: "fy-mp-tree-children" }, h(MemTree, { nodes: node.children })) : null)));
+		}
+
+		function MemLinks(props) {
+			return h(MemState, {
+				entry: props.entry, onRetry: props.onRetry,
+				empty: (data) => !Array.isArray(data) || data.length === 0,
+				render: (data) => h(MemTree, { nodes: data }),
+			});
+		}
+
+		function MemReview(props) {
+			return h(MemState, {
+				entry: props.entry, onRetry: props.onRetry,
+				empty: (data) => !Array.isArray(data) || data.length === 0,
+				render: (data) => h("div", null, data.map((row) => h("button", {
+					type: "button", className: "fy-mp-rowbtn", key: row.id, onClick: () => props.onOpen(row.id),
+				},
+					h("span", { className: "fy-mp-text" }, short(row.text, 200)),
+					h("span", { className: "fy-mp-meta" },
+						row.due ? h("span", { className: "fy-tag" }, "到期") : null,
+						row.decayed ? h("span", { className: "fy-tag" }, "衰退") : null,
+						h("span", { className: "fy-chip" }, "强度 ", h("b", null, Math.round(Number(row.strength || 0) * 100) + "%")),
+						h("span", { className: "fy-chip", title: "复习间隔：按艾宾浩斯节奏安排下次复习" },
+							"间隔 ", h("b", null, (row.stabilityDays || 0) + " 天")),
+						row.nextAt ? h("span", { className: "fy-chip" }, "下次 ", h("b", null, whenText(row.nextAt))) : null,
+						row.lapses ? h("span", { className: "fy-tag" }, "忘 " + row.lapses + " 次") : null)))),
+			});
+		}
+
+		function MemDream(props) {
+			return h(MemState, {
+				entry: props.entry, onRetry: props.onRetry,
+				empty: (data) => !Array.isArray(data) || data.length === 0,
+				render: (data) => h("div", null, data.map((row, i) => h("div", { className: "fy-mp-row", key: row.id || i },
+					h("span", { className: "fy-mp-time" }, String(row.day || "")),
+					h("span", { className: "fy-tag" }, MEM_DREAM_KIND[row.kind] || row.kind || "梦"),
+					h("span", { className: "fy-mp-text fy-mp-wrap" }, short(row.text, 300)),
+					h("span", { className: "fy-mp-meta" },
+						memEpIds(row.prov).map((id) => h("button", { type: "button", className: "fy-mp-id", key: id, onClick: () => props.onOpen(id) }, id)),
+						memEpIds(row.topics).map((id) => h("span", { className: "fy-tag", key: id }, id)),
+						row.conf ? h("span", { className: "fy-chip" }, "置信 ", h("b", null, row.conf)) : null)))),
+			});
+		}
+
+		function MemAlarms(props) {
+			return h(MemState, {
+				entry: props.entry, onRetry: props.onRetry,
+				empty: (data) => !Array.isArray(data) || data.length === 0,
+				render: (data) => h("div", null, data.map((row) => h("div", { className: "fy-mp-row", key: row.id },
+					h("span", { className: "fy-tag" }, MEM_ALARM_STATE[row.state] || row.state || ""),
+					h("b", null, short(row.text, 200)),
+					h("span", { className: "fy-mp-meta" },
+						row.dueAt ? h("span", { className: "fy-chip" }, "到点 ", h("b", null, whenText(row.dueAt))) : null,
+						row.acks != null ? h("span", { className: "fy-tag" }, "确认 " + row.acks) : null)))),
+			});
+		}
+
+		function MemTraceRow(props) {
+			const step = props.step || {};
+			const data = props.data || {};
+			const kind = step.kind;
+			const id = step.id ? String(step.id) : "";
+			const missing = step.status === "missing";
+			let body = null;
+			let extra = null;
+
+			if (kind === "raw") {
+				const raw = data.raw;
+				body = raw ? short(raw.text, 400) : "缺失";
+				extra = raw
+					? h("span", { className: "fy-mp-meta" },
+						raw.vis && raw.vis.cls ? h("span", { className: "fy-tag" }, raw.vis.cls) : null,
+						raw.platform || raw.chat ? h("span", { className: "fy-tag" }, [raw.platform, raw.chat].filter(Boolean).join(" ")) : null)
+					: null;
+			} else if (kind === "ep") {
+				const ep = data.ep;
+				body = ep ? (ep.gist || ep.quote || "") : "缺失";
+				extra = ep
+					? h("span", { className: "fy-mp-meta" },
+						ep.who && (ep.who.name || ep.who.kind) ? h("span", { className: "fy-tag" }, ep.who.name || ep.who.kind) : null,
+						ep.day ? h("span", { className: "fy-tag" }, ep.day) : null)
+					: null;
+			} else if (kind === "story") {
+				const story = data.story;
+				const epId = data.ep && data.ep.id;
+				const bullets = storyBulletsFor(story, epId);
+				body = story
+					? h("div", null,
+						story.title ? h("div", { className: "fy-mp-sub" }, short(story.title, 160)) : null,
+						bullets.map((bullet, i) => h("div", { className: "fy-mp-trace-bullet", key: i },
+							short(bullet.text, 240),
+							h("span", { className: "fy-mp-kw" }, bullet.epIds.map((ep) =>
+								h("button", { type: "button", className: "fy-mp-id", key: ep, onClick: () => props.onOpen(ep) }, ep))))))
+					: "缺失";
+			} else if (kind === "topic") {
+				const topic = (data.topics || []).find((x) => String(x.id) === id);
+				body = topic ? topic.name || topic.id : id;
+				extra = topic && topic.score != null
+					? h("span", { className: "fy-mp-meta" }, h("span", { className: "fy-tag" }, "分 " + topic.score),
+						topic.via ? h("span", { className: "fy-tag" }, topic.via) : null) : null;
+			} else if (kind === "fact") {
+				const fact = (data.facts || []).find((x) => String(x.id) === id);
+				body = fact ? [fact.s, fact.p, fact.o].filter(Boolean).join(" ") : id;
+				extra = fact
+					? h("span", { className: "fy-mp-meta" },
+						fact.status ? h("span", { className: "fy-tag" }, fact.status) : null,
+						fact.conf ? h("span", { className: "fy-tag" }, "置信 " + fact.conf) : null) : null;
+			} else if (kind === "alarm") {
+				const alarm = (data.alarms || []).find((x) => String(x.id) === id);
+				body = alarm ? alarm.text : id;
+				extra = alarm
+					? h("span", { className: "fy-mp-meta" },
+						alarm.state ? h("span", { className: "fy-tag" }, MEM_ALARM_STATE[alarm.state] || alarm.state) : null,
+						alarm.dueAt ? h("span", { className: "fy-tag" }, whenText(alarm.dueAt)) : null) : null;
+			}
+
+			const jump = kind === "story" && id ? () => props.onJump("story", id)
+				: kind === "topic" && id ? () => props.onJump("topics", id)
+					: kind === "alarm" && id ? () => props.onJump("alarms", id)
+						: kind === "ep" && id ? () => props.onOpen(id) : null;
+			const idNode = id
+				? (jump
+					? h("button", { type: "button", className: "fy-mp-id", onClick: jump }, id)
+					: h("span", { className: "fy-mp-id" }, id))
+				: null;
+
+			return h("div", { className: "fy-mp-trace-row" + memTraceLevel(kind) },
+				h("div", { className: "fy-mp-trace-head" },
+					h("span", { className: "fy-tag" }, MEM_TRACE[kind] || kind || "?"),
+					idNode,
+					missing ? h("span", { className: "fy-tag" }, "缺失") : null,
+					extra),
+				body ? h("div", { className: "fy-mp-trace-bullet" }, body) : null);
+		}
+
+		function MemDrawer(props) {
+			const trace = props.trace;
+			return h("aside", { className: "fy-mp-drawer", role: "dialog", "aria-label": "溯源" },
+				h("div", { className: "fy-mp-drawer-head" },
+					h("div", { className: "fy-card-title" }, "溯源"),
+					h("button", { type: "button", className: "fy-btn fy-icon-btn", onClick: props.onClose, "aria-label": "关闭溯源" }, "×")),
+				!trace || trace.status === "loading"
+					? h(MemSkeleton)
+					: trace.status === "error"
+						? h("div", { className: "fy-notice err" }, "读取失败：" + trace.error + " ",
+							h("button", { type: "button", className: "fy-btn", onClick: () => props.onRetry(trace.id) }, "重试"))
+						: h("div", { className: "fy-mp-trace" },
+							((trace.data && trace.data.trace) || []).map((step, i) =>
+								h(MemTraceRow, {
+									key: step.kind + ":" + (step.id || i) + ":" + i,
+									step: step, data: trace.data, onOpen: props.onOpen, onJump: props.onJump,
+								}))));
+		}
+
+		function MemoryPage() {
+			const [tab, setTab] = useState("timeline");
+			const [storyDay, setStoryDay] = useState(localToday);
+			const [month, setMonth] = useState(localMonth);
+			const [cache, setCache] = useState({});
+			const cacheRef = useRef({});
+			const [overview, setOverview] = useState(null);
+			const [overviewErr, setOverviewErr] = useState("");
+			const [legacy, setLegacy] = useState(null);
+			const [legacyErr, setLegacyErr] = useState("");
+			const [trace, setTrace] = useState(null);
+
+			const put = useCallback((key, entry) => {
+				const next = Object.assign({}, cacheRef.current);
+				next[key] = entry;
+				cacheRef.current = next;
+				setCache(next);
+			}, []);
+
+			const load = useCallback(async (key, view, params) => {
+				put(key, { status: "loading" });
+				try {
+					const r = await memoryView(view, params);
+					put(key, { status: "ok", data: r.data });
+				} catch (e) {
+					put(key, { status: "error", error: String((e && e.message) || e) });
+				}
+			}, [put]);
+
+			const ensure = useCallback((spec) => {
+				if (cacheRef.current[spec.key]) return;
+				load(spec.key, spec.view, spec.params);
+			}, [load]);
+
+			const loadOverview = useCallback(async () => {
+				setOverviewErr("");
+				try {
+					const r = await memoryView("overview");
+					setOverview(r.data);
+				} catch (e) {
+					setOverviewErr(String((e && e.message) || e));
+				}
+			}, []);
+
+			const loadLegacy = useCallback(async () => {
+				setLegacyErr("");
+				try {
+					setLegacy(await api("/memory"));
+				} catch (e) {
+					setLegacyErr(String((e && e.message) || e));
+				}
+			}, []);
+
+			const openTrace = useCallback(async (id) => {
+				const target = String(id || "");
+				if (!target) return;
+				setTrace({ id: target, status: "loading" });
+				try {
+					const r = await memoryView("episode", { id: target });
+					setTrace({ id: target, status: "ok", data: r.data });
+				} catch (e) {
+					setTrace({ id: target, status: "error", error: String((e && e.message) || e) });
+				}
+			}, []);
+
+			useEffect(() => { loadOverview(); loadLegacy(); }, [loadOverview, loadLegacy]);
+			useEffect(() => {
+				ensure(memorySpec(tab, storyDay, month));
+			}, [tab, storyDay, month, ensure]);
+
+			const spec = memorySpec(tab, storyDay, month);
+			const entry = cache[spec.key];
+			const retry = () => load(spec.key, spec.view, spec.params);
+			const jump = (kind, id) => {
+				setTrace(null);
+				if (kind === "story") { setStoryDay(id); setTab("story"); }
+				else if (kind === "topics") setTab("topics");
+				else if (kind === "alarms") setTab("alarms");
+			};
+			const refresh = () => {
+				loadOverview();
+				loadLegacy();
+				load(spec.key, spec.view, spec.params);
+				if (trace && trace.id) openTrace(trace.id);
+			};
+
+			const counts = (overview && overview.counts) || {};
+			const mode = (overview && overview.mode) || "";
+			const modeLabel = mode === "live" ? "实时" : mode === "shadow" ? "影子模式" : mode === "off" ? "关闭" : "—";
+			const modeTip = mode === "shadow" ? "影子模式：记忆照常写入，但还不参与对话；切到实时后才用于回忆" : undefined;
+			const countChip = (label, value) => h("span", { className: "fy-chip" }, label + " ", h("b", null, value == null ? "—" : value));
+
+			const legacyTags = [];
+			if (legacy && legacy.stats) {
+				const st = legacy.stats;
+				const bp = st.byPlatform || {};
+				const add = (label, value) => { if (value !== null && value !== undefined) legacyTags.push([label, value]); };
+				add("对话", st.episodes);
+				add("世界设定", st.lore);
+				add("主人事实", st.facts);
+				add("上网", bp.web);
+				add("QQ", bp.qq);
+				add("抖音", bp.douyin);
+				add("B站", bp.bilibili);
+			}
+
+			let body = null;
+			if (tab === "timeline") {
+				body = h(MemTimeline, {
+					entry: entry, onRetry: retry, onOpen: openTrace,
+					legacy: legacy, legacyError: legacyErr, onLegacyRetry: loadLegacy,
+				});
+			} else if (tab === "story") {
+				body = h("div", null,
+					h("div", { className: "fy-mp-controls" },
+						h("input", {
+							className: "fy-input", type: "date", value: storyDay, "aria-label": "故事日期",
+							onChange: (e) => setStoryDay(e.target.value),
+						}),
+						h("button", { type: "button", className: "fy-btn", onClick: () => setStoryDay(localToday()) }, "今天")),
+					h(MemState, {
+						entry: entry, onRetry: retry,
+						empty: (doc) => !doc,
+						render: (doc) => h(MemStoryDoc, { doc: doc, onOpen: openTrace }),
+					}));
+			} else if (tab === "journal") {
+				body = h("div", null,
+					h("div", { className: "fy-mp-controls" },
+						h("input", {
+							className: "fy-input", type: "month", value: month, "aria-label": "月记月份",
+							onChange: (e) => setMonth(e.target.value),
+						})),
+					h(MemJournal, {
+						entry: entry, onRetry: retry,
+						onDay: (day) => { if (day) { setStoryDay(day); setTab("story"); } },
+					}));
+			} else if (tab === "topics") {
+				body = h(MemTopics, { entry: entry, onRetry: retry });
+			} else if (tab === "links") {
+				body = h(MemLinks, { entry: entry, onRetry: retry });
+			} else if (tab === "review") {
+				body = h(MemReview, { entry: entry, onRetry: retry, onOpen: openTrace });
+			} else if (tab === "dream") {
+				body = h(MemDream, { entry: entry, onRetry: retry, onOpen: openTrace });
+			} else {
+				body = h(MemAlarms, { entry: entry, onRetry: retry });
+			}
+
+			return h("div", { className: "fy-mp" },
+				h("div", { className: "fy-mp-head" },
+					h("div", { className: "fy-mp-title" }, "记忆"),
+					h("div", { className: "fy-mp-chips" },
+						h("span", { className: "fy-chip", title: modeTip }, modeLabel),
+						countChip("今天", overview ? counts.today : null),
+						countChip("全部", overview ? counts.total : null),
+						countChip("待复习", overview ? counts.due : null),
+						countChip("闹钟", overview ? counts.alarms : null)),
+					h("button", { type: "button", className: "fy-btn fy-icon-btn", onClick: refresh, "aria-label": "刷新记忆" }, "↻")),
+				overviewErr ? h("div", { className: "fy-notice err" }, "概览读取失败：" + overviewErr + " ",
+					h("button", { type: "button", className: "fy-btn", onClick: loadOverview }, "重试")) : null,
+				legacyTags.length ? h("div", { className: "fy-mp-chips" },
+					legacyTags.map((pair) => h("span", { className: "fy-tag", key: pair[0] }, pair[0] + " " + pair[1]))) : null,
+				h("div", { className: "fy-mp-tabs", role: "tablist" },
+					MEM_TABS.map((item) => h("button", {
+						key: item.id, type: "button", role: "tab",
+						"aria-selected": tab === item.id ? "true" : "false",
+						className: "fy-mp-tab" + (tab === item.id ? " on" : ""),
+						title: item.tip,
+						onClick: () => { setTab(item.id); setTrace(null); },
+					}, item.label))),
+				h("div", { className: "fy-mp-body", role: "tabpanel" }, body),
+				trace ? h(MemDrawer, {
+					trace: trace, onClose: () => setTrace(null), onRetry: openTrace,
+					onOpen: openTrace, onJump: jump,
+				}) : null);
 		}
 
 		// ===== QqCard =====
@@ -1721,15 +2367,15 @@ textarea.fy-input{width:100%;min-height:136px;resize:vertical;line-height:1.65;f
 
 		// ===== FeiyuSection =====
 		// ── 主面板 ────────────────────────────────────────────────────────────
-		function FeiyuSection() {
+		function FeiyuSection(props) {
 			useStyles();
 
+			const [pageTab, setPageTab] = useState(props && props.initialPage === "memory" ? "memory" : "settings");
 			const [cfg, setCfg] = useState(null);
 			const [draft, setDraft] = useState(null);
 			const [voices, setVoices] = useState([]);
 			const [cfgPath, setCfgPath] = useState("");
 			const [persona, setPersona] = useState("");
-			const [mem, setMem] = useState(null);
 			const [status, setStatus] = useState(null);
 			const [svc, setSvc] = useState(null);
 			const [selftest, setSelftest] = useState(null);
@@ -1855,11 +2501,10 @@ textarea.fy-input{width:100%;min-height:136px;resize:vertical;line-height:1.65;f
 					return;
 				}
 				setLoading(false);
-				// 记忆库/状态/服务是"软数据"：读失败不该挡住面板，但也不能静默 ——
-				// 以前是 .catch(() => {})，宿主刚重启时这一下读失败，记忆库就永远显示"还没读到"，
+				// 角色设定/状态/服务是"软数据"：读失败不该挡住面板，但也不能静默 ——
+				// 以前是 .catch(() => {})，宿主刚重启时这一下读失败，面板就永远显示"还没读到"，
 				// 主人只能猜她到底在干嘛（10-25 实锤）。现在失败重试一次，还失败就亮出来。
 				soft("/persona", (r) => setPersona(r.text || ""), "角色设定");
-				soft("/memory", setMem, "记忆库");
 				loadLive();
 			}, []);
 
@@ -2056,6 +2701,10 @@ textarea.fy-input{width:100%;min-height:136px;resize:vertical;line-height:1.65;f
 			const chAction = (id) => h(ChannelAction, { id: id, cx: cx, busy: busy, status: status, startNapcat: startNapcat, restartService: restartService });
 			const chTop = (id) => h(ConnTop, { id: id, cx: cx, svc: svc });
 
+			// 页内两个视图：设置（原有全部卡片）与记忆（只读八层）。只挂当前视图，避免记忆页在后台预拉数据。
+			const showSettings = pageTab !== "memory";
+			const S = (node) => (showSettings ? node : null);
+
 			return h("div", { className: "fy-panel" },
 
 				// 抬头（配置文件路径放 title，不占版面）
@@ -2063,58 +2712,71 @@ textarea.fy-input{width:100%;min-height:136px;resize:vertical;line-height:1.65;f
 					h("div", { className: "fy-avatar" }, "🐟"),
 					h("div", { className: "fy-h1" }, "大肥鱼 · 私享版")),
 
+				// 页内顶部 tab
+				h("div", { className: "fy-pagetabs", role: "tablist" },
+					[{ id: "settings", label: "设置" }, { id: "memory", label: "记忆" }].map((item) =>
+						h("button", {
+							key: item.id, type: "button", role: "tab",
+							"aria-selected": pageTab === item.id ? "true" : "false",
+							className: "fy-pagetab" + (pageTab === item.id ? " on" : ""),
+							onClick: () => setPageTab(item.id),
+						}, item.label))),
+
+				// 记忆页（只读）
+				pageTab === "memory" ? h(MemoryPage) : null,
+
 				// 状态条（置顶）：5 通道状态点 | 演练·真发 | 体检
-				h(StatusBar, {
+				S(h(StatusBar, {
 					raw: cx.raw, status: status, selftest: selftest, busy: busy,
 					runSelftest: runSelftest, save: save, setStatus: setStatus,
 					refresh: loadLive, errs: Object.keys(softErr).map((k) => softErr[k]).concat(cx.err ? ["连接状态读取失败：" + cx.err] : []),
-				}),
+				})),
 
-				notice ? h("div", { className: "fy-notice" + (notice.err ? " err" : "") }, notice.msg) : null,
-				cx.unavailable ? h("div", { className: "fy-notice err" }, "后端未提供，请重启 DSH") : null,
-				cx.err ? h("div", { className: "fy-notice err" }, "连接状态读取失败：" + cx.err) : null,
-				cx.msg ? h("div", { className: "fy-notice" + (cx.msg.err ? " err" : "") }, cx.msg.text) : null,
+				S(notice ? h("div", { className: "fy-notice" + (notice.err ? " err" : "") }, notice.msg) : null),
+				S(cx.unavailable ? h("div", { className: "fy-notice err" }, "后端未提供，请重启 DSH") : null),
+				S(cx.err ? h("div", { className: "fy-notice err" }, "连接状态读取失败：" + cx.err) : null),
+				S(cx.msg ? h("div", { className: "fy-notice" + (cx.msg.err ? " err" : "") }, cx.msg.text) : null),
 
 				// 通道卡：B站、抖音、QQ、微信、小智ESP32
-				h(BiliCard, {
+				S(h(BiliCard, {
 					draft: draft, setDraft: setDraft, save: save, busy: busy, startBiliWatch: startBiliWatch, toggleFreeRoam: toggleFreeRoam,
 					state: chState("bilibili"), toggle: platToggle("bilibili"), action: chAction("bilibili"), top: chTop("bilibili"),
-				}),
-				h(DouyinCard, {
+				})),
+				S(h(DouyinCard, {
 					draft: draft, setDraft: setDraft, save: save, busy: busy, startWatch: startWatch,
 					restartService: restartService, toggleFreeRoam: toggleFreeRoam,
 					state: chState("douyin"), toggle: platToggle("douyin"), action: chAction("douyin"), top: chTop("douyin"),
-				}),
-				h(QqCard, {
+				})),
+				S(h(QqCard, {
 					draft: draft, setDraft: setDraft, saveProactive: saveProactive,
 					state: chState("qq"), toggle: platToggle("qq"), action: chAction("qq"), top: chTop("qq"),
-				}),
-				h(WechatCard, {
+				})),
+				S(h(WechatCard, {
 					draft: draft, setDraft: setDraft, save: save,
 					state: chState("wechat"), toggle: platToggle("wechat"), action: chAction("wechat"), top: chTop("wechat"),
-				}),
-				h(Esp32Card),
+				})),
+				S(h(Esp32Card)),
 
 				// 通用区：主人 / 大脑 / 音色
-				h(GeneralCards, {
+				S(h(GeneralCards, {
 					part: "base", cfg: cfg, draft: draft, setDraft: setDraft, voices: voices, busy: busy, setBusy: setBusy,
 					save: save, flash: flash, saveLlmKey: saveLlmKey, testVoice: testVoice,
-				}),
+				})),
 
-				// 角色设定 + 记忆库
-				h(GeneralCards, {
+				// 角色设定（旧「记忆库」卡已并入上面的「记忆」tab）
+				S(h(GeneralCards, {
 					part: "persona", persona: persona, setPersona: setPersona, savePersona: savePersona,
-					busy: busy, mem: mem, setMem: setMem, flash: flash,
-				}),
+					busy: busy,
+				})),
 
 				// 自由度区：完全自由与进化（DangerZone，默认折叠）+ 作息
-				h(FreedomZone, {
+				S(h(FreedomZone, {
 					part: "freedom", draft: draft, setDraft: setDraft, save: save, setSvc: setSvc, flash: flash,
-				}),
-				h(FreedomZone, {
+				})),
+				S(h(FreedomZone, {
 					part: "schedule", draft: draft, setDraft: setDraft, busy: busy, commitNight: commitNight,
 					genReport: genReport, genReview: genReview, report: report,
-				}));
+				})));
 		}
 
 		// ── 客户端插件入口 ────────────────────────────────────────────────────

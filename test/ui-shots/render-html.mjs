@@ -7,9 +7,10 @@
  * 每轮 SSR 之后手动跑 effect、等假 fetch 落地，再重渲染，直到稳定；最后一轮的静态 HTML 就是产物。
  * 这样：输出是真 React 的序列化结果（不是自写的树转字符串）、卡片内容完整、无需 jsdom、纯 Node 可复现。
  *
- * 用法：node test/ui-shots/render-html.mjs [--out <name>] [--dir <outDir>] [--conn loggedIn|loggedOut|probeFailed|douyinWaiting] [--expand]
+ * 用法：node test/ui-shots/render-html.mjs [--out <name>] [--dir <outDir>] [--conn loggedIn|loggedOut|probeFailed|douyinWaiting] [--view settings|memory] [--expand]
  *   --out     输出文件名（不含 .html），默认 current
  *   --dir     输出目录，默认 test/ui-shots/out
+ *   --view    渲染哪个页内视图：settings（默认）| memory（记忆页）
  *   --expand  额外塞一段 CSS 展开所有折叠分组（只影响截图观感，不改 DOM 结构）
  *   React 位置：环境变量 UI_SHOTS_REACT_DIR（含 node_modules/react 的目录，或 node_modules 本身）；
  *   未设置时回退到仓库外的 D:\AI_Code\_tmp_react。
@@ -32,9 +33,11 @@ const opt = (name, def) => {
 const outName = opt('out', 'current')
 const outDir = path.resolve(opt('dir', path.join(here, 'out')))
 const conn = opt('conn', 'loggedIn')
+const view = opt('view', 'settings')
 const expand = args.includes('--expand')
 if (!/^[\w.-]+$/.test(outName)) throw new Error('--out 只能是简单文件名：' + outName)
 if (!CONN_VARIANTS.includes(conn)) throw new Error(`--conn 可选：${CONN_VARIANTS.join(' / ')}`)
+if (!['settings', 'memory'].includes(view)) throw new Error('--view 可选：settings / memory')
 
 // ── 找 React ──────────────────────────────────────────────────────────────
 function findReactBase() {
@@ -165,7 +168,7 @@ for (; passes < 25; passes++) {
   cur = null
   dirty = false
   pendingEffects = []
-  html = renderToStaticMarkup(react.createElement(Component, { close() {} }))
+  html = renderToStaticMarkup(react.createElement(Component, { close() {}, initialPage: view === 'memory' ? 'memory' : undefined }))
   const effs = pendingEffects
   pendingEffects = []
   for (const run of effs) { ranEffects++; run() }
@@ -213,5 +216,5 @@ const file = path.join(outDir, outName + '.html')
 fs.writeFileSync(file, page, 'utf8')
 
 const cards = (html.match(/class="fy-card"/g) || []).length
-console.log(`ui-shots ✓ ${path.relative(process.cwd(), file) || file}  (${page.length} 字符 · ${cards} 张卡片 · ${passes + 1} 轮 · ${ranEffects} 个 effect · conn=${conn}${expand ? ' · expand' : ''})`)
+console.log(`ui-shots ✓ ${path.relative(process.cwd(), file) || file}  (${page.length} 字符 · ${cards} 张卡片 · ${passes + 1} 轮 · ${ranEffects} 个 effect · conn=${conn} · view=${view}${expand ? ' · expand' : ''})`)
 if (missing.length) console.log('  提示：以下 GET 无夹具（404）：' + [...new Set(missing)].join(', '))

@@ -15,6 +15,59 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const connFixtures = JSON.parse(fs.readFileSync(path.join(here, '..', 'fixtures', 'connections.json'), 'utf8'))
 export const CONN_VARIANTS = Object.keys(connFixtures)
 
+// 记忆页（T20）夹具：日期一律用本地时区算，render-html 与 client.js 在同一台机器上跑。
+const pad2 = (n) => String(n).padStart(2, '0')
+const localDay = (ts) => {
+  const d = new Date(ts)
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate())
+}
+const localMonth = (ts) => {
+  const d = new Date(ts)
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1)
+}
+const DAY = localDay(NOW)
+const PREV_DAY = localDay(NOW - 86400_000)
+const MONTH = localMonth(NOW)
+const memUrl = (view, params = {}) => '/dsh-feiyu/api/memory/v2?' + new URLSearchParams(Object.assign({ view: view }, params)).toString()
+
+const MEM_STORY = {
+  v: 1, day: DAY, builtAt: NOW - 3600_000, method: 'fixture',
+  threads: [
+    { id: 't1', title: '看海', bullets: [{ text: '约好周末去看海', epIds: ['ep-shot-1', 'ep-shot-2'] }] },
+    { id: 't2', title: '记忆测试', bullets: [{ text: '群里问记忆测试怎么做', epIds: ['ep-shot-3'] }] },
+  ],
+  owner: { digest: '主人今天很高兴' },
+  open: ['下次记得带伞'],
+  journalLine: '今天聊了看海',
+}
+
+const MEM_EPISODE = {
+  ep: {
+    id: 'ep-shot-1', at: NOW - 3600_000, day: DAY, who: { name: '测试主人', kind: 'owner' },
+    where: { platform: 'qq', chat: 'qq:10001', group: null }, scope: 'private',
+    gist: '约好周末去看海', quote: '约好周末去看海', feel: null, salience: 0.6,
+    entities: ['海'], rawId: 'raw-shot-1', srcEv: 'ev-shot-1',
+  },
+  raw: {
+    id: 'raw-shot-1', ev: 'ev-shot-1', ep: 'ep-shot-1', at: NOW - 3600_000, day: DAY,
+    platform: 'qq', chat: 'qq:10001', scope: 'private', who: { name: '测试主人', kind: 'owner' },
+    text: '约好周末去看海', vis: { v: 2, cls: 'owner', aud: ['owner'] },
+  },
+  story: MEM_STORY,
+  topics: [{ id: 'tp-shot-1', name: '看海', score: 0.9, via: 'kw' }],
+  facts: [{ id: 'fact-shot-1', s: 'owner', p: 'plan.go', o: '周末去看海', status: 'active', conf: 0.8, from: 0, to: 0 }],
+  alarms: [{ id: 'al-shot-1', text: '提醒带伞', state: 'pending', dueAt: NOW + 3600_000, acks: 0 }],
+  trace: [
+    { kind: 'raw', id: 'raw-shot-1', status: 'ok' },
+    { kind: 'ep', id: 'ep-shot-1', status: 'ok', at: NOW - 3600_000 },
+    { kind: 'story', id: DAY, status: 'ok' },
+    { kind: 'topic', id: 'tp-shot-1', status: 'ok' },
+    { kind: 'fact', id: 'fact-shot-1', status: 'ok' },
+    { kind: 'alarm', id: 'al-shot-1', status: 'ok' },
+  ],
+  errors: [],
+}
+
 const DEVICE_A = '02:00:5e:10:00:01'
 const DEVICE_B = '02:00:5e:10:00:02'
 
@@ -77,6 +130,71 @@ export function buildResponses({ conn = 'loggedIn' } = {}) {
         { role: 'assistant', text: '发我看看呀。', chatId: 'douyin:demo', platform: 'douyin' },
       ],
     },
+    // ── 记忆页（T20）：8 层只读视图 ──
+    [memUrl('overview')]: {
+      mode: 'shadow',
+      counts: { today: 3, total: 128, due: 2, alarms: 1, contacts: 1, groups: 0 },
+      lastStory: { day: DAY, builtAt: NOW - 3600_000, threads: 2 },
+      lastConsolidate: { lastRunAt: NOW - 7200_000, processed: 42 },
+      errors: [],
+    },
+    [memUrl('timeline', { limit: 100 })]: {
+      days: [
+        {
+          day: DAY, title: '看海那天', count: 3,
+          items: [
+            { id: 'ep-shot-1', at: NOW - 3600_000, who: { name: '测试主人', kind: 'owner' }, text: '约好周末去看海', scope: 'private', storyThread: '看海' },
+            { id: 'ep-shot-2', at: NOW - 1800_000, who: { name: '测试主人', kind: 'owner' }, text: '查了海边天气', scope: 'private', storyThread: '看海' },
+            { id: 'ep-shot-3', at: NOW - 900_000, who: { name: '测试群友', kind: 'group_member' }, text: '群里问记忆测试怎么做', scope: 'group', storyThread: '记忆测试' },
+          ],
+        },
+        {
+          day: PREV_DAY, title: PREV_DAY, count: 1,
+          items: [{ id: 'ep-shot-4', at: NOW - 26 * 3600_000, who: { name: '测试主人', kind: 'owner' }, text: '吃了烤鱼', scope: 'private', storyThread: null }],
+        },
+      ],
+      errors: [],
+    },
+    [memUrl('story', { day: DAY })]: MEM_STORY,
+    [memUrl('journal', { month: MONTH, lines: 40 })]: {
+      month: MONTH,
+      lines: [
+        { day: DAY, rev: 2, at: NOW - 3600_000, storyId: 'story-' + DAY, text: '月记：今天聊了看海，也聊了记忆测试。', hash: 'h1' },
+        { day: PREV_DAY, rev: 1, at: NOW - 86400_000, storyId: 'story-' + PREV_DAY, text: '月记：昨天吃了烤鱼。', hash: 'h2' },
+      ],
+      errors: [],
+    },
+    [memUrl('topics', { limit: 50 })]: [
+      { id: 'tp-shot-1', name: '看海', parent: null, kw: ['海', '周末'], weight: 2.5, first: NOW - 86400_000, last: NOW, epCount: 2 },
+      { id: 'tp-shot-2', name: '记忆测试', parent: null, kw: ['记忆'], weight: 1.2, first: NOW - 7200_000, last: NOW, epCount: 1 },
+    ],
+    [memUrl('topics', { depth: 3, limit: 200 })]: [
+      {
+        id: 'tp-shot-1', name: '看海', parent: null, kw: ['海'], weight: 2.5, first: 0, last: 0, epCount: 2,
+        children: [{ id: 'tp-shot-1a', name: '海边', parent: 'tp-shot-1', kw: [], weight: 1, first: 0, last: 0, epCount: 1, children: [] }],
+      },
+      {
+        id: 'tp-shot-2', name: '记忆测试', parent: null, kw: ['记忆'], weight: 1.2, first: 0, last: 0, epCount: 1,
+        children: [{ id: 'tp-shot-2a', name: '复习', parent: 'tp-shot-2', kw: [], weight: 0.8, first: 0, last: 0, epCount: 1, children: [] }],
+      },
+    ],
+    [memUrl('review', { state: 'all' })]: [
+      { id: 'ep-shot-1', strength: 0.5, hits: 2, lastHit: NOW - 86400_000, stabilityDays: 1, nextAt: NOW - 3600_000, lapses: 1, lastGrade: 3, reviews: 5, due: true, decayed: true, text: '约好周末去看海' },
+      { id: 'ep-shot-3', strength: 0.9, hits: 4, lastHit: NOW - 3600_000, stabilityDays: 6, nextAt: NOW + 5 * 86400_000, lapses: 0, lastGrade: 3, reviews: 8, due: false, decayed: false, text: '群里问记忆测试怎么做' },
+    ],
+    [memUrl('dream', { limit: 30 })]: [
+      { id: 'dream-shot-1', day: DAY, kind: 'replay', text: '梦到在海边捡贝壳。', prov: ['ep-shot-1'], topics: ['tp-shot-1'], conf: 0.6 },
+      { id: 'dream-shot-2', day: DAY, kind: 'extract', text: '主人最近总提到海。', prov: ['ep-shot-1', 'ep-shot-2'], topics: ['tp-shot-1'], conf: 0.5 },
+    ],
+    [memUrl('alarms')]: [
+      { id: 'al-shot-1', text: '提醒带伞', state: 'pending', dueAt: NOW + 3600_000, acks: 0 },
+      { id: 'al-shot-2', text: '明早叫主人起床', state: 'fired', dueAt: NOW - 1800_000, acks: 1 },
+    ],
+    [memUrl('episode', { id: 'ep-shot-1' })]: MEM_EPISODE,
+    [memUrl('episode', { id: 'ep-shot-2' })]: Object.assign({}, MEM_EPISODE, {
+      ep: Object.assign({}, MEM_EPISODE.ep, { id: 'ep-shot-2', gist: '查了海边天气', quote: '查了海边天气' }),
+      raw: Object.assign({}, MEM_EPISODE.raw, { id: 'raw-shot-2', ep: 'ep-shot-2', text: '查了海边天气' }),
+    }),
     '/dsh-feiyu/api/status': {
       ok: true, today: '2026-11-16', scheduler: { ok: true, reason: '已启动' },
       sharesToday: 1, sharesMax: 3, commentsToday: 4, mood: { value: 62, hunger: 12 },
@@ -147,6 +265,12 @@ export function buildResponses({ conn = 'loggedIn' } = {}) {
         degraded: true, reason: 'ASR 云端不可用',
       },
     },
+  }
+  // v2 路由统一包一层 { ok, view, data }（lib/memory-api.js 的真实形状）；其余接口原样返回
+  for (const key of Object.keys(R)) {
+    if (!key.startsWith('/dsh-feiyu/api/memory/v2?')) continue
+    const u = new URL(key, 'http://localhost')
+    R[key] = { ok: true, view: u.searchParams.get('view'), data: R[key] }
   }
   return R
 }

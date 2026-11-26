@@ -184,12 +184,14 @@ const allText = (node) => {
 
 assert.ok(!dump.includes('载入失败'), '不该走到错误态：' + allText(tree).slice(0, 200))
 const text = allText(tree)
-for (const must of ['大肥鱼', '演练', '真发', '体检', '主人', '音色', '微信', '作息', '角色设定', '记忆库']) {
+for (const must of ['大肥鱼', '设置', '记忆', '演练', '真发', '体检', '主人', '音色', '微信', '作息', '角色设定']) {
   assert.ok(text.includes(must), '缺少区块：' + must)
 }
-for (const must of ['3082864371', 'sunshine_girl', '20:00', '在的，主人。', '生物钟 运行中']) {
+for (const must of ['3082864371', 'sunshine_girl', '20:00', '生物钟 运行中']) {
   assert.ok(text.includes(must), '缺少数据：' + must)
 }
+assert.ok(!text.includes('记忆库'), '旧「记忆库」卡应已删除（并入记忆页）')
+assert.ok(!fetchCalls.some((u) => u.includes('/memory/v2')), '没切到记忆页时不得预拉 v2 记忆数据')
 // T7：旧的「运行状态 / 平台开关 / 连接中心」三张卡与 基础/平台/高级 分组已删除
 for (const gone of ['运行状态', '平台开关', '连接中心', '跑一次体检', '干跑（总闸）']) {
   assert.ok(!text.includes(gone), 'T7 后不应再有：' + gone)
@@ -221,12 +223,12 @@ const order = CH_IDS.map((id) => kidIdx((n) => n.props.id === id))
 assert.ok(sbIdx >= 0 && sbIdx < order[0], '状态条在通道卡之前（置顶）')
 assert.deepEqual(order, [...order].sort((a, b) => a - b), '通道卡按序排列')
 const idxOfTitle = (t) => kidIdx((n) => byCls(n, 'fy-card-title').some((x) => (x.children || []).includes(t)))
-const gen = ['主人', '大脑（LLM）', '音色', '角色设定', '记忆库'].map(idxOfTitle)
+const gen = ['主人', '大脑（LLM）', '音色', '角色设定'].map(idxOfTitle)
 assert.ok(gen.every((i) => i > order[4]), '通用区在通道卡之后：' + gen)
-assert.deepEqual(gen, [...gen].sort((a, b) => a - b), '通用区顺序：主人、大脑、音色、角色设定、记忆库')
+assert.deepEqual(gen, [...gen].sort((a, b) => a - b), '通用区顺序：主人、大脑、音色、角色设定')
 const zoneIdx = kidIdx((n) => byCls(n, 'fy-zone-head').some((x) => allText(x).includes('完全自由与进化')))
 const restIdx = idxOfTitle('作息')
-assert.ok(zoneIdx > gen[4] && restIdx > zoneIdx, '自由度区：完全自由与进化（DangerZone）在前，作息在后，都在通用区之后')
+assert.ok(zoneIdx > gen[3] && restIdx > zoneIdx, '自由度区：完全自由与进化（DangerZone）在前，作息在后，都在通用区之后')
 const zone = byCls(tree, 'fy-zone').find((z) => allText(z).includes('完全自由与进化'))
 assert.equal(byCls(zone, 'fy-zone-head')[0].props['aria-expanded'], 'false', '完全自由与进化默认折叠')
 assert.ok(allText(byCls(zone, 'fy-zone-head')[0]).includes('完全自由与进化'))
