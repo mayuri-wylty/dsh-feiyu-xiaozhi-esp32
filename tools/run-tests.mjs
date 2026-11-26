@@ -1,7 +1,7 @@
 // run-tests —— 不依赖 npm 的测试跑轮（这台机器上 PATH 里没有 node/npm，
 // `npm test` 跑不了，而她自己改完代码必须验证）。
 //
-//   node tools/run-tests.mjs            # 顺序跑全部 32 套，全绿退出 0
+//   node tools/run-tests.mjs            # 顺序跑全部套件，全绿退出 0
 //   node tools/run-tests.mjs memory     # 只跑文件名含 "memory" 的
 //
 // 与 package.json 的 `test` 脚本等价：同样的文件、同样的顺序、失败即停。
@@ -51,9 +51,15 @@ const TESTS = [
   'brain-migrate-test.mjs',
   'brain-alarm-test.mjs',
   'brain-keywords-test.mjs',
+  'brain-topics-test.mjs',
   'brain-story-test.mjs',
+  'brain-journal-test.mjs',
+  'brain-review-test.mjs',
+  'brain-vector-test.mjs',
+  'brain-kag-test.mjs',
   'brain-consolidate-test.mjs',
   'brain-prompt-test.mjs',
+  'brain-prompt-layers-test.mjs',
   'brain-privacy-test.mjs',
   'brain-injection-test.mjs',
   'brain-panel-api-test.mjs',
@@ -61,6 +67,7 @@ const TESTS = [
   'brain-backup-test.mjs',
   'brain-e2e-test.mjs',
   'brain-livecheck-test.mjs',
+  'brain-eval-test.mjs',
   'brain-perf-test.mjs',
   'brain-intents-test.mjs',
   'brain-isolation-test.mjs',

@@ -5,8 +5,9 @@
 //
 // 语料直接用现有记忆（不造干净数据）：随机挑一条**两天前**的情景，
 // 从它的 quote 里取一个真实片段当线索，看它能不能被捞回来。
-import { allEpisodes } from './episode.mjs'
+import { allEpisodes, episodeById } from './episode.mjs'
 import * as recall from './recall.mjs'
+import { allowed } from './visibility.mjs'
 
 const STOP = /^(今天|昨天|明天|刚刚|哈哈|什么|怎么|可以|我们|你们|他们|就是|这个|那个|不知|知道|没|有|一|是)/
 const JUNK = /[@【】\[\]{}<>|\\/]|https?:|--|^\d{1,3}$|^[a-zA-Z]{1,2}$/
@@ -52,24 +53,64 @@ function pickCue(ep) {
   return ''
 }
 
+const round3 = (n) => Number(Number(n || 0).toFixed(3))
+
 /**
- * 跑评测。
- * @returns {{n:number, recallAt6:number, mrr:number, misses:Array}}
+ * 纯指标计算（给测试与 run 共用）。
+ * @param {Array<{expect:string, ids:string[]}>} results 每题一条：期望 id + 实际排序
+ * @param {{k?:number}} [opts]
+ * @returns {{n:number, hits:number, recallAtK:number, recallAt6:number, mrr:number}}
  */
-export function run({ queries = null, now = Date.now(), limit = 120, weightsOverride = {}, audience = 'private' } = {}) {
-  const qs = queries || buildQueries({ limit, now })
-  let hit6 = 0, mrr = 0
-  const misses = []
-  for (const q of qs) {
-    const r = recall.search({ cues: q.cues, now, limit: 30, audience, weightsOverride })
-    const ids = r.items.map((x) => x.ep.id)
-    const pos = ids.indexOf(q.expect)
+export function computeMetrics(results, { k = 6 } = {}) {
+  const rows = Array.isArray(results) ? results : []
+  const kk = Number.isFinite(Number(k)) && Number(k) > 0 ? Math.floor(Number(k)) : 6
+  let hits = 0
+  let hit6 = 0
+  let mrr = 0
+  for (const row of rows) {
+    const ids = Array.isArray(row?.ids) ? row.ids : []
+    const pos = ids.indexOf(row?.expect)
+    if (pos >= 0 && pos < kk) hits++
     if (pos >= 0 && pos < 6) hit6++
     if (pos >= 0) mrr += 1 / (pos + 1)
-    else if (misses.length < 8) misses.push({ cues: q.cues, expect: q.expect, got: ids.slice(0, 3) })
   }
-  const n = qs.length || 1
-  return { n: qs.length, recallAt6: Number((hit6 / n).toFixed(3)), mrr: Number((mrr / n).toFixed(3)), misses }
+  const n = rows.length
+  return {
+    n,
+    hits,
+    recallAtK: n ? round3(hits / n) : 0,
+    recallAt6: n ? round3(hit6 / n) : 0,
+    mrr: n ? round3(mrr / n) : 0,
+  }
+}
+
+/**
+ * 跑评测。
+ * audienceCtx 非空时先**按受众筛题**（期望 ep 对该受众不可见的题不参与），
+ * 再把同一上下文交给 recall.search —— 否则 B 的评测会被 A 的题拉低成假分数。
+ * @returns {{n:number, recallAt6:number, mrr:number, misses:Array}}
+ */
+export function run({
+  queries = null, now = Date.now(), limit = 120, weightsOverride = {},
+  audience = 'private', audienceCtx = null, k = 6,
+} = {}) {
+  let qs = queries || buildQueries({ limit, now })
+  if (audienceCtx) {
+    qs = qs.filter((q) => {
+      const ep = episodeById(String(q.expect || ''))
+      return ep ? allowed(ep, audienceCtx) : false
+    })
+  }
+  const misses = []
+  const results = []
+  for (const q of qs) {
+    const r = recall.search({ cues: q.cues, now, limit: 30, audience, audienceCtx, weightsOverride })
+    const ids = r.items.map((x) => x.ep.id)
+    results.push({ expect: q.expect, ids })
+    if (!ids.includes(q.expect) && misses.length < 8) misses.push({ cues: q.cues, expect: q.expect, got: ids.slice(0, 3) })
+  }
+  const m = computeMetrics(results, { k })
+  return { n: m.n, recallAt6: m.recallAt6, mrr: m.mrr, misses }
 }
 
 /** 坐标上升调权重（纯 JS，秒级；每次只动一维 ±0.06）。 */
