@@ -159,7 +159,11 @@ export function search({ cues, audience = 'private', audienceCtx = null, now = D
   for (const item of scored) {
     const ep = item.ep
     const talk = ep.act === 'say' || ep.act === 'observe'
-    const key = talk ? `${ep.scope}|${(ep.entities || [])[0] || ''}|${Math.floor(Number(ep.at) / (30 * 60_000))}` : `id:${ep.id}`
+    // 会话必须进 key：不然同一时段里不同联系人/群的闲聊会互相折叠，
+    // 主人问"蓝鲸"时，A 的那条会被 B 的闲聊顶掉（e2e 实测）。
+    const key = talk
+      ? `${ep.where?.chat || ''}|${ep.scope}|${(ep.entities || [])[0] || ''}|${Math.floor(Number(ep.at) / (30 * 60_000))}`
+      : `id:${ep.id}`
     if (talk && folded.has(key)) { folded.set(key, folded.get(key) + 1); continue }
     if (talk) folded.set(key, 1)
     out.push(item)

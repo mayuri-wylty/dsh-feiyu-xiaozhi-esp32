@@ -57,6 +57,7 @@ const TESTS = [
   'brain-panel-api-test.mjs',
   'brain-emit-coverage-test.mjs',
   'brain-backup-test.mjs',
+  'brain-e2e-test.mjs',
   'brain-perf-test.mjs',
   'brain-intents-test.mjs',
   'brain-isolation-test.mjs',
