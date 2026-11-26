@@ -11,9 +11,11 @@ import { search as indexSearch } from './index-inv.mjs'
 import * as facts from './facts.mjs'
 import * as intents from './intents.mjs'
 import * as affect from './affect.mjs'
+import * as visibility from './visibility.mjs'
 import { appendJsonl } from './json.mjs'
 import { recallsPath } from './paths.mjs'
 import { relTime } from './clock.mjs'
+import { config } from '../lib/config.mjs'
 
 /**
  * 召回权重。
@@ -42,12 +44,63 @@ export function cuesFrom({ text = '', recentTexts = [], entities = [], extra = '
   return parts.join(' ').slice(0, 600)
 }
 
-/** audience 决定"能说什么"，不决定"存什么"（I3）。 */
+/** 两种历史写法都要认：qq:123 / 123、wechat:wxid / wxid。 */
+function altChatId(platform, chatId) {
+  const p = String(platform || '')
+  const s = String(chatId ?? '')
+  if (!p || !s) return ''
+  return s.startsWith(`${p}:`) ? s.slice(p.length + 1) : `${p}:${s}`
+}
+
+/**
+ * 读侧受众上下文：谁在看这段提示词。
+ * 判定全部交给 T0 契约 visibility.contextOf；这里只补两件事：
+ *   ① ownerIds 取 cfg.brain.ownerIds（旧行为：为空且非微信私聊 → owner）；
+ *   ② 同一会话的两种 chatId 写法（qq:123 / 123）都认，免得因为前缀不同互相看不见。
+ * 注意：微信私聊**永远**是联系人上下文，除非 userId 真在 ownerIds 里 —— 不读配置也不能放开。
+ */
+export function audienceContext({
+  platform = 'qq', chatId = '', userId = '', isGroup = false,
+  isOwner = false, groupId = '', cfg = null,
+} = {}) {
+  const p = String(platform || 'qq')
+  const cid = String(chatId ?? '')
+  const gid = String(groupId ?? '')
+  const uid = String(userId ?? '')
+  let ownerIds = Array.isArray(cfg?.brain?.ownerIds) ? cfg.brain.ownerIds : []
+  if (!cfg) {
+    try {
+      const live = config()?.brain?.ownerIds
+      ownerIds = Array.isArray(live) ? live : []
+    } catch { ownerIds = [] }
+  }
+  const pairs = [{ chatId: cid, groupId: gid }]
+  const altC = altChatId(p, cid)
+  if (altC && altC !== cid) pairs.push({ chatId: altC, groupId: gid })
+  const altG = altChatId(p, gid)
+  if (gid && altG && altG !== gid) pairs.push({ chatId: cid, groupId: altG })
+  const views = pairs.map((x) => visibility.contextOf({
+    platform: p, chatId: x.chatId, groupId: x.groupId, isGroup, isOwner, userId: uid, ownerIds,
+  }))
+  const base = views[0]
+  // 只合并同一类受众的令牌（联系人/群/owner/public 不混），多的只是同一会话的另一种写法。
+  const ids = [...new Set(views.filter((v) => v.cls === base.cls).flatMap((v) => v.ids))]
+  return { ...base, ids }
+}
+
+/** audience 决定"能说什么"，不决定"存什么"（I3）。
+ *  字符串 'private'|'group'|'public' 的旧语义由 visibility 兜底：
+ *  private=owner 上下文、group=GROUP_ANY、public=public。 */
 export function allowedFor(ep, audience = 'private') {
   if (!ep) return false
-  if (audience === 'group') return ep.scope !== 'private'
-  if (audience === 'public') return ep.scope === 'public'
-  return true
+  return visibility.allowed(ep, audience)
+}
+
+/** 事实没有独立 vis 标签：按主体兜底 —— 主人事实只给 owner 上下文。 */
+function factVisible(f, ctx) {
+  if (!f) return false
+  if (f.vis) return visibility.allowed(f, ctx)
+  return ctx?.cls === 'owner' || String(f.s || '') !== 'owner'
 }
 
 function recencyScore(at, now) {
@@ -59,7 +112,8 @@ function recencyScore(at, now) {
  * 检索 + 重排。
  * @returns {{items:Array, lexMax:number, candidates:number}}
  */
-export function search({ cues, audience = 'private', now = Date.now(), limit = 6, chat = '', weightsOverride = {} } = {}) {
+export function search({ cues, audience = 'private', audienceCtx = null, now = Date.now(), limit = 6, chat = '', weightsOverride = {} } = {}) {
+  const viewer = audienceCtx || audience
   const w = weights(weightsOverride)
   const lexHits = indexSearch(String(cues || ''), { limit: 240 })
   const lexMax = Math.max(0.0001, ...lexHits.values())
@@ -70,7 +124,7 @@ export function search({ cues, audience = 'private', now = Date.now(), limit = 6
   const cand = new Map()
 
   const addCandidate = (ep, lex = 0) => {
-    if (!ep || !allowedFor(ep, audience)) return
+    if (!ep || !allowedFor(ep, viewer)) return
     const prev = cand.get(ep.id)
     cand.set(ep.id, { ep, lex: Math.max(lex, prev?.lex || 0) })
   }
@@ -118,27 +172,36 @@ export function search({ cues, audience = 'private', now = Date.now(), limit = 6
  * 组装召回包（给提示词用）。
  * @returns {{lines:string[], ids:string[], chars:number, ep:Array, facts:Array, intents:Array}}
  */
-export function bundle({ platform = 'qq', chatId = '', userId = '', userText = '', isGroup = false, now = Date.now(), limit = 6 } = {}) {
-  const audience = isGroup ? 'group' : (platform === 'bili' || platform === 'web') ? 'public' : 'private'
+export function bundle({
+  platform = 'qq', chatId = '', userId = '', groupId = '', userText = '',
+  isGroup = false, isOwner = false, now = Date.now(), limit = 6,
+  audienceCtx = null, cfg = null,
+} = {}) {
+  // 显式传入的 audienceCtx 优先；否则按通道自动推导（微信私聊=联系人，群聊=具体群，B站/网页=公开）。
+  const ctx = audienceCtx || audienceContext({ platform, chatId, userId, isGroup, isOwner, groupId, cfg })
   const cues = cuesFrom({
     text: userText,
     recentTexts: allEpisodes().filter((r) => r.where?.chat === chatId).slice(-3).map((r) => r.gist),
     entities: extractEntities(userText),
     extra: affect.state().valence < -0.2 ? '难过 累 烦' : '',
   })
-  const found = search({ cues, audience, now, limit, chat: chatId })
+  const found = search({ cues, audienceCtx: ctx, now, limit, chat: chatId })
   const lines = []
   const ids = []
   for (const { ep, score } of found.items) {
     lines.push(`${renderLine(ep, now)}  ‹${ep.id}·${score.toFixed(2)}›`)
     ids.push(ep.id)
   }
+  // 事实也按受众过滤：s='owner' 只给 owner 上下文，群/联系人上下文一条主人事实都拿不到。
   const factRows = (() => {
-    const byText = facts.search(userText, { limit: 4, now })
-    if (byText.length) return byText
+    const byText = facts.search(userText, { limit: 40, now }).filter((f) => factVisible(f, ctx))
+    if (byText.length) return byText.slice(0, 4)
+    if (ctx.cls !== 'owner') return []
     return facts.active(now).filter((f) => f.s === 'owner').slice(-4)
   })()
-  return { lines, ids, ep: found.items, facts: factRows, intents: intents.due(now), chars: lines.join('\n').length }
+  // 主人意图（答应过/欠着的）只在主人上下文给；群里/联系人面前不摊主人的计划。
+  const intentRows = ctx.cls === 'owner' ? intents.due(now) : []
+  return { lines, ids, ep: found.items, facts: factRows, intents: intentRows, audience: ctx, chars: lines.join('\n').length }
 }
 
 /** 记一次检索（调参与复盘用，可旋删）。 */

@@ -115,9 +115,12 @@ export const RECENT_N = { qq: 24, wechat: 12, 'douyin-dm': 24, bilibili: 8, douy
  *  isGroup：群聊里对面是群友不是私聊网友，语气按朋友闲聊装配（用户 10-25 拍板：群里像私聊一样回）。 */
 export function ownerLine(cfg, platform, userId, isGroup = false) {
   const owner = cfg.owner ?? {}
+  // 微信主人以 brain.ownerIds 为准（与 recall.audienceContext 同一份名单），没填就永远当联系人。
+  const ownerIds = Array.isArray(cfg.brain?.ownerIds) ? cfg.brain.ownerIds.map(String) : []
   const isOwner =
     (platform === 'qq' && owner.qq && String(userId) === String(owner.qq)) ||
     (platform === 'wechat' && owner.wechat && String(userId) === String(owner.wechat)) ||
+    (platform === 'wechat' && ownerIds.includes(String(userId))) ||
     platform === 'douyin-dm'   // 私信陪聊只轮询主人的会话，对面永远是主人
   // 群聊：先按「群」装配，再按「这个人是不是配置里的主人」分清人 —— 主人 10-26 拍板：
   // 群里别的能力一律不变（照样记得私聊、照样能发语音条），**唯一要改的是认得出谁才是真主人**。
