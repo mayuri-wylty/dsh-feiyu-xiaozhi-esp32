@@ -1325,17 +1325,44 @@ export async function run(argv = []) {
   // 巩固要调 LLM，**不在这个进程里做** —— spawn 一个子进程，别把事件循环钉住
   // （douyin-dm-server.mjs:32 那条注释就是上一次的教训：execFileSync 钉了 40~180 秒）。
   let brainConsolidating = false
+  // L8 闹钟：只在 qq-owner 通道投递；send 成功才算 delivered（catchUpAsync 会等结果再落账）。
+  let brainAlarmBusy = false
+  async function deliverAlarm(payload) {
+    const ch = String(payload?.alarm?.channel || 'qq-owner')
+    if (!/^qq(-owner)?$/i.test(ch)) return false
+    const ownerQQ = String(config().owner?.qq || '')
+    if (!ownerQQ) return false
+    const ok = await send('send_private_msg', { user_id: Number(ownerQQ), message: [{ type: 'text', data: { text: String(payload?.text || '') } }] })
+    if (ok) {
+      try { memory.remember('qq', `qq:${ownerQQ}`, ownerQQ, 'assistant', String(payload?.text || ''), { kind: 'push' }) } catch {}
+    }
+    return ok
+  }
   try { brain.configure(config()) } catch {}
   setInterval(() => {
     try {
       const t = brain.tick()
+      if (!brainAlarmBusy) {
+        brainAlarmBusy = true
+        brain.alarms.catchUpAsync({ now: Date.now(), deliver: deliverAlarm })
+          .then((r) => {
+            const n = r.delivered.length + r.patrol.length
+            if (n) log(`[qq] ⏰ 闹钟投递 ${r.delivered.length} 条 · 巡更 ${r.patrol.length} 条`)
+          })
+          .catch((e) => logErr('[qq] 闹钟投递失败：' + (e?.message ?? e)))
+          .finally(() => { brainAlarmBusy = false })
+      }
       if (t.catchUp?.missed?.length) log(`[qq] 🧠 有 ${t.catchUp.missed.length} 件答应过的事彻底错过了（转 missed）`)
       if (t.catchUp?.doing?.length) log(`[qq] 🧠 补做 ${t.catchUp.doing.length} 件欠着的事：${t.catchUp.doing.map((x) => x.object).join('，')}`)
-      if (t.shouldConsolidate && !brainConsolidating) {
+      // 夜间任务优先：nightly 自己按 order 跑 consolidate，不再单独起一个巩固子进程。
+      const nightlyOn = config().brain?.nightly?.enabled !== false
+      const nightlyDue = nightlyOn ? t.shouldNightly : false
+      if ((nightlyDue || (t.shouldConsolidate && !nightlyOn)) && !brainConsolidating) {
         brainConsolidating = true
-        log('[qq] 🧠 该巩固了 → 起子进程（不阻塞聊天）')
+        const args = nightlyDue ? ['brain', 'nightly', '--catch-up'] : ['brain', 'consolidate']
+        log(nightlyDue ? '[qq] 🧠 夜间任务到点 → 起子进程（日故事 → 复习 → 巩固 → 梦境）' : '[qq] 🧠 该巩固了 → 起子进程（不阻塞聊天）')
         try {
-          const p = spawn(process.execPath, [path.join(FEiyuRoot(), 'tools', 'feiyu.mjs'), 'brain', 'consolidate'], { detached: true, stdio: 'ignore', windowsHide: true })
+          const p = spawn(process.execPath, [path.join(FEiyuRoot(), 'tools', 'feiyu.mjs'), ...args], { detached: true, stdio: 'ignore', windowsHide: true })
           p.on('exit', () => { brainConsolidating = false })
           p.on('error', () => { brainConsolidating = false })
           p.unref()

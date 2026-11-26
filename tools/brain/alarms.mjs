@@ -216,25 +216,25 @@ export function syncWins({ now = Date.now(), limit = 5 } = {}) {
   return { added, considered: todays.length }
 }
 
+/** deliver 回调的入参：CLI 打印、QQ 发送都只认这几个字段。 */
+function deliverPayload(action) {
+  return { kind: action.kind, alarm: action.alarm, text: action.text, ...(action.extra || {}) }
+}
+
 /**
- * 唤醒补做（睡眠场景）。
- * @returns {{delivered:object[], patrol:object[], skipped:object[]}}
- *   delivered —— 正常投 + 补投的 fire 行；patrol —— 巡更 fire 行；skipped —— 被 maxCatchUp 挡下的
+ * 先算"这一轮该投什么、状态怎么变"，不写盘（catchUp / catchUpAsync 共用）。
+ * 唯一的副作用是首钟的 syncWins（幂等去重）。
  */
-export function catchUp({ now = Date.now(), deliver = null } = {}) {
-  const out = { delivered: [], patrol: [], skipped: [] }
-  if (!layerEnabled()) return out
-  const nowMs = nowOf(now)
+function planCatchUp(nowMs) {
   const cfg = settings()
   const graceMs = cfg.graceMin * 60_000
   const patrolMs = cfg.patrolAfterMin * 60_000
+  const actions = []
+  const skipped = []
 
   const firesBefore = loadFires()
   const today = dayKey(nowMs)
   let firstDueToday = !firesBefore.some((f) => f && f.kind === 'due' && Number(f.at) && dayKey(Number(f.at)) === today)
-
-  const changes = new Map()
-  const rows = []
   let catchUps = 0
 
   for (const a of load()) {
@@ -254,38 +254,33 @@ export function catchUp({ now = Date.now(), deliver = null } = {}) {
           if (block) text = `${block}\n\n${text}`
           firstDueToday = false
         }
-        const delivered = callDeliver(deliver, { kind: 'due', alarm: a, text })
-        const row = fireRow('due', a, text, delivered, nowMs)
-        rows.push(row)
-        out.delivered.push(row)
-        changes.set(a.id, { state: 'fired', firedAt: nowMs, lastKind: 'due', checkCount: Number(a.checkCount || 0) + 1 })
+        actions.push({
+          kind: 'due', alarm: a, text,
+          change: { state: 'fired', firedAt: nowMs, lastKind: 'due', checkCount: Number(a.checkCount || 0) + 1 },
+        })
         continue
       }
 
       // ② 睡过头一点：补投一次（一次唤醒最多 maxCatchUp 条）
       if (late <= patrolMs) {
         if (catchUps >= cfg.maxCatchUp) {
-          out.skipped.push({ id: a.id, reason: 'max-catchup' })
+          skipped.push({ id: a.id, reason: 'max-catchup' })
           continue
         }
         catchUps++
-        const text = `补一下：${a.text || ''}`
-        const delivered = callDeliver(deliver, { kind: 'catchup', alarm: a, text })
-        const row = fireRow('catchup', a, text, delivered, nowMs)
-        rows.push(row)
-        out.delivered.push(row)
-        changes.set(a.id, { state: 'fired', firedAt: nowMs, lastKind: 'catchup', checkCount: Number(a.checkCount || 0) + 1 })
+        actions.push({
+          kind: 'catchup', alarm: a, text: `补一下：${a.text || ''}`,
+          change: { state: 'fired', firedAt: nowMs, lastKind: 'catchup', checkCount: Number(a.checkCount || 0) + 1 },
+        })
         continue
       }
 
       // ③ 睡了一整天：只发一次巡更，附带欠账
       const todo = todoOf(nowMs)
-      const text = patrolText(a, todo, nowMs)
-      const delivered = callDeliver(deliver, { kind: 'patrol', alarm: a, text, todo })
-      const row = fireRow('patrol', a, text, delivered, nowMs, { todo })
-      rows.push(row)
-      out.patrol.push(row)
-      changes.set(a.id, { state: 'missed', patrolAt: nowMs, lastKind: 'patrol', checkCount: Number(a.checkCount || 0) + 1 })
+      actions.push({
+        kind: 'patrol', alarm: a, text: patrolText(a, todo, nowMs), extra: { todo },
+        change: { state: 'missed', patrolAt: nowMs, lastKind: 'patrol', checkCount: Number(a.checkCount || 0) + 1 },
+      })
       continue
     }
 
@@ -293,40 +288,74 @@ export function catchUp({ now = Date.now(), deliver = null } = {}) {
     const firedAt = Number(a.firedAt || a.dueAt)
     if ((a.state === 'fired' || a.state === 'missed') && !a.patrolAt && nowMs > firedAt + patrolMs) {
       const todo = todoOf(nowMs)
-      const text = patrolText(a, todo, nowMs)
-      const delivered = callDeliver(deliver, { kind: 'patrol', alarm: a, text, todo })
-      const row = fireRow('patrol', a, text, delivered, nowMs, { todo })
-      rows.push(row)
-      out.patrol.push(row)
-      changes.set(a.id, {
-        patrolAt: nowMs,
-        lastKind: 'patrol',
-        checkCount: Number(a.checkCount || 0) + 1,
-        state: a.state === 'missed' ? 'missed' : 'fired',
+      actions.push({
+        kind: 'patrol', alarm: a, text: patrolText(a, todo, nowMs), extra: { todo },
+        change: {
+          patrolAt: nowMs,
+          lastKind: 'patrol',
+          checkCount: Number(a.checkCount || 0) + 1,
+          state: a.state === 'missed' ? 'missed' : 'fired',
+        },
       })
     }
   }
+  return { actions, skipped }
+}
 
-  // 先推进状态（避免崩在中间导致重复投递），再补审计行
+/** 投递结果已知后落账：先推进状态（防重复投递），再补审计行。 */
+function commitCatchUp(plan, flags, nowMs) {
+  const out = { delivered: [], patrol: [], skipped: plan.skipped }
+  const changes = new Map()
+  const rows = []
+  plan.actions.forEach((action, i) => {
+    const row = fireRow(action.kind, action.alarm, action.text, flags[i], nowMs, action.extra || {})
+    rows.push(row)
+    if (action.kind === 'patrol') out.patrol.push(row)
+    else out.delivered.push(row)
+    changes.set(action.alarm.id, action.change)
+  })
   saveChanges(changes, nowMs)
   for (const row of rows) appendJsonl(alarmFiresPath(), row)
   return out
 }
 
 /**
- * 单独巡更：把未 ack 且已过巡更线的条目合成一条巡更消息 + 欠账。
- * 同一批在本轮一次投递；每条各自记 fire、各自推进 patrolAt，之后不再重发。
+ * 唤醒补做（睡眠场景）。
+ * @returns {{delivered:object[], patrol:object[], skipped:object[]}}
+ *   delivered —— 正常投 + 补投的 fire 行；patrol —— 巡更 fire 行；skipped —— 被 maxCatchUp 挡下的
  */
-export function patrol({ now = Date.now(), deliver = null } = {}) {
-  const out = { delivered: [], patrol: [], skipped: [] }
-  if (!layerEnabled()) return out
+export function catchUp({ now = Date.now(), deliver = null } = {}) {
+  if (!layerEnabled()) return { delivered: [], patrol: [], skipped: [] }
   const nowMs = nowOf(now)
-  const patrolMs = settings().patrolAfterMin * 60_000
+  const plan = planCatchUp(nowMs)
+  const flags = plan.actions.map((a) => callDeliver(deliver, deliverPayload(a)))
+  return commitCatchUp(plan, flags, nowMs)
+}
 
+/**
+ * catchUp 的异步版：投递要 await 真实结果（QQ 私聊发送），delivered 记账才是真的。
+ * 先算计划 → 逐条 await → 再落账；抛错/返回 false 的那条记 delivered=false，其余照投。
+ * @returns {Promise<{delivered:object[], patrol:object[], skipped:object[]}>}
+ */
+export async function catchUpAsync({ now = Date.now(), deliver = null } = {}) {
+  if (!layerEnabled()) return { delivered: [], patrol: [], skipped: [] }
+  const nowMs = nowOf(now)
+  const plan = planCatchUp(nowMs)
+  const flags = []
+  for (const action of plan.actions) {
+    if (typeof deliver !== 'function') { flags.push(false); continue }
+    try { flags.push((await deliver(deliverPayload(action))) !== false) } catch { flags.push(false) }
+  }
+  return commitCatchUp(plan, flags, nowMs)
+}
+
+/** 先算"这一轮巡更要投什么"，不写盘。 */
+function planPatrol(nowMs) {
+  const patrolMs = settings().patrolAfterMin * 60_000
   const eligible = load().filter((a) => a && a.id && a.state !== 'acked'
     && Number(a.dueAt || 0) && nowMs > Number(a.dueAt) + patrolMs
     && !a.patrolAt)
-  if (!eligible.length) return out
+  if (!eligible.length) return null
 
   const todo = todoOf(nowMs)
   const lines = eligible.slice(0, 6).map((a) => {
@@ -336,11 +365,14 @@ export function patrol({ now = Date.now(), deliver = null } = {}) {
   if (eligible.length > 6) lines.push(`· 还有 ${eligible.length - 6} 条…`)
   const tail = todoText(todo)
   const text = `巡更：有 ${eligible.length} 件到点了没回音\n${lines.join('\n')}${tail ? `\n${tail}` : ''}`
+  return { eligible, todo, text }
+}
 
-  const delivered = callDeliver(deliver, { kind: 'patrol', alarm: eligible[0], alarms: eligible, text, todo })
+function commitPatrol(plan, delivered, nowMs) {
+  const out = { delivered: [], patrol: [], skipped: [] }
   const changes = new Map()
-  for (const a of eligible) {
-    out.patrol.push(fireRow('patrol', a, text, delivered, nowMs, { todo }))
+  for (const a of plan.eligible) {
+    out.patrol.push(fireRow('patrol', a, plan.text, delivered, nowMs, { todo: plan.todo }))
     changes.set(a.id, {
       state: a.state === 'fired' ? 'fired' : 'missed',
       patrolAt: nowMs,
@@ -351,6 +383,34 @@ export function patrol({ now = Date.now(), deliver = null } = {}) {
   saveChanges(changes, nowMs)
   for (const row of out.patrol) appendJsonl(alarmFiresPath(), row)
   return out
+}
+
+const patrolPayload = (plan) => ({ kind: 'patrol', alarm: plan.eligible[0], alarms: plan.eligible, text: plan.text, todo: plan.todo })
+
+/**
+ * 单独巡更：把未 ack 且已过巡更线的条目合成一条巡更消息 + 欠账。
+ * 同一批在本轮一次投递；每条各自记 fire、各自推进 patrolAt，之后不再重发。
+ */
+export function patrol({ now = Date.now(), deliver = null } = {}) {
+  if (!layerEnabled()) return { delivered: [], patrol: [], skipped: [] }
+  const nowMs = nowOf(now)
+  const plan = planPatrol(nowMs)
+  if (!plan) return { delivered: [], patrol: [], skipped: [] }
+  const delivered = callDeliver(deliver, patrolPayload(plan))
+  return commitPatrol(plan, delivered, nowMs)
+}
+
+/** patrol 的异步版（QQ 发送用）：await 真实结果后再落账。 */
+export async function patrolAsync({ now = Date.now(), deliver = null } = {}) {
+  if (!layerEnabled()) return { delivered: [], patrol: [], skipped: [] }
+  const nowMs = nowOf(now)
+  const plan = planPatrol(nowMs)
+  if (!plan) return { delivered: [], patrol: [], skipped: [] }
+  let delivered = false
+  if (typeof deliver === 'function') {
+    try { delivered = (await deliver(patrolPayload(plan))) !== false } catch { delivered = false }
+  }
+  return commitPatrol(plan, delivered, nowMs)
 }
 
 /** 结算：写 acks、state='acked'；ack 过的不再 due/patrol。 */

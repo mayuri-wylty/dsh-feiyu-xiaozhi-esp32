@@ -103,6 +103,29 @@ wins.add({ source: 'probe', ref: 'long', text: '很长'.repeat(100), at: now + 2
 ok('promptBlock 不超过 120 字', wins.promptBlock().length <= 120, String(wins.promptBlock().length))
 ok('recent 新→旧', wins.recent({ limit: 1 })[0]?.id === wins.all().at(-1)?.id)
 
+// ⑤b 异步投递：等真实结果再落账（QQ 私聊发送走这条）
+const asyncAt = now + 51 * MIN
+const dAsync = alarms.create({ text: '异步投递成功', dueAt: asyncAt, now })
+const seenAsync = []
+const ra = await alarms.catchUpAsync({ now: asyncAt + MIN, deliver: async (p) => { seenAsync.push(p); return true } })
+ok('catchUpAsync 等真实投递成功', ra.delivered.length === 1 && ra.delivered[0].delivered === true && seenAsync.length === 1, JSON.stringify(ra.delivered.map((x) => x.delivered)))
+ok('异步投递成功后状态 fired', alarms.list().find((x) => x.id === dAsync.alarm.id)?.state === 'fired')
+
+const failAt = now + 53 * MIN
+const dFail = alarms.create({ text: '异步投递失败', dueAt: failAt, now })
+const rb = await alarms.catchUpAsync({ now: failAt + MIN, deliver: async () => false })
+ok('catchUpAsync 投递失败如实记 delivered=false', rb.delivered.length === 1 && rb.delivered[0].delivered === false)
+const rb2 = await alarms.catchUpAsync({ now: failAt + 2 * MIN, deliver: async () => true })
+ok('异步投递失败后不重复投（状态已推进）', rb2.delivered.length === 0 && rb2.patrol.length === 0)
+ok('失败条目已进入 fired', alarms.list().find((x) => x.id === dFail.alarm.id)?.state === 'fired')
+
+const patrolAt = now + 56 * MIN
+const dPatrol = alarms.create({ text: '异步巡更', dueAt: patrolAt, now })
+const rp = await alarms.patrolAsync({ now: patrolAt + 4 * HOUR, deliver: async () => true })
+ok('patrolAsync 巡更并记 delivered=true', rp.patrol.length >= 1 && rp.patrol.every((x) => x.delivered === true) && rp.patrol.some((x) => x.alarmId === dPatrol.alarm.id), `${rp.patrol.length} 条`)
+const rp2 = await alarms.patrolAsync({ now: patrolAt + 5 * HOUR, deliver: async () => true })
+ok('patrolAsync 只巡一次', rp2.patrol.length === 0)
+
 // ⑥ layers.alarms=false：create/due/catchUp 全 no-op、零写盘
 const snap = {
   alarms: fs.existsSync(paths.alarmsPath()) ? fs.readFileSync(paths.alarmsPath(), 'utf8') : null,
