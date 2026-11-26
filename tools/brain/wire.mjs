@@ -29,12 +29,15 @@ export function platformOf(chatId) {
 
 /**
  * 确定性事件 id。
- * 有 msgId：同一进程 + 同一会话 + 同一消息 = 同一个 id（重连/重放天然去重）。
+ * 有 msgId：同一会话 + 同一消息 = 同一个 id（重连/重放天然去重）。
  * 无 msgId：用 时间 + 文本 兜底（迁移/动作事件用）。
+ * **proc 不进哈希**：微信历史可能先被 migrate 搬一次、再被 wechat-tail 读一次，
+ * 两条路径必须收敛到同一个 ep id，否则同一句话会记两遍。
  */
 export function makeEventId({ proc = 'misc', platform = '', chatId = '', msgId = '', at = 0, text = '' } = {}) {
-  if (msgId) return `e2_${shortHash(`${proc}|${platform}|${chatId}|${msgId}`, 18)}`
-  return `e2_${shortHash(`${proc}|${platform}|${chatId}|${Number(at) || 0}|${String(text ?? '').slice(0, 300)}`, 18)}`
+  void proc
+  if (msgId) return `e2_${shortHash(`${platform}|${chatId}|${msgId}`, 18)}`
+  return `e2_${shortHash(`${platform}|${chatId}|${Number(at) || 0}|${String(text ?? '').slice(0, 300)}`, 18)}`
 }
 
 /**

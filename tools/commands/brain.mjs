@@ -6,7 +6,10 @@
 //   node tools/feiyu.mjs brain consolidate [--llm] [--dry]
 //   node tools/feiyu.mjs brain intents [--all]
 //   node tools/feiyu.mjs brain facts [--conflicts]
-//   node tools/feiyu.mjs brain migrate [owner|lore|all]
+//   node tools/feiyu.mjs brain migrate [--dry] [--limit N] [--verify]   # 旧记忆搬进 L1
+//   node tools/feiyu.mjs brain migrate [owner|lore|all]                 # 旧事实/设定搬家
+//   node tools/feiyu.mjs brain backfill [--dry] [N]                     # 旧情景轻量导入
+//   node tools/feiyu.mjs brain wechat-tail [--once] [--status]          # 跟读微信 per-contact JSONL
 //   node tools/feiyu.mjs brain eval [--calibrate]
 //   node tools/feiyu.mjs brain self [show|owner|narrative]
 //   node tools/feiyu.mjs brain emit "一句话" [--platform qq] [--role user|assistant]
@@ -32,6 +35,8 @@ import * as working from '../brain/working.mjs'
 import * as metrics from '../brain/metrics.mjs'
 import * as inv from '../brain/index-inv.mjs'
 import * as backfill from '../brain/backfill.mjs'
+import * as migrate from '../brain/migrate.mjs'
+import * as wechatTail from '../brain/wechat-tail.mjs'
 import * as schema from '../brain/schema.mjs'
 import * as competence from '../brain/competence.mjs'
 import * as tasks from '../brain/taskqueue.mjs'
@@ -40,6 +45,11 @@ const has = (flag) => process.argv.includes(flag)
 // run(argv) 收到的是 feiyu.mjs 的 slice(3)：argv[0] 才是子命令，argv[1..] 是它的参数
 let ARGV = []
 const rest = () => ARGV.slice(1).filter((a) => !a.startsWith('--'))
+const flagVal = (flag) => {
+  const i = ARGV.indexOf(flag)
+  return i >= 0 ? String(ARGV[i + 1] ?? '') : ''
+}
+const stampText = (ts) => (ts ? new Date(Number(ts)).toLocaleString('zh-CN', { hour12: false }) : '—')
 
 function printDoctor() {
   const r = brain.doctor.run({ measurePrompt: !has('--no-prompt') })
@@ -152,7 +162,47 @@ export async function run(argv = []) {
   }
 
   if (sub === 'migrate') {
-    const what = rest()[0] || 'all'
+    const what = rest()[0] || ''
+    // 新用法：brain migrate [--dry] [--limit N] [--verify] —— 旧记忆搬进 L1
+    if (!['owner', 'lore', 'all'].includes(what)) {
+      const limit = Number(flagVal('--limit')) || undefined
+      if (has('--verify')) {
+        const r = migrate.verify({})
+        const wx = r.wechat.contacts
+          .map((c) => `${c.chat} ${c.ok ? '✓' : '✗'}（${c.eps} 条）`)
+          .join('；') || '无微信联系人'
+        console.log(`迁移核对 · ${r.ok ? '✓ 通过' : '✗ 有问题'}`)
+        console.log(`  旧行 ${r.old.rows}（唯一 ${r.expected.ids} 个 id，重复副本 ${r.old.duplicates}）→ 脑内情景 ${r.brain.rows}`)
+        for (const c of r.chats) {
+          const mark = c.ok ? '✓' : '✗'
+          console.log(`  ${mark} ${c.platform || '?'} / ${c.chat || '(无会话)'}：旧 ${c.old} → 新 ${c.new}`)
+        }
+        if (r.missing.count) console.log(`  ✗ 缺失 id ${r.missing.count}：${r.missing.ids.slice(0, 5).join(', ')}`)
+        else console.log('  ✓ 没有缺失 id')
+        if (r.duplicates.count) console.log(`  ✗ 重复 ep id ${r.duplicates.count}：${r.duplicates.ids.slice(0, 5).map((x) => x.id).join(', ')}`)
+        else console.log('  ✓ 没有重复 ep id')
+        console.log(`  微信隔离：${r.wechat.ok ? '✓' : '✗'} ${wx}`)
+        if (r.expected.rejected) console.log(`  拒收旧行 ${r.expected.rejected}${r.expected.rejectedWechat ? `（微信 ${r.expected.rejectedWechat}）` : ''}`)
+        process.exitCode = r.ok ? 0 : 1
+        return
+      }
+      const dry = has('--dry')
+      const r = migrate.run({ dryRun: dry, limit })
+      const head = dry ? '迁移预演（未写入任何文件）' : '迁移完成'
+      console.log(`${head} · 用时 ${r.elapsedMs}ms`)
+      console.log(`  旧文件 ${r.files} · 旧行 ${r.rows}（重复副本 ${r.duplicates}，无效 ${r.invalid}，坏行 ${r.badLines}）`)
+      console.log(`  ${dry ? '将迁移' : '新落 L1'} ${r.migrated} 条 · 已存在 ${r.skipped} · 拒收 ${r.rejected}${r.rejectedWechat ? `（微信 ${r.rejectedWechat}）` : ''}${r.limitReached ? ' · 触到 limit，剩余下次继续' : ''}`)
+      const plats = Object.entries(r.byPlatform).map(([p, n]) => `${p} ${n}`).join(' / ')
+      if (plats) console.log(`  按平台：${plats}`)
+      if (r.oldFilesChanged) {
+        console.log('  ✗ 旧文件字节发生了变化（迁移只该读，请立即检查）')
+        process.exitCode = 1
+      } else {
+        console.log(`  ✓ 旧文件 sha1 未变（${r.oldFiles.length} 个）`)
+      }
+      return
+    }
+    // 旧用法：brain migrate owner|lore|all —— 旧事实/设定搬家（保留）
     const out = {}
     if (what === 'owner' || what === 'all') {
       const legacy = (() => {
@@ -202,9 +252,45 @@ export async function run(argv = []) {
   }
 
   if (sub === 'backfill') {
-    const r = backfill.importLegacy({ limit: Number(rest()[0]) || 20000 })
-    console.log(JSON.stringify(r, null, 1))
+    const dry = has('--dry')
+    const limit = Number(flagVal('--limit') || rest()[0]) || 20000
+    const r = backfill.importLegacy({ limit, dryRun: dry })
+    console.log(dry ? '回填预演（未写入任何文件）' : '回填完成')
+    console.log(`  旧文件 ${r.files} · 可导行 ${r.rows} · ${dry ? '将导入' : '新导入'} ${dry ? r.wouldImport : r.imported} · 已存在 ${r.skipped} · 重复副本 ${r.duplicates} · 拒收 ${r.rejected}${r.wechatSkipped ? `（微信 ${r.wechatSkipped}）` : ''}`)
     return
+  }
+
+  if (sub === 'wechat-tail') {
+    if (has('--status')) {
+      const st = wechatTail.status()
+      console.log(`微信跟读 · mode=${st.mode} source=${st.source} · ${st.enabled ? '启用' : '停用'} · 待读 ${st.totalPending} 字节`)
+      for (const c of st.contacts) {
+        console.log(`  ${c.wxid}  已读 ${c.offset}/${c.size}B · 待读 ${c.pending}B · 最后一条 ${stampText(c.lastAt)}${c.polledAt ? ` · 上次跟读 ${stampText(c.polledAt)}` : ''}`)
+      }
+      if (!st.contacts.length) console.log('  （没有联系人目录）')
+      if (st.root.exists) console.log(`  根目录混合流  已读 ${st.root.offset}/${st.root.size}B · 待读 ${st.root.pending}B`)
+      else console.log('  根目录混合流：无')
+      return
+    }
+    const once = has('--once')
+    const tick = () => {
+      const r = wechatTail.poll({ limit: Number(flagVal('--limit')) || 500 })
+      if (r.skipped) {
+        console.log(`微信跟读跳过：${r.reason === 'wechat-off' ? 'wechat.mode=off（回滚状态）' : 'brain.wechat.source 不是 tail'}`)
+        return r
+      }
+      console.log(`微信跟读 · 联系人 ${r.contacts} · 处理 ${r.processed} 行 · 新事件 ${r.emitted} · 重复 ${r.duplicates} · 拒收 ${r.rejected}`)
+      for (const f of r.files) console.log(`  ${f.key}：读 ${f.processed} · 发 ${f.emitted} · 待读 ${f.pending}B`)
+      return r
+    }
+    const first = tick()
+    if (once || first.skipped) return
+    const wc = wechatTail.configOf()
+    console.log(`进入跟读循环（每 ${wc.pollSec}s；Ctrl+C 退出）`)
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, wc.pollSec * 1000))
+      tick()
+    }
   }
 
   if (sub === 'tick') {
@@ -219,7 +305,7 @@ export async function run(argv = []) {
   }
 
   console.log(`不认识的子命令：${sub}`)
-  console.log('可用：doctor / stats / recall / consolidate / intents / facts / migrate / eval / self / emit / tick / working')
+  console.log('可用：doctor / stats / recall / consolidate / intents / facts / migrate / backfill / wechat-tail / eval / self / emit / tick / working')
   process.exit(1)
 }
 

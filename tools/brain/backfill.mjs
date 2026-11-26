@@ -1,84 +1,87 @@
-// brain/backfill —— 把旧的 episodes.jsonl 导进脑的情景库（一次性，可重复跑）。
+// brain/backfill —— 旧 episodes.jsonl → brain/ep（一次性，可重复跑，只读旧文件）。
 //
-// 为什么需要：新脑从今天开始记，评测台/召回在头几天全是空的 —— 而她已经有 1174 条历史。
-// 导入只**读**旧文件、只**写** brain/ep 新文件：旧记忆一个字节都不动（回滚就是删 brain/ep）。
-// 去重靠 sem/backfilled.json 的行指纹，重复跑不会翻倍。
+// 这是 `brain migrate` 的轻量前身：只补情景行，不补 raw。保留它是因为
+// 有些部署只想要"今天能召回历史"，不想跑完整迁移。
 //
-// 微信永远不进（I7）：文件名带 wechat 的直接跳过，platform=wechat 的行也跳过。
-import fs from 'node:fs'
+// v4（11-26）两处变化：
+//   1. 微信不再跳过（ISOLATED_PLATFORMS 已移除；只有 wechat.mode=off 时 wire.normalize 才拒收）；
+//   2. 旧行统一走 wire.normalizeLoose → wire.normalize，msgId/id 与 migrate 完全一致。
+//
+// 去重三保险：sem/backfilled.json 的行指纹、wire 确定性事件 id、episode-store 里已有的 ep id。
+// 旧文件一个字节都不写；dryRun 只读。
 import path from 'node:path'
-import { dataPath } from '../lib/paths.mjs'
-import { appendJsonl, readJsonl, readJson, mutateJson, shortHash, ensureDir } from './json.mjs'
+import { readJson, mutateJson, ensureDir, appendJsonl } from './json.mjs'
 import { epFile, semDir } from './paths.mjs'
-import { normalize } from './event.mjs'
-import { makeEpisode } from './episode.mjs'
+import { config } from '../lib/config.mjs'
+import * as wire from './wire.mjs'
+import * as episode from './episode.mjs'
+import * as store from './episode-store.mjs'
+import { inventory, looseOf } from './migrate.mjs'
 import { bump } from './metrics.mjs'
-
-const SKIP_DIR = /(^|[\\/])(wechat|wx)([\\/]|$)/i
-const EP_FILE = /^episodes.*\.jsonl$/i
-
-function collectFiles(root, depth = 0, out = []) {
-  let ents = []
-  try { ents = fs.readdirSync(root, { withFileTypes: true }) } catch { return out }
-  for (const e of ents) {
-    const p = path.join(root, e.name)
-    if (e.isDirectory()) {
-      if (depth >= 2) continue
-      if (SKIP_DIR.test(p)) continue
-      collectFiles(p, depth + 1, out)
-    } else if (EP_FILE.test(e.name) && !SKIP_DIR.test(p)) {
-      out.push(p)
-    }
-  }
-  return out
-}
 
 const statePath = () => path.join(semDir(), 'backfilled.json')
 
-/** 群聊行的"昵称：正文"前缀拆回 name（旧 memory 把昵称拼进了正文）。 */
-function splitGroupPrefix(text) {
-  const m = /^([^\s：:]{1,12})[：:]\s*([\s\S]+)$/.exec(String(text || ''))
-  return m ? { name: m[1], body: m[2] } : { name: '', body: String(text || '') }
-}
-
 /**
- * @returns {{files:number, rows:number, imported:number, skipped:number, wechatSkipped:number}}
+ * @param {{limit?:number, root?:string, roots?:string[], dryRun?:boolean}} opts
+ * @returns {{dryRun:boolean, files:number, rows:number, imported:number, wouldImport:number,
+ *            skipped:number, duplicates:number, rejected:number, wechatSkipped:number}}
  */
-export function importLegacy({ limit = 20000, root = null } = {}) {
-  const base = root || dataPath('.')
-  const files = collectFiles(base)
+export function importLegacy({ limit = 20000, root = null, roots = null, dryRun = false } = {}) {
+  const cfg = config()
+  const b = cfg.brain || {}
+  const ownerIds = (Array.isArray(b.ownerIds) ? b.ownerIds : []).map(String).filter(Boolean)
+  const wechat = b.wechat?.mode === 'off' || b.wechat?.mode === false ? 'off' : 'audience'
+
+  const inv = inventory({ roots: roots || (root ? [root] : undefined) })
   const done = new Set((readJson(statePath(), { hashes: [] }).hashes) || [])
-  let rows = 0, imported = 0, skipped = 0, wechatSkipped = 0
-  ensureDir(semDir())
-  for (const f of files) {
-    for (const row of readJsonl(f)) {
-      if (imported >= limit) break
-      rows++
-      const plat = String(row?.platform || '').toLowerCase()
-      if (plat === 'wechat' || plat === 'wx' || /微信/.test(String(row?.chatId || ''))) { wechatSkipped++; continue }
-      const ts = Number(row?.ts || 0)
-      const text0 = String(row?.text || row?.summary || '').trim()
-      if (!ts || !text0) { skipped++; continue }
-      const hash = shortHash(`${ts}|${plat}|${row?.chatId || ''}|${row?.role || ''}|${text0.slice(0, 80)}`, 16)
-      if (done.has(hash)) { skipped++; continue }
-      const g = row?.isGroup ? splitGroupPrefix(text0) : { name: '', body: text0 }
-      const ev = normalize({
-        proc: 'backfill', platform: plat || 'qq', chatId: row?.chatId || '', userId: row?.userId || '',
-        role: row?.role === 'assistant' ? 'assistant' : 'user',
-        text: g.body, isGroup: Boolean(row?.isGroup), name: g.name || undefined, at: ts,
-        msgId: `legacy:${hash}`,
-      })
-      if (!ev.ok) { if (ev.reason === 'wechat-isolated') wechatSkipped++; else skipped++; continue }
-      const ep = makeEpisode(ev.event, { recentGists: [], knownNames: [] })
-      // 历史行的证据就是它自己的指纹（便于和旧行对齐）
-      ep.srcEv = `legacy:${hash}`
-      ep.meta = { ...(ep.meta || {}), msgId: `legacy:${hash}`, backfill: true, legacyFile: path.basename(f) }
-      if (!appendJsonl(epFile(new Date(ep.at)), ep)) { skipped++; continue }
-      done.add(hash)
-      imported++
+  const max = Math.max(1, Number(limit) || 20000)
+
+  // limit 数"新导入"（和旧版一致）；已存在/坏行不计，断点续跑才能前进
+  let written = 0, rows = 0, imported = 0, wouldImport = 0
+  let skipped = 0, rejected = 0, wechatSkipped = 0
+
+  for (const e of inv.entries) {
+    if (written >= max) break
+    if (!e.ok) { skipped++; continue }
+    rows++
+    const looseRow = looseOf(e)
+    const hash = String(looseRow.msgId || '').replace(/^legacy:/, '')
+    if (done.has(hash)) { skipped++; continue }
+
+    const loose = wire.normalizeLoose(looseRow, { proc: 'backfill', now: Date.now() })
+    const n = wire.normalize(loose, { ownerIds, wechat })
+    if (!n.ok) {
+      if (n.reason === 'wechat-isolated') wechatSkipped++
+      else rejected++
+      continue
     }
+    const id = episode.epIdOf(n.event)
+    if (store.has(id)) { skipped++; done.add(hash); continue }
+    if (dryRun) { written++; wouldImport++; continue }
+
+    const ep = episode.makeEpisode(n.event, { recentGists: [] })
+    ep.srcEv = n.event.ev
+    ep.meta = { ...(ep.meta || {}), backfill: true, legacyFile: path.basename(e.file) }
+    if (!appendJsonl(epFile(new Date(ep.at)), ep)) { skipped++; continue }
+    done.add(hash)
+    written++
+    imported++
   }
-  mutateJson(statePath(), { hashes: [] }, () => ({ hashes: [...done].slice(-40000), at: Date.now() }))
+
+  if (!dryRun) {
+    ensureDir(semDir())
+    mutateJson(statePath(), { hashes: [] }, () => ({ hashes: [...done].slice(-40000), at: Date.now() }))
+  }
   if (imported) bump('episodesImported', imported)
-  return { files: files.length, rows, imported, skipped, wechatSkipped }
+  return {
+    dryRun: Boolean(dryRun),
+    files: inv.files.length,
+    rows,
+    imported,
+    wouldImport,
+    skipped,
+    duplicates: inv.duplicates,
+    rejected,
+    wechatSkipped,
+  }
 }
