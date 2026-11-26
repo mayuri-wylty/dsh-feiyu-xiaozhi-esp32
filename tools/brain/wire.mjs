@@ -59,6 +59,8 @@ export function normalize(input = {}, { ownerIds = [], now = Date.now(), wechat 
 
   let whoKind
   if (role === 'assistant' || role === 'self') whoKind = 'self'
+  // role=event 是"她刷到/看到/做了什么"：私聊里算她自己的经历，公开平台算外部内容
+  else if (role === 'event') whoKind = isGroup ? 'group_member' : (PUBLIC_PLATFORMS.has(platform) ? 'external' : 'self')
   else if (isGroup) whoKind = 'group_member'
   else if (PUBLIC_PLATFORMS.has(platform)) whoKind = 'external'
   // 微信：发言的人默认是联系人，不是主人 —— 绝不许落进"私聊一律主人"的默认分支

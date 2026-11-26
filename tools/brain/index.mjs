@@ -51,6 +51,9 @@ export function liveFor({ platform = 'qq', chatId = '', isGroup = false } = {}) 
   try {
     const b = config().brain || {}
     if (b.enabled === false || b.mode !== 'live') return false
+    // fail-closed：没有主人名单就分不清"主人"和"陌生人"，宁可退回旧装配也不许切 live
+    if (b.privacy?.requireOwnerIdsForLive !== false
+      && !(Array.isArray(b.ownerIds) && b.ownerIds.length)) return false
     const platforms = Array.isArray(b.livePlatforms) && b.livePlatforms.length ? b.livePlatforms : ['qq']
     const chats = Array.isArray(b.liveChats) ? b.liveChats.filter(Boolean) : []
     if (isGroup) {
