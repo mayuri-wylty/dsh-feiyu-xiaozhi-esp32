@@ -59,6 +59,8 @@ brain: {
   },
   wechat: { mode: 'audience', crossContact: false, ownerSeesAllContacts: true },
   privacy: { requireOwnerIdsForLive: true, groupSeesOwnerPrivate: false },
+  nightly: { enabled: true, at: '04:30', maxCatchUpDays: 7 },
+  alarms: { channel: 'qq-owner' },   // 只往主人 QQ 私聊投递；CLI alarm check 只打印
 }
 ```
 
@@ -93,8 +95,8 @@ L1（`raw/` + `ep/`）是唯一真相源，**不要删**；它只追加，回滚
 | 时间 | 任务 | 命令 |
 |---|---|---|
 | 每 15s | 微信 tail 跟读 | `brain wechat-tail`（常驻）或由 IO 进程 tick 驱动 |
-| 每分钟 | 事件消费 + 闹钟补投 | `brain tick`（含 `recoverRaw` 节流） |
-| 04:30 | 夜间任务 | `brain nightly`：日故事 → 复习 → 巩固 → 梦境 |
+| 每分钟 | 事件消费 + 闹钟补投 | `brain tick`（含 `recoverRaw` 节流）；qq-server 心跳用 `catchUpAsync` 投 `qq-owner` 通道 |
+| 04:30 | 夜间任务 | `brain nightly --catch-up`：日故事 → 复习 → 巩固 → 梦境 |
 | 每周 | 备份 + 校验 | `mem backup` → `mem verify --dir <备份目录>` |
 | 按需 | 导出人读版 | `mem export`（episode/fact/intent 一份 JSONL） |
 
@@ -109,6 +111,8 @@ node tools/feiyu.mjs brain livecheck --strict   # 上线硬门
 node tools/feiyu.mjs brain review               # 待复习
 node tools/feiyu.mjs brain story --day 2026-11-26
 node tools/feiyu.mjs brain journal --tail 12
+node tools/feiyu.mjs brain dream
+node tools/feiyu.mjs brain nightly --status
 node tools/feiyu.mjs alarm list
 ```
 
