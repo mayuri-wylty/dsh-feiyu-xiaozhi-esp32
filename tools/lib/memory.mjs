@@ -9,6 +9,18 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { dataPath } from './paths.mjs'
 import { normalizeMemoryText } from './normalize.mjs'
+import { config as appConfig } from './config.mjs'
+import * as compat from '../brain/compat.mjs'
+import * as brainRecord from '../brain/record.mjs'
+
+/** 两代共存开关：legacy=只读旧文件｜dual=脑+旧文件双写双读｜brain=只读脑。 */
+function compatMode() {
+  try {
+    const b = appConfig().brain || {}
+    if (b.enabled === false || b.mode === 'off') return 'legacy'
+    return String(b.compat?.mode || 'dual')
+  } catch { return 'legacy' }
+}
 
 const EP_FILE = dataPath('episodes.jsonl')
 const FACT_FILE = dataPath('facts.json')
@@ -63,7 +75,7 @@ export function episodeFile(platform) {
 /** 记一条事件。role: user|assistant|event。summary 取前 120 字。
  *  platform 缺省时按 chatId 前缀推断（曾出过 54 条无平台标记的脏数据）。
  *  写入前做占位符归一（normalize.mjs）：裸的 `[分享视频]` 会让模型以为"内容丢了"。 */
-export function remember(platform, chatId, userId, role, text, extra = {}) {
+function legacyRemember(platform, chatId, userId, role, text, extra = {}) {
   const p = String(platform || platformOf(chatId) || 'misc')
   const t = normalizeMemoryText(String(text ?? ''))
   const rec = {
@@ -80,6 +92,45 @@ export function remember(platform, chatId, userId, role, text, extra = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.appendFileSync(file, JSON.stringify(rec) + '\n')
   rotateIfBig(file)
+}
+
+// dual 模式下 record.write 的投影：脑写成功后同步落旧文件（旧文件冻结为兼容层）。
+brainRecord.setLegacyProjector((ev, ep) => {
+  if (compatMode() !== 'dual') return
+  legacyRemember(
+    ev.where.platform, ev.where.chat, ev.who.id,
+    ev.who.kind === 'self' ? 'assistant' : (ev.act === 'action' || ev.act === 'push' ? 'event' : 'user'),
+    ev.text,
+    {
+      isGroup: ev.meta?.isGroup === true,
+      ...(ev.act && ev.act !== 'say' ? { kind: ev.act } : {}),
+    },
+  )
+})
+
+/**
+ * 记一条事件（v4 起：脑是唯一真相源；旧文件在 dual 模式下由 projector 同步投影）。
+ * 返回 undefined（与旧实现一致）；调用方从不依赖返回值。
+ */
+export function remember(platform, chatId, userId, role, text, extra = {}) {
+  const mode = compatMode()
+  if (mode === 'legacy') return legacyRemember(platform, chatId, userId, role, text, extra)
+  let rec = null
+  try {
+    rec = brainRecord.write({
+      platform: String(platform || platformOf(chatId) || 'misc'),
+      chatId, userId, role,
+      text: normalizeMemoryText(String(text ?? '')),
+      isGroup: extra.isGroup === true,
+      kind: extra.kind || (role === 'event' ? 'action' : ''),
+      isOwner: extra.isOwner === true,
+      msgId: extra.msgId,
+      name: extra.name,
+      at: extra.at,
+    })
+  } catch { /* 脑不可用时落回旧路径，绝不丢记忆 */ }
+  if (!rec || rec.ok === false) return legacyRemember(platform, chatId, userId, role, text, extra)
+  return undefined
 }
 
 // 单文件太大时按月份分片（照 dsh-world「按天归档 + 原文全留」的思路，只是粒度用月）。
@@ -135,7 +186,7 @@ export function shardsOf(base) {
  * @param {string} chatId 指定会话；传空串表示"全量"（回忆/统计用）
  * @param {{includeWechat?: boolean}} opts 全量读取时是否带上微信（默认不带）
  */
-function readRows(chatId, opts = {}) {
+function legacyReadRows(chatId, opts = {}) {
   const bases = chatId
     ? [...new Set([EP_FILE, episodeFile(platformOf(chatId))])]
     : [EP_FILE, QQ_EP_FILE, ...(opts.includeWechat ? [WECHAT_EP_FILE] : [])]
@@ -155,6 +206,50 @@ function readRows(chatId, opts = {}) {
   }
   rows.sort((a, b) => Number(a.ts) - Number(b.ts))
   return rows
+}
+
+/** 双写期去重：投影行的 ts 与脑里的 at 只差毫秒，按"分钟桶 + 正文哈希"合并。 */
+function dedupeKey(r) {
+  const t = String(r.text || '').replace(/\s+/g, '')
+  let h = 0
+  for (let i = 0; i < Math.min(t.length, 120); i++) h = (h * 31 + t.charCodeAt(i)) | 0
+  return `${r.chatId || ''}|${r.role || ''}|${Math.floor(Number(r.ts) / 60_000)}|${h}`
+}
+
+function mergeRows(a, b) {
+  const seen = new Set()
+  const out = []
+  for (const r of [...a, ...b].sort((x, y) => Number(x.ts) - Number(y.ts))) {
+    const k = dedupeKey(r)
+    if (seen.has(k)) continue
+    seen.add(k)
+    out.push(r)
+  }
+  return out
+}
+
+function readRows(chatId, opts = {}) {
+  const mode = compatMode()
+  let brainRows = null
+  if (mode !== 'legacy') {
+    try {
+      brainRows = chatId
+        ? compat.rowsForChat(chatId, { audience: opts.audience || 'owner' })
+        : compat.rowsAll({ audience: opts.audience || 'owner' })
+      if (opts.includeWechat === false) {
+        brainRows = brainRows.filter((r) => r.platform !== 'wechat' && r.platform !== 'wx')
+      }
+    } catch { brainRows = null }
+  }
+
+  if (mode === 'brain' && brainRows) return brainRows
+  // dual/brain 读旧文件时默认带上微信：旧文件里的历史微信也要能被主人回忆到。
+  // legacy 模式保持旧行为（默认不读），回滚时逐字节一致。
+  const legacyOpts = mode === 'legacy' ? opts : { ...opts, includeWechat: opts.includeWechat !== false }
+  const legacyRows = legacyReadRows(chatId, legacyOpts)
+  if (!brainRows || !brainRows.length) return legacyRows
+  if (mode === 'dual') return mergeRows(brainRows, legacyRows)
+  return brainRows
 }
 
 /** 老数据里的推送行（还没有 kind 字段时写的）——开头就是这类标签的当广播看。 */
@@ -212,7 +307,8 @@ export function recallAll(chatId, opts = {}) {
   const rows = readRows('').filter(r =>
     r.chatId !== chatId
     && r.isGroup !== true                           // 群聊行不进"最近真实发生的事"：群里说话的是群友，不是主人
-    && r.platform !== 'wechat'                       // 微信是替主人干活的工作记录，不进人格记忆
+    // v4：微信纳入统一脑（主人可跨通道回忆）；需要隔离的调用方显式传 includeWechat:false。
+    && (opts.includeWechat !== false || r.platform !== 'wechat')
     && (r.role === 'user' || r.role === 'assistant')
     // ⚠️ 10-27：她自己的**主动搭话**（kind:'push'）不算"真实发生的事"。
     // 它本来只是"我随口说的一句"，混进来以后就变成"我今天确实在翻南京小吃"的证据 ——
@@ -268,11 +364,11 @@ export function recallAll(chatId, opts = {}) {
  * 全文检索她自己的一生（`feiyu mem grep 关键词`）。
  * 照 dsh-world 的思路：不做向量库，靠"原文全留 + 按原话找"。
  */
-export function grepEpisodes(pattern, { days = 0, limit = 30, role = '' } = {}) {
+export function grepEpisodes(pattern, { days = 0, limit = 30, role = '', includeWechat = true } = {}) {
   const re = pattern instanceof RegExp ? pattern : new RegExp(String(pattern || ''), 'i')
   const cutoff = days > 0 ? Date.now() - days * 86400_000 : 0
   const rows = readRows('').filter(r =>
-    r.platform !== 'wechat'
+    (includeWechat !== false || r.platform !== 'wechat')
     && Number(r.ts) >= cutoff
     && (!role || r.role === role)
     && (re.test(String(r.text || '')) || re.test(String(r.summary || ''))))
@@ -290,7 +386,7 @@ export function recall(query, n = 2, minDays = 7, opts = {}) {
   const hits = []
   for (const r of readRows('', opts)) {
     // 微信是工作记录，不进人格回忆（老数据也在主文件里，这里一并挡掉）
-    if (!opts.includeWechat && r.platform === 'wechat') continue
+    if (opts.includeWechat === false && r.platform === 'wechat') continue
     if (r.role !== 'user' || Number(r.ts ?? 0) >= cutoff) continue
     const grams = new Set(tokens(r.summary + r.text))
     let hitCount = 0
@@ -306,7 +402,7 @@ export function randomOld(days = 7, random = Math.random, opts = {}) {
   const cutoff = Date.now() - days * 86400_000
   const pool = []
   for (const r of readRows('', opts)) {
-    if (!opts.includeWechat && r.platform === 'wechat') continue
+    if (opts.includeWechat === false && r.platform === 'wechat') continue
     if (r.role === 'user' && Number(r.ts ?? 0) < cutoff) pool.push(r.summary)
   }
   if (!pool.length) return []

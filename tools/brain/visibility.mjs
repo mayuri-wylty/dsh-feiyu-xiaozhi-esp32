@@ -25,7 +25,7 @@ export const PUBLIC = 'public'
 /** 旧路径专用：只知道"在群聊里"，不知道是哪个群；新代码不许用。 */
 export const GROUP_ANY = 'group:*'
 
-export const PUBLIC_PLATFORMS = new Set(['bili', 'web'])
+export const PUBLIC_PLATFORMS = new Set(['bili', 'bilibili', 'web'])
 export const WECHAT_PLATFORMS = new Set(['wechat', 'wx'])
 
 export const isWechat = (platform) => WECHAT_PLATFORMS.has(String(platform || ''))

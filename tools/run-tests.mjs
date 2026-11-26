@@ -46,6 +46,8 @@ const TESTS = [
   'brain-event-test.mjs',
   'brain-raw-test.mjs',
   'brain-ingest-atomic-test.mjs',
+  'brain-compat-test.mjs',
+  'brain-alarm-test.mjs',
   'brain-consolidate-test.mjs',
   'brain-prompt-test.mjs',
   'brain-intents-test.mjs',
