@@ -97,10 +97,10 @@ function legacyRemember(platform, chatId, userId, role, text, extra = {}) {
 // dual 模式下 record.write 的投影：脑写成功后同步落旧文件（旧文件冻结为兼容层）。
 brainRecord.setLegacyProjector((ev, ep) => {
   if (compatMode() !== 'dual') return
+  const role = (ev.act === 'action' || ev.act === 'push' || ev.act === 'observe') ? 'event'
+    : ev.who.kind === 'self' ? 'assistant' : 'user'
   legacyRemember(
-    ev.where.platform, ev.where.chat, ev.who.id,
-    ev.who.kind === 'self' ? 'assistant' : (ev.act === 'action' || ev.act === 'push' ? 'event' : 'user'),
-    ev.text,
+    ev.where.platform, ev.where.chat, ev.who.id, role, ev.text,
     {
       isGroup: ev.meta?.isGroup === true,
       ...(ev.act && ev.act !== 'say' ? { kind: ev.act } : {}),

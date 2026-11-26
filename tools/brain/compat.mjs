@@ -61,8 +61,9 @@ function textOf(ep) {
 export function toLegacyRow(ep) {
   const who = ep?.who?.others?.[0] || null
   const self = !who
-  const role = self ? 'assistant'
-    : (ep.act === 'action' || ep.act === 'push') ? 'event' : 'user'
+  // 动作/观察/推送是"事件"，不是对话：旧接口靠 role 区分，recent() 会挡掉
+  const role = (ep.act === 'action' || ep.act === 'push' || ep.act === 'observe') ? 'event'
+    : self ? 'assistant' : 'user'
   const text = textOf(ep)
   return {
     ts: Number(ep.at) || 0,

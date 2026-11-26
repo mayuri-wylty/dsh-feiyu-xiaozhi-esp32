@@ -22,8 +22,19 @@ import * as schema from './schema.mjs'
 import * as competence from './competence.mjs'
 import * as taskqueue from './taskqueue.mjs'
 import * as backfill from './backfill.mjs'
+import * as record from './record.mjs'
+import * as compat from './compat.mjs'
+import * as keywords from './keywords.mjs'
+import * as story from './story.mjs'
+import * as alarms from './alarms.mjs'
+import * as wins from './wins.mjs'
+import * as backup from './backup.mjs'
 
-export { event, episode, working, attention, intents, facts, affect, delivery, claim, assembleMod as assemble, consolidate, doctor, metrics, recall, selfM, schema, competence, taskqueue, backfill }
+export {
+  event, episode, working, attention, intents, facts, affect, delivery, claim,
+  assembleMod as assemble, consolidate, doctor, metrics, recall, selfM, schema,
+  competence, taskqueue, backfill, record, compat, keywords, story, alarms, wins, backup,
+}
 
 const OWNER_KEY_MAP = { food: 'food.eat', doing: 'activity.do', plan: 'plan.go', mood: 'mood.state', media: 'media.like' }
 
