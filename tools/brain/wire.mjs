@@ -60,12 +60,15 @@ export function normalize(input = {}, { ownerIds = [], now = Date.now(), wechat 
   const uid = String(input.userId ?? '')
   const owners = (Array.isArray(ownerIds) ? ownerIds : []).map(String).filter(Boolean)
 
+  const personal = platform === 'esp32' || /(^|:)owner($|:)/i.test(String(input.chatId ?? ''))
   let whoKind
   if (role === 'assistant' || role === 'self') whoKind = 'self'
   // role=event 是"她刷到/看到/做了什么"：私聊里算她自己的经历，公开平台算外部内容
   else if (role === 'event') whoKind = isGroup ? 'group_member' : (PUBLIC_PLATFORMS.has(platform) ? 'external' : 'self')
   else if (isGroup) whoKind = 'group_member'
   else if (PUBLIC_PLATFORMS.has(platform)) whoKind = 'external'
+  // 个人设备 / 主人专用会话：ESP32 是放在家里的身体，douyin-dm:owner 只陪主人
+  else if (personal) whoKind = 'owner'
   // 微信：发言的人默认是联系人，不是主人 —— 绝不许落进"私聊一律主人"的默认分支
   else if (WECHAT_PLATFORMS.has(platform)) whoKind = owners.includes(uid) ? 'owner' : 'stranger'
   else if (owners.length) whoKind = owners.includes(uid) ? 'owner' : 'stranger'

@@ -53,9 +53,11 @@ export function contextOf({
   if (isPublicPlatform(p)) return { cls: 'public', ids: [PUBLIC], id: PUBLIC, platform: p }
 
   const owners = (Array.isArray(ownerIds) ? ownerIds : []).map(String).filter(Boolean)
+  // 个人设备 / 主人专用会话：ESP32 是放在家里的身体，douyin-dm:owner 只陪主人。
+  const personal = p === 'esp32' || /(^|:)owner($|:)/i.test(cid)
   // 旧行为：主人名单为空时，非微信私聊一律当主人（QQ/抖音私信本来只陪他一个人）。
   // 微信不许走这条默认 —— 微信私聊的对方是联系人，不是主人。
-  const defaultOwner = !owners.length && !isWechat(p)
+  const defaultOwner = personal || (!owners.length && !isWechat(p))
   const owner = isOwner === true || (userId !== '' && owners.includes(String(userId))) || defaultOwner
   if (owner) return { cls: 'owner', ids: [OWNER], id: OWNER, platform: p }
   const tok = chatToken(p, cid)

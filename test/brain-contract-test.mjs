@@ -45,6 +45,12 @@ ok('事件带版本号', nqq.event?.v === wire.EVENT_VERSION && wire.EVENT_VERSI
 ok('QQ 主人私聊 → cls=owner，aud 只含 owner', nqq.event?.vis?.cls === 'owner' && JSON.stringify(nqq.event.vis.aud) === JSON.stringify(['owner']), JSON.stringify(nqq.event?.vis))
 ok('事件带 atIso（本地 ISO）', /T.*[+-]\d{2}:\d{2}$/.test(String(nqq.event?.atIso || '')), nqq.event?.atIso)
 
+const nesp = wire.normalize({ proc: 'esp32', platform: 'esp32', chatId: 'esp32:owner', userId: 'device-1', role: 'user', text: '小智你好' }, { ownerIds: ['qq-999'] })
+ok('ESP32 设备一律归主人（不靠名单）', nesp.event?.vis?.cls === 'owner', JSON.stringify(nesp.event?.vis))
+const nownerChat = wire.normalize({ platform: 'douyin', chatId: 'douyin-dm:owner', userId: 'dy-x', role: 'user', text: '主人私信' }, { ownerIds: ['qq-999'] })
+ok('*:owner 会话归主人', nownerChat.event?.vis?.cls === 'owner', JSON.stringify(nownerChat.event?.vis))
+ok('ESP32 读侧上下文也是 owner', vis.contextOf({ platform: 'esp32', chatId: 'esp32:owner', ownerIds: ['qq-999'] }).cls === 'owner')
+
 const ngrp = wire.normalize({ proc: 'qq', platform: 'qq', chatId: 'qq:group-9', groupId: 'group-9', userId: '2', role: 'user', text: '群友说话', isGroup: true })
 ok('群聊 → cls=group，aud 带群令牌', ngrp.event?.vis?.cls === 'group' && ngrp.event.vis.aud.includes('group:qq:group-9'), JSON.stringify(ngrp.event?.vis))
 ok('群聊事件 who.kind=group_member', ngrp.event?.who?.kind === 'group_member')
