@@ -73,7 +73,9 @@ export function normalize(input = {}, { ownerIds = [], now = Date.now(), wechat 
   else if (WECHAT_PLATFORMS.has(platform)) whoKind = owners.includes(uid) ? 'owner' : 'stranger'
   else if (owners.length) whoKind = owners.includes(uid) ? 'owner' : 'stranger'
   else whoKind = 'owner'          // 旧行为：QQ/抖音私信本来只陪他一个人
-  if (input.isOwner === true) whoKind = 'owner'
+  // 显式 isOwner 只用来纠正"谁说的"；assistant/self 的发言永远是她自己 ——
+  // 否则 ESP32 的回复会被写成「主人：我在呢」（日故事/投影全跟着错）。
+  if (input.isOwner === true && whoKind !== 'self') whoKind = 'owner'
 
   const act = (() => {
     const k = String(input.kind || '')

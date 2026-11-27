@@ -54,17 +54,25 @@ function addEp(input) {
 addEp({ proc: 'qq', platform: 'qq', chatId: 'qq:1', userId: '1', role: 'user', text: '主人说今天在改记忆模块', isOwner: true, at: new Date(2026, 10, 25, 10, 0, 0, 0).getTime() })
 addEp({ proc: 'qq', platform: 'qq', chatId: 'qq:1', userId: '1', role: 'user', text: '主人说明天要跑夜间任务', isOwner: true, at: new Date(2026, 10, 25, 10, 5, 0, 0).getTime() })
 
-/* ① 正常跑：顺序 story→review→consolidate→dream ------------------------- */
+/* ① 正常跑：顺序 story→journal→review→consolidate→dream→lexicon→kag→vector -- */
+const ORDER = ['story', 'journal', 'review', 'consolidate', 'dream', 'lexicon', 'kag', 'vector']
 const r1 = nightly.run({ now: AT26 })
 ok('run 返回 order/results/at', Array.isArray(r1.order) && Array.isArray(r1.results) && r1.at === AT26)
-ok('默认顺序 story→review→consolidate→dream',
-  JSON.stringify(r1.order) === JSON.stringify(['story', 'review', 'consolidate', 'dream'])
+ok('默认顺序 story→journal→review→consolidate→dream→lexicon→kag→vector',
+  JSON.stringify(r1.order) === JSON.stringify(ORDER)
   && JSON.stringify(r1.results.map((x) => x.step)) === JSON.stringify(r1.order),
   JSON.stringify(r1.results.map((x) => x.step)))
-ok('四步都成功', r1.results.every((x) => x.ok === true), JSON.stringify(r1.results.map((x) => [x.step, x.ok, x.error])))
+ok('八步都成功（vector 默认层关 → skipped）', r1.results.every((x) => x.ok === true), JSON.stringify(r1.results.map((x) => [x.step, x.ok, x.error])))
 const storyStep = r1.results.find((x) => x.step === 'story')
 ok('story 跑的是昨天（11-25）', storyStep.day === '2026-11-25' && fs.existsSync(storyFile(25)), JSON.stringify(storyStep))
 ok('story 产出了 thread', storyStep.threads >= 1 && story.get('2026-11-25')?.threads?.length === storyStep.threads)
+const journalStep = r1.results.find((x) => x.step === 'journal')
+ok('L3 月志：故事被追加进 2026-11 月志', journalStep.day === '2026-11-25' && fs.existsSync(paths.monthJournalFile(new Date(2026, 10, 15))), JSON.stringify(journalStep))
+const lexStep = r1.results.find((x) => x.step === 'lexicon')
+ok('L4 词典/话题真的落盘', fs.existsSync(paths.termsPath()) && fs.existsSync(paths.topicsPath()) && Number(lexStep.terms) > 0, JSON.stringify(lexStep))
+const kagStep = r1.results.find((x) => x.step === 'kag')
+ok('L5 KAG 图真的落盘', fs.existsSync(paths.kagGraphPath()) && typeof kagStep.nodes === 'number' && typeof kagStep.edges === 'number', JSON.stringify(kagStep))
+ok('vector 默认关 → skipped（层没开就不写盘）', r1.results.find((x) => x.step === 'vector')?.skipped === true && r1.results.find((x) => x.step === 'vector')?.reason === 'layer-off')
 const consStep = r1.results.find((x) => x.step === 'consolidate')
 ok('consolidate 处理了 ep', consStep.processed >= 2, JSON.stringify(consStep))
 const dreamStep = r1.results.find((x) => x.step === 'dream')
@@ -85,7 +93,7 @@ ok('dream 同日重跑不堆重复行', dreamRowsAfter === dreamRowsBefore, `${d
 /* ③ status ------------------------------------------------------------- */
 const st = nightly.status()
 ok('status.lastDay/lastAt 正确', st.lastDay === '2026-11-26' && st.lastAt === AT26 + 10 * 60_000, JSON.stringify({ lastDay: st.lastDay, lastAt: st.lastAt }))
-ok('status.order/layers 正确', JSON.stringify(st.order) === JSON.stringify(['story', 'review', 'consolidate', 'dream'])
+ok('status.order/layers 正确', JSON.stringify(st.order) === JSON.stringify(ORDER)
   && st.layers.daily === true && st.layers.review === true && st.layers.dream === true, JSON.stringify(st.layers))
 ok('status.enabled=true', st.enabled === true)
 
@@ -109,7 +117,7 @@ const badStory = {
 const failed = nightly.run({ now: DEC(1), deps: { story: badStory } })
 ok('坏的 story 步骤被调用', storyCalled === 1)
 ok('story 记 error 且 ok=false', failed.results[0].step === 'story' && failed.results[0].ok === false && /boom-story/.test(failed.results[0].error), JSON.stringify(failed.results[0]))
-ok('后续 review/consolidate/dream 照跑', failed.results.slice(1).length === 3 && failed.results.slice(1).every((x) => x.ok === true && !x.error), JSON.stringify(failed.results.slice(1).map((x) => [x.step, x.ok])))
+ok('后续步骤照跑（journal/review/consolidate/dream/lexicon/kag/vector）', failed.results.length === 8 && failed.results.slice(1).every((x) => x.ok === true && !x.error), JSON.stringify(failed.results.slice(1).map((x) => [x.step, x.ok])))
 ok('失败的一天仍然写梦（后续步骤没被拖垮）', fs.existsSync(dreamFileDec(1)))
 ok('历史里如实记了失败', readMeta().history['2026-12-01']?.ok === false && readMeta().history['2026-12-01']?.steps?.[0]?.error.includes('boom-story'))
 
@@ -155,7 +163,7 @@ setCfg({})
 /* ⑨ dryRun：不落 meta、不写盘 ------------------------------------------- */
 const metaBefore = fs.readFileSync(META(), 'utf8')
 const dry = nightly.run({ now: DEC(4, 23, 0), dryRun: true })
-ok('dryRun 仍然给出四步结果', dry.results.length === 4 && dry.results.every((x) => x.ok === true))
+ok('dryRun 仍然给出八步结果', dry.results.length === 8 && dry.results.every((x) => x.ok === true))
 ok('dryRun 的 dream 明确 written=false', dry.results.find((x) => x.step === 'dream')?.written === false)
 ok('dryRun 不写 12-04 的梦', !fs.existsSync(dreamFileDec(4)))
 ok('dryRun 不改 meta', fs.readFileSync(META(), 'utf8') === metaBefore)

@@ -81,8 +81,12 @@ function slotList(ctx, dropped = []) {
   add('honesty', HONESTY, 3, { keep: true })
   if (/微信|wechat/i.test(String(userText || '')) && !isGroup) add('wechat', WECHAT_NOTE, 4)
 
-  const selfBlock = selfM.renderBlock()
-  if (selfBlock) add('self', '【你自己】\n' + selfBlock, 30)
+  // 自我叙事是**所有会话**汇总出来的（consolidate 写的 narrative），只有主人能看；
+  // 联系人/群/公开上下文一个字都不给（跨受众泄漏，§5.2）。
+  if (isOwnerView) {
+    const selfBlock = selfM.renderBlock()
+    if (selfBlock) add('self', '【你自己】\n' + selfBlock, 30)
+  }
 
   add('affect', affect.line(), 31)
   add('clock', clockBlock(platform, chatId, userText, isGroup), 32)
@@ -125,11 +129,14 @@ function slotList(ctx, dropped = []) {
   }
   // KAG（L5）不入日常装配：build() 每次全量建图，留给按需/实验路径。
 
-  // O6/O13：只有真到门槛的（30 天×5 次规律 / 3 次成功）才会在这里出现，空就一个字不加
-  const scb = schema.promptBlock({ limit: 2 })
-  if (scb) add('schema', scb, 26)
-  const cpb = competence.promptBlock({ limit: 2 })
-  if (cpb) add('competence', cpb, 27)
+  // O6/O13：只有真到门槛的（30 天×5 次规律 / 3 次成功）才会在这里出现，空就一个字不加。
+  // 规律全部来自主人事实（"他吃过的东西"），能力表也来自主人委托的活 —— 只在主人上下文给。
+  if (isOwnerView) {
+    const scb = schema.promptBlock({ limit: 2 })
+    if (scb) add('schema', scb, 26)
+    const cpb = competence.promptBlock({ limit: 2 })
+    if (cpb) add('competence', cpb, 27)
+  }
 
   if (isOwnerView) {
     const todo = intents.debts(now).slice(0, 3)

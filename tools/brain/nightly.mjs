@@ -1,4 +1,5 @@
-// brain/nightly —— T14 夜间总调度：story → review → consolidate → dream。
+// brain/nightly —— T14 夜间总调度：story → journal → review → consolidate → dream
+//                  → lexicon → kag → vector。
 //
 // 三条约束：
 //   1. **单步失败不拖垮后续**。每步独立 try/catch，results 里记 {step, ok, error}，
@@ -8,24 +9,42 @@
 //      每个补跑用当天 23:00 的时间戳，保证 story 取的是"前一天"、dream 写的是当天文件。
 //   3. **不投递消息**。夜间只做派生层；要发消息由调用方注入（delivery 不在本模块）。
 //
-// 层开关：story→layers.daily，review→layers.review，dream→layers.dream；
+// 层开关：story→layers.daily，journal→layers.monthly，review→layers.review，
+// dream→layers.dream，lexicon→layers.lexicon（词典/话题/实体同属 L4），
+// kag→layers.kag，vector→layers.vector（默认关，只有显式 true 才跑）。
 // consolidate 没有独立开关（layers.consolidate 显式 false 才跳过）。
-// knowledge/schema/competence 不在这里跑 —— 由 nightly 的调用方按需补。
+// schema/competence 不在这里跑 —— 由 nightly 的调用方按需补。
 import path from 'node:path'
 import { config } from '../lib/config.mjs'
 import { readJson, writeJsonAtomic } from './json.mjs'
 import { tryExclusive } from './store.mjs'
 import { metaDir, dayName } from './paths.mjs'
 import * as story from './story.mjs'
+import * as journal from './journal.mjs'
 import * as review from './review.mjs'
 import * as consolidate from './consolidate.mjs'
 import * as dream from './dream.mjs'
+import * as keywords from './keywords.mjs'
+import * as entities from './entities.mjs'
+import * as topics from './topics.mjs'
+import * as kag from './kag.mjs'
+import * as vector from './vector/index.mjs'
+import { allEpisodes } from './episode.mjs'
 
 export const NIGHTLY_VERSION = 1
 
-const DEFAULT_ORDER = ['story', 'review', 'consolidate', 'dream']
+const DEFAULT_ORDER = ['story', 'journal', 'review', 'consolidate', 'dream', 'lexicon', 'kag', 'vector']
 const NIGHTLY_LOCK = 'brain-nightly'
-const STEP_LAYER = { story: 'daily', review: 'review', consolidate: 'consolidate', dream: 'dream' }
+const STEP_LAYER = {
+  story: 'daily',
+  journal: 'monthly',
+  review: 'review',
+  consolidate: 'consolidate',
+  dream: 'dream',
+  lexicon: 'lexicon',
+  kag: 'kag',
+  vector: 'vector',
+}
 const MAX_HISTORY = 200
 
 const brainCfg = () => {
@@ -129,6 +148,76 @@ function stepStory({ now, dryRun, deps }) {
   return { day, threads: Array.isArray(built.threads) ? built.threads.length : 0, method: built.method || '' }
 }
 
+/**
+ * L3 月志：把"昨天"的日故事压成一行追加进月志（幂等，同 day+hash 不重复）。
+ * story 步骤先跑，正常能读到刚写的故事；层关或补跑时没有故事就跳过。
+ */
+function stepJournal({ now, dryRun, deps }) {
+  const day = yesterdayKey(now)
+  const storyMod = deps?.story || story
+  const st = typeof storyMod.get === 'function' ? storyMod.get(day, { now }) : null
+  if (!st) return { skipped: true, reason: 'no-story', day }
+  if (dryRun) return { skipped: true, reason: 'dry-run', day }
+  const mod = deps?.journal || journal
+  const row = mod.appendFromStory(st, { now })
+  if (!row) return { skipped: true, reason: 'layer-off', day }
+  return { day, month: day.slice(0, 7), rows: Array.isArray(row.rows) ? row.rows.length : 1 }
+}
+
+/**
+ * L4 词典/实体/话题：增量学习新情景（learn/sync 按 ep.id 去重，传全量是安全的），
+ * 再全量重算话题树。三个模块各自认 layers.lexicon（层关时自己 no-op）。
+ */
+function stepLexicon({ now, dryRun, deps }) {
+  const kw = deps?.keywords || keywords
+  const ent = deps?.entities || entities
+  const top = deps?.topics || topics
+  const eps = dryRun ? [] : allEpisodes()
+  const l = kw.learn(eps, { now })
+  const e = ent.sync(eps, { now })
+  const t = top.build({ now, write: !dryRun })
+  return {
+    terms: Number(l?.terms) || 0,
+    added: Number(l?.added) || 0,
+    entities: Number(e?.items) || 0,
+    entAdded: Number(e?.added) || 0,
+    topics: Array.isArray(t?.nodes) ? t.nodes.length : 0,
+    links: Number(t?.addedLinks) || 0,
+  }
+}
+
+/** L5 KAG：从实体/事实/话题建关系图并落盘（面板与线索扩散用）。 */
+function stepKag({ now, dryRun, deps }) {
+  const mod = deps?.kag || kag
+  const g = mod.buildGraph({ now, write: !dryRun })
+  return {
+    nodes: Array.isArray(g?.nodes) ? g.nodes.length : 0,
+    edges: Array.isArray(g?.edges) ? g.edges.length : 0,
+    off: Boolean(g?.off),
+  }
+}
+
+/**
+ * L5 可选的向量层：默认关（layers.vector 必须显式 true）。
+ * hash provider 同步完成；http provider 返回 Promise —— 夜间不等网络，
+ * 记 queued 后让它在后台落盘（失败静默，检索侧本来就 fail-open 到关键词）。
+ */
+function stepVector({ now, dryRun, deps }) {
+  if (layersOf().vector !== true) return { skipped: true, reason: 'layer-off' }
+  if (dryRun) return { skipped: true, reason: 'dry-run' }
+  const mod = deps?.vector || vector
+  const r = mod.upsert(allEpisodes())
+  if (r && typeof r.then === 'function') {
+    r.catch(() => {})
+    return { queued: true, async: true }
+  }
+  return {
+    upserted: Number(r?.upserted) || 0,
+    skipped: Number(r?.skipped) || 0,
+    off: Boolean(r?.off),
+  }
+}
+
 function stepReview({ now, dryRun, deps }) {
   const mod = deps?.review || review
   const r = mod.run({ now, dryRun })
@@ -169,9 +258,13 @@ function stepDream({ now, chatFn, dryRun, deps }) {
 
 const STEPS = {
   story: stepStory,
+  journal: stepJournal,
   review: stepReview,
   consolidate: stepConsolidate,
   dream: stepDream,
+  lexicon: stepLexicon,
+  kag: stepKag,
+  vector: stepVector,
 }
 
 /* ── 对外 ─────────────────────────────────────────────────────────── */

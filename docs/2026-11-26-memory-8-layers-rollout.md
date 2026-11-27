@@ -65,6 +65,7 @@ brain: {
 ```
 
 - 关某一层：只停那一层，其他层照常；已生成的文件不删。
+- 夜间任务默认顺序由 `brain.nightly.order` 控制；L3 月志吃当天的日故事，L4 词典/实体/话题、L5 KAG 都从 L1 增量重建，向量层默认关。
 - `layers.vector=false` 时 `vector/*` 全部 no-op，`recall` 排序不变。
 - `wechat.mode='off'` 回到 v3 的"入口拒收"（事件直接丢弃，不落盘）。
 - `compat.mode='legacy'` 只读旧文件；`'brain'` 只读脑；`'dual'` 双写双读去重。
@@ -96,7 +97,7 @@ L1（`raw/` + `ep/`）是唯一真相源，**不要删**；它只追加，回滚
 |---|---|---|
 | 每 15s | 微信 tail 跟读 | `brain wechat-tail`（常驻）或由 IO 进程 tick 驱动 |
 | 每分钟 | 事件消费 + 闹钟补投 | `brain tick`（含 `recoverRaw` 节流）；qq-server 心跳用 `catchUpAsync` 投 `qq-owner` 通道 |
-| 04:30 | 夜间任务 | `brain nightly --catch-up`：日故事 → 复习 → 巩固 → 梦境 |
+| 04:30 | 夜间任务 | `brain nightly --catch-up`：日故事 → 月志 → 复习 → 巩固 → 梦境 → 词典/话题 → KAG（向量层显式开启才跑） |
 | 每周 | 备份 + 校验 | `mem backup` → `mem verify --dir <备份目录>` |
 | 按需 | 导出人读版 | `mem export`（episode/fact/intent 一份 JSONL） |
 

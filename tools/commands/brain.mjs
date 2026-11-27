@@ -42,6 +42,10 @@ import * as competence from '../brain/competence.mjs'
 import * as tasks from '../brain/taskqueue.mjs'
 import * as story from '../brain/story.mjs'
 import * as journal from '../brain/journal.mjs'
+import * as keywords from '../brain/keywords.mjs'
+import * as entities from '../brain/entities.mjs'
+import * as topics from '../brain/topics.mjs'
+import * as kag from '../brain/kag.mjs'
 import * as review from '../brain/review.mjs'
 import * as dream from '../brain/dream.mjs'
 import * as nightly from '../brain/nightly.mjs'
@@ -341,6 +345,35 @@ export async function run(argv = []) {
     return
   }
 
+  // L4 词典/实体/话题：默认看统计，--build 立即增量重算（夜间任务也会跑）
+  if (sub === 'lexicon') {
+    if (has('--build')) {
+      const eps = episode.allEpisodes()
+      const l = keywords.learn(eps)
+      const e = entities.sync(eps)
+      const t = topics.build()
+      console.log(JSON.stringify({ keywords: l, entities: e, topics: { nodes: t.nodes.length, links: t.addedLinks, docs: t.docs } }, null, 1))
+      return
+    }
+    console.log(JSON.stringify({ keywords: keywords.stats(), entities: entities.stats(), topics: topics.stats() }, null, 1))
+    return
+  }
+
+  // L5 KAG：默认看已落盘的图，--build 立即重建（夜间任务也会跑）
+  if (sub === 'kag') {
+    if (has('--build')) {
+      const g = kag.buildGraph()
+      console.log(JSON.stringify({ nodes: g.nodes.length, edges: g.edges.length, updatedAt: g.updatedAt, off: Boolean(g.off) }, null, 1))
+      return
+    }
+    const g = kag.loadGraph()
+    console.log(JSON.stringify({
+      stats: kag.stats(),
+      graph: g ? { nodes: g.nodes.length, edges: g.edges.length, updatedAt: g.updatedAt } : null,
+    }, null, 1))
+    return
+  }
+
   if (sub === 'review') {
     if (has('--run')) {
       const r = review.run({ dryRun: has('--dry') })
@@ -392,7 +425,7 @@ export async function run(argv = []) {
   }
 
   console.log(`不认识的子命令：${sub}`)
-  console.log('可用：doctor / livecheck / stats / recall / story / journal / review / dream / nightly / consolidate / intents / facts / migrate / backfill / wechat-tail / eval / self / emit / tick / working')
+  console.log('可用：doctor / livecheck / stats / recall / story / journal / lexicon / kag / review / dream / nightly / consolidate / intents / facts / migrate / backfill / wechat-tail / eval / self / emit / tick / working')
   process.exit(1)
 }
 

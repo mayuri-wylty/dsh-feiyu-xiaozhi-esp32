@@ -137,7 +137,8 @@ ok('微信默认纳入但跨联系人隔离', brain.wechat.mode === 'audience' &
 ok('兼容模式双写', brain.compat.mode === 'dual')
 ok('群聊预算 4800 / 私聊 5650', brain.budget.promptChars === 5650 && brain.budget.promptCharsGroup === 4800)
 ok('月志读末尾 40 行', brain.monthly.tailLines === 40)
-ok('夜间任务顺序固定', JSON.stringify(brain.nightly.order) === JSON.stringify(['story', 'review', 'consolidate', 'dream']))
+ok('夜间任务顺序固定（L2–L5 全部接线）',
+  JSON.stringify(brain.nightly.order) === JSON.stringify(['story', 'journal', 'review', 'consolidate', 'dream', 'lexicon', 'kag', 'vector']))
 ok('夜间任务 04:30 跑（处理刚结束的一天）', brain.nightly.at === '04:30', brain.nightly.at)
 
 console.log(bad ? `\n✗ ${bad} 项没过` : '\n✓ 全部通过')

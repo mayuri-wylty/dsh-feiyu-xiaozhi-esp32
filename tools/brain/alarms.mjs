@@ -66,8 +66,13 @@ function loadFires() {
   return readJsonl(alarmFiresPath())
 }
 
+/**
+ * 写回状态。返回是否真的写进去了 —— 调用方据此决定怎么记账。
+ * 写失败（锁忙 / Windows rename EPERM）不代表没投递：投递记录照样落 fires，
+ * 下一轮 plan 会按 fires 跳过重发，并补一次状态推进。
+ */
 function saveChanges(changes, nowMs) {
-  if (!changes.size) return
+  if (!changes.size) return true
   try {
     mutateJson(alarmsPath(), { items: [] }, (cur) => {
       const items = Array.isArray(cur?.items) ? cur.items : []
@@ -76,7 +81,31 @@ function saveChanges(changes, nowMs) {
         updatedAt: nowMs,
       }
     })
-  } catch { /* 锁忙：下一次唤醒会再处理（fires 已记则不会重投） */ }
+    return true
+  } catch { return false }
+}
+
+/** 这条闹钟最近一次「真投出去」的时间（0 = 没投过）。 */
+function lastDeliveredAt(fires, alarmId) {
+  const id = String(alarmId || '')
+  let at = 0
+  for (const f of fires) {
+    if (!f || !f.delivered || String(f.alarmId || '') !== id) continue
+    const t = Number(f.at) || 0
+    if (t > at) at = t
+  }
+  return at
+}
+
+/** 最近一次真投出去的那条 fire（补状态时要用它的 kind/at）。 */
+function lastDeliveredFire(fires, alarmId) {
+  const id = String(alarmId || '')
+  let best = null
+  for (const f of fires) {
+    if (!f || !f.delivered || String(f.alarmId || '') !== id) continue
+    if (!best || Number(f.at) > Number(best.at)) best = f
+  }
+  return best
 }
 
 function fireRow(kind, alarm, text, delivered, nowMs, extra = {}) {
@@ -231,6 +260,8 @@ function planCatchUp(nowMs) {
   const patrolMs = cfg.patrolAfterMin * 60_000
   const actions = []
   const skipped = []
+  // 状态写失败时留下的「已投递但仍 pending」：这一轮只补状态，绝不重发。
+  const repairs = new Map()
 
   const firesBefore = loadFires()
   const today = dayKey(nowMs)
@@ -242,8 +273,21 @@ function planCatchUp(nowMs) {
     const dueAt = Number(a.dueAt || 0)
     if (!dueAt || dueAt > nowMs) continue
     const late = nowMs - dueAt
+    const sentAt = lastDeliveredAt(firesBefore, a.id)
 
     if (a.state === 'pending') {
+      // 已经真投出去过（fire 在），只是 alarms.json 没推进：补状态，跳过。
+      if (sentAt >= dueAt) {
+        const fire = lastDeliveredFire(firesBefore, a.id)
+        repairs.set(a.id, {
+          state: fire?.kind === 'patrol' ? 'missed' : 'fired',
+          firedAt: Number(sentAt) || dueAt,
+          lastKind: String(fire?.kind || 'due'),
+          ...(fire?.kind === 'patrol' ? { patrolAt: Number(sentAt) || dueAt } : {}),
+        })
+        skipped.push({ id: a.id, reason: 'already-delivered' })
+        continue
+      }
       // ① 准点：正常投一次
       if (late <= graceMs) {
         let text = String(a.text || '')
@@ -287,6 +331,12 @@ function planCatchUp(nowMs) {
     // ④ 投过但一直没 ack：从投递时刻起又过了巡更线，补一次巡更（只一次）
     const firedAt = Number(a.firedAt || a.dueAt)
     if ((a.state === 'fired' || a.state === 'missed') && !a.patrolAt && nowMs > firedAt + patrolMs) {
+      // 巡更已经真投出去过、只是 patrolAt 没写进去：补状态，跳过。
+      if (sentAt > firedAt) {
+        repairs.set(a.id, { state: a.state, patrolAt: sentAt, lastKind: 'patrol' })
+        skipped.push({ id: a.id, reason: 'already-delivered' })
+        continue
+      }
       const todo = todoOf(nowMs)
       actions.push({
         kind: 'patrol', alarm: a, text: patrolText(a, todo, nowMs), extra: { todo },
@@ -299,13 +349,16 @@ function planCatchUp(nowMs) {
       })
     }
   }
-  return { actions, skipped }
+  return { actions, skipped, repairs }
 }
 
 /** 投递结果已知后落账：先推进状态（防重复投递），再补审计行。 */
 function commitCatchUp(plan, flags, nowMs) {
-  const out = { delivered: [], patrol: [], skipped: plan.skipped }
-  const changes = new Map()
+  const out = {
+    delivered: [], patrol: [], skipped: plan.skipped,
+    repaired: plan.repairs?.size || 0, stateSaved: true,
+  }
+  const changes = new Map(plan.repairs || [])
   const rows = []
   plan.actions.forEach((action, i) => {
     const row = fireRow(action.kind, action.alarm, action.text, flags[i], nowMs, action.extra || {})
@@ -314,7 +367,8 @@ function commitCatchUp(plan, flags, nowMs) {
     else out.delivered.push(row)
     changes.set(action.alarm.id, action.change)
   })
-  saveChanges(changes, nowMs)
+  out.stateSaved = saveChanges(changes, nowMs)
+  // 投递记录**无条件**落盘：即使状态没写进去，下一轮也能靠它跳过重发。
   for (const row of rows) appendJsonl(alarmFiresPath(), row)
   return out
 }
@@ -352,10 +406,25 @@ export async function catchUpAsync({ now = Date.now(), deliver = null } = {}) {
 /** 先算"这一轮巡更要投什么"，不写盘。 */
 function planPatrol(nowMs) {
   const patrolMs = settings().patrolAfterMin * 60_000
-  const eligible = load().filter((a) => a && a.id && a.state !== 'acked'
-    && Number(a.dueAt || 0) && nowMs > Number(a.dueAt) + patrolMs
-    && !a.patrolAt)
-  if (!eligible.length) return null
+  const fires = loadFires()
+  // 巡更已经真投出去过、只是 patrolAt 没写进去：补状态，不再重发。
+  const repairs = new Map()
+  const eligible = []
+  for (const a of load()) {
+    if (!a || !a.id || a.state === 'acked' || !Number(a.dueAt || 0)) continue
+    if (nowMs <= Number(a.dueAt) + patrolMs || a.patrolAt) continue
+    const fire = lastDeliveredFire(fires, a.id)
+    if (fire && fire.kind === 'patrol') {
+      repairs.set(a.id, {
+        state: a.state === 'fired' ? 'fired' : 'missed',
+        patrolAt: Number(fire.at) || nowMs,
+        lastKind: 'patrol',
+      })
+      continue
+    }
+    eligible.push(a)
+  }
+  if (!eligible.length && !repairs.size) return null
 
   const todo = todoOf(nowMs)
   const lines = eligible.slice(0, 6).map((a) => {
@@ -365,12 +434,15 @@ function planPatrol(nowMs) {
   if (eligible.length > 6) lines.push(`· 还有 ${eligible.length - 6} 条…`)
   const tail = todoText(todo)
   const text = `巡更：有 ${eligible.length} 件到点了没回音\n${lines.join('\n')}${tail ? `\n${tail}` : ''}`
-  return { eligible, todo, text }
+  return { eligible, todo, text, repairs }
 }
 
 function commitPatrol(plan, delivered, nowMs) {
-  const out = { delivered: [], patrol: [], skipped: [] }
-  const changes = new Map()
+  const out = {
+    delivered: [], patrol: [], skipped: [],
+    repaired: plan.repairs?.size || 0, stateSaved: true,
+  }
+  const changes = new Map(plan.repairs || [])
   for (const a of plan.eligible) {
     out.patrol.push(fireRow('patrol', a, plan.text, delivered, nowMs, { todo: plan.todo }))
     changes.set(a.id, {
@@ -380,7 +452,7 @@ function commitPatrol(plan, delivered, nowMs) {
       checkCount: Number(a.checkCount || 0) + 1,
     })
   }
-  saveChanges(changes, nowMs)
+  out.stateSaved = saveChanges(changes, nowMs)
   for (const row of out.patrol) appendJsonl(alarmFiresPath(), row)
   return out
 }
@@ -396,7 +468,8 @@ export function patrol({ now = Date.now(), deliver = null } = {}) {
   const nowMs = nowOf(now)
   const plan = planPatrol(nowMs)
   if (!plan) return { delivered: [], patrol: [], skipped: [] }
-  const delivered = callDeliver(deliver, patrolPayload(plan))
+  // 只有"待巡更"的条目才需要投递；纯补状态的一轮不投任何消息。
+  const delivered = plan.eligible.length ? callDeliver(deliver, patrolPayload(plan)) : false
   return commitPatrol(plan, delivered, nowMs)
 }
 
@@ -407,7 +480,7 @@ export async function patrolAsync({ now = Date.now(), deliver = null } = {}) {
   const plan = planPatrol(nowMs)
   if (!plan) return { delivered: [], patrol: [], skipped: [] }
   let delivered = false
-  if (typeof deliver === 'function') {
+  if (plan.eligible.length && typeof deliver === 'function') {
     try { delivered = (await deliver(patrolPayload(plan))) !== false } catch { delivered = false }
   }
   return commitPatrol(plan, delivered, nowMs)

@@ -49,7 +49,7 @@ const COMMANDS = {
   focus: '她决定"接下来这一段时间干什么"：focus web|bilibili|douyin|binge --min 25 ｜focus rest --min 40 ｜focus off ｜focus（看现在在干什么）',
   binge: '看番/看剧（真的看完一集）：binge --search "番名" | binge --show "番名" --ep 2 --go | binge --bvid BV1xx --go | binge --list',
   promises: '承诺账本：promises（列）| promises done <id> | promises fail <id> "为什么" | promises --due（到点的）',
-  brain: '脑（v4 八层）：doctor | livecheck --strict | stats | recall "线索" | story | journal | review | dream | nightly | alarm | consolidate | intents | facts | migrate [--dry|--verify] | wechat-tail | backfill | eval | self | emit | tick',
+  brain: '脑（v4 八层）：doctor | livecheck --strict | stats | recall "线索" | story | journal | lexicon | kag | review | dream | nightly | alarm | consolidate | intents | facts | migrate [--dry|--verify] | wechat-tail | backfill | eval | self | emit | tick',
   alarm: '闹钟（L8）：alarm list | add "…" [--at 19:30] | ack <id> | check | patrol | stats',
 }
 

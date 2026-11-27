@@ -23,7 +23,7 @@ const alarms = await import('../tools/brain/alarms.mjs')
 const wins = await import('../tools/brain/wins.mjs')
 const intents = await import('../tools/brain/intents.mjs')
 const paths = await import('../tools/brain/paths.mjs')
-const { readJsonl } = await import('../tools/brain/json.mjs')
+const { readJsonl, appendJsonl } = await import('../tools/brain/json.mjs')
 
 const MIN = 60_000
 const HOUR = 3600_000
@@ -94,6 +94,42 @@ const r3b = alarms.catchUp({ now: t3 + HOUR, deliver: () => true })
 ok('巡更状态不重复推进', r3b.patrol.length === 0 && fires().length === beforePatrol)
 const savedC = alarms.list().find((x) => x.id === c.alarm.id)
 ok('巡更后状态 missed 且 patrolAt 只记一次', savedC?.state === 'missed' && Number(savedC?.patrolAt) === t3 && savedC?.checkCount === 1, `state=${savedC?.state} checkCount=${savedC?.checkCount}`)
+
+// ④b 状态写失败（alarms.json 仍是 pending，但 fire 已落）：下一轮只补状态，绝不重发
+const lostDueAt = now + 200 * HOUR
+const lost = alarms.create({ text: '状态没写进去的那条', dueAt: lostDueAt, now })
+const lostFireAt = lostDueAt + MIN
+appendJsonl(paths.alarmFiresPath(), {
+  id: 'fi-test-lost', at: lostFireAt, kind: 'due', alarmId: lost.alarm.id,
+  delivered: true, text: lost.alarm.text, evidence: [],
+})
+const seenLost = []
+const rLost = alarms.catchUp({ now: lostDueAt + 2 * MIN, deliver: (p) => { seenLost.push(p); return true } })
+const lostSaved = alarms.list().find((x) => x.id === lost.alarm.id)
+ok('已投递的 pending 闹钟不重发', seenLost.length === 0 && rLost.delivered.length + rLost.patrol.length === 0,
+  JSON.stringify(seenLost.map((x) => x.kind)))
+ok('下一轮补推进状态（fired + firedAt 取投递时刻）',
+  lostSaved?.state === 'fired' && Number(lostSaved?.firedAt) === lostFireAt,
+  JSON.stringify({ state: lostSaved?.state, firedAt: lostSaved?.firedAt }))
+ok('补状态被计数（repaired）', Number(rLost.repaired) >= 1, String(rLost.repaired))
+alarms.ack(lost.alarm.id, { evidence: '补过状态了', now: lostDueAt + 3 * MIN })
+
+// ④c 巡更状态没写进去：同样不重发
+const lostPAt = now + 210 * HOUR
+const lostP = alarms.create({ text: '巡更状态丢了', dueAt: lostPAt, now })
+const lostPFireAt = lostPAt + 3 * HOUR
+appendJsonl(paths.alarmFiresPath(), {
+  id: 'fi-test-lostp', at: lostPFireAt, kind: 'patrol', alarmId: lostP.alarm.id,
+  delivered: true, text: lostP.alarm.text, evidence: [],
+})
+const seenLostP = []
+const rLostP = alarms.patrol({ now: lostPAt + 4 * HOUR, deliver: (p) => { seenLostP.push(p); return true } })
+const lostPSaved = alarms.list().find((x) => x.id === lostP.alarm.id)
+ok('已巡更过的不再重发', seenLostP.length === 0 && rLostP.patrol.length === 0)
+ok('巡更状态被补推进（patrolAt 取投递时刻）',
+  Number(lostPSaved?.patrolAt) === lostPFireAt && lostPSaved?.state === 'missed',
+  JSON.stringify({ state: lostPSaved?.state, patrolAt: lostPSaved?.patrolAt }))
+alarms.ack(lostP.alarm.id, { evidence: '补过巡更了', now: lostPAt + 5 * HOUR })
 
 // ⑤ wins 去重
 const w1 = wins.add({ source: 'probe', ref: 'same', text: '第一件做对的事', at: now })

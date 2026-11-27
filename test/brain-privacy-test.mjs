@@ -32,6 +32,9 @@ const recall = await import('../tools/brain/recall.mjs')
 const assemble = await import('../tools/brain/assemble.mjs')
 const facts = await import('../tools/brain/facts.mjs')
 const intents = await import('../tools/brain/intents.mjs')
+const selfM = await import('../tools/brain/self.mjs')
+const schema = await import('../tools/brain/schema.mjs')
+const competence = await import('../tools/brain/competence.mjs')
 const { appendJsonl } = await import('../tools/brain/json.mjs')
 
 const now = Date.now()
@@ -66,6 +69,25 @@ const pubEp = seed({ platform: 'bili', chatId: 'bili:1', userId: 'u1', text: SEC
 facts.add({ s: 'owner', p: 'food.eat', o: '烧鸭饭秘密', prov: [ownerEp.id], source: 'owner', now })
 intents.create({ kind: 'intent', object: '把A的体检单交给主人', verify: 'delivery', dueAt: now - 60_000, now })
 
+// 主人的私有规律（30 天 × 5 次）与能力自评（3 次成功）：同样只在 owner 上下文出现
+for (let i = 0; i < 5; i++) {
+  const from = now - (40 - i * 8) * 86400_000
+  facts.add({
+    s: 'owner', p: 'food.eat', o: `私房菜${i + 1}`, prov: [ownerEp.id], source: 'owner',
+    validFrom: from, validUntil: from + 86400_000, now: from,
+  })
+}
+schema.build({ now })
+for (const name of ['A', 'B', 'C']) {
+  const c = intents.create({ object: `看《${name}》第1集`, verify: 'ledger', now })
+  intents.settle(c.intent.id, { ok: true, evidence: [`ledger:${name}:E1`], now })
+}
+competence.derive({ now })
+
+// 自我叙事：consolidate 会把所有会话汇总成一段，只有主人能看
+const NARR_SECRET = 'N-7788'
+selfM.write('narrative', '上周把 N-7788 的账本归档了；N-9900 的单子还在抽屉里', { by: 'consolidate', reason: '周叙事', force: true })
+
 const ctxA = recall.audienceContext({ platform: 'wechat', chatId: 'wxid_A', userId: 'wxid_A' })
 const ctxB = recall.audienceContext({ platform: 'wechat', chatId: 'wxid_B', userId: 'wxid_B' })
 const ctxGroup = recall.audienceContext({ platform: 'qq', chatId: 'qq:900', userId: '2', isGroup: true })
@@ -84,6 +106,13 @@ const bareQQ = recall.audienceContext({ platform: 'qq', chatId: 'qq:1', userId: 
 ok('ownerIds 为空时非微信私聊按旧行为=owner', bareQQ.cls === 'owner')
 const wxOwner = recall.audienceContext({ platform: 'wechat', chatId: 'wxid_A', userId: OWNER, cfg: { brain: { ownerIds: [OWNER] } } })
 ok('ownerIds 里的微信 userId 才是 owner', wxOwner.cls === 'owner')
+
+// 谁说的：assistant 的发言永远是她自己，显式 isOwner 也不能把它写成「主人：…」
+const espSelf = wire.normalize({
+  platform: 'esp32', chatId: 'esp32:dev1', userId: 'dev1', role: 'assistant', isOwner: true, text: '我在呢主人', at: now,
+}, { ownerIds: [OWNER], now })
+ok('assistant 永远是 self（ESP32 回复不被 isOwner 覆盖）', espSelf.ok && espSelf.event.who.kind === 'self',
+  JSON.stringify(espSelf.ok ? espSelf.event.who : espSelf))
 
 // 旧字符串语义（委托 visibility）：private=owner、group=GROUP_ANY、public=public
 const legacyGroup = { id: 'old-g', scope: 'group', where: { platform: 'qq', chat: 'qq:900', group: '900' } }
@@ -149,6 +178,15 @@ ok('装配：群 system 没有主人事实', !sysGroup.includes('烧鸭饭秘密
 ok('装配：主人 system 有主人事实', sysOwner.includes('烧鸭饭秘密'))
 ok('装配：群 system 没有主人意图/欠账', !sysGroup.includes('把A的体检单交给主人') && !/【欠着的】/.test(sysGroup))
 ok('装配：主人 system 有主人意图', sysOwner.includes('把A的体检单交给主人'))
+
+// ④ 自我叙事 / 主人规律 / 能力自评：只给主人，联系人/群/公开一个字都不给
+ok('装配：联系人不带自我叙事', !sysA.includes(NARR_SECRET) && !sysB.includes(NARR_SECRET))
+ok('装配：群/公开不带自我叙事', !sysGroup.includes(NARR_SECRET) && !sysPub.includes(NARR_SECRET))
+ok('装配：主人带自我叙事', sysOwner.includes(NARR_SECRET))
+ok('装配：群/联系人/公开不带主人规律', ![sysA, sysB, sysGroup, sysPub].some((s) => s.includes('私房菜')), JSON.stringify([sysA, sysB, sysGroup, sysPub].map((s) => s.includes('私房菜'))))
+ok('装配：主人带主人规律', sysOwner.includes('私房菜') && /他吃过的东西/.test(sysOwner))
+ok('装配：群/联系人/公开不带能力自评', ![sysA, sysB, sysGroup, sysPub].some((s) => s.includes('成了 3 次')))
+ok('装配：主人带能力自评', sysOwner.includes('看番/追剧：成了 3 次'))
 
 console.log(bad ? `\n✗ ${bad} 项没过` : '\n✓ 全部通过')
 process.exit(bad ? 1 : 0)

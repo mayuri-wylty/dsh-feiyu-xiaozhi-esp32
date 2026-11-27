@@ -363,7 +363,12 @@ export const DEFAULTS = {
     dream: { at: '04:50', llm: false, days: 7, journalLines: 12, maxItems: 20, promptInjection: false },
     alarms: { checkEverySec: 60, graceMin: 90, patrolAfterMin: 180, maxCatchUp: 5, channel: 'qq-owner' },
     // 04:30 跑的是"刚结束的那一天"：story 取昨天、dream 写今天（见 brain/nightly.mjs）
-    nightly: { enabled: true, at: '04:30', order: ['story', 'review', 'consolidate', 'dream'], maxCatchUpDays: 7 },
+    // L3–L5 也在这里接线：journal 吃 story；lexicon 建词典/实体/话题；kag 依赖三者；vector 默认关。
+    nightly: {
+      enabled: true, at: '04:30',
+      order: ['story', 'journal', 'review', 'consolidate', 'dream', 'lexicon', 'kag', 'vector'],
+      maxCatchUpDays: 7,
+    },
     prompt: { storyChars: 180, lexiconChars: 80, reviewChars: 80, alarmChars: 120, kagChars: 600 },
   },
 

@@ -1361,7 +1361,7 @@ export async function run(argv = []) {
       if ((nightlyDue || (t.shouldConsolidate && !nightlyOn)) && !brainConsolidating) {
         brainConsolidating = true
         const args = nightlyDue ? ['brain', 'nightly', '--catch-up'] : ['brain', 'consolidate']
-        log(nightlyDue ? '[qq] 🧠 夜间任务到点 → 起子进程（日故事 → 复习 → 巩固 → 梦境）' : '[qq] 🧠 该巩固了 → 起子进程（不阻塞聊天）')
+        log(nightlyDue ? '[qq] 🧠 夜间任务到点 → 起子进程（日故事 → 月志 → 复习 → 巩固 → 梦境 → 词典/话题 → KAG）' : '[qq] 🧠 该巩固了 → 起子进程（不阻塞聊天）')
         try {
           const p = spawn(process.execPath, [path.join(FEiyuRoot(), 'tools', 'feiyu.mjs'), ...args], { detached: true, stdio: 'ignore', windowsHide: true })
           p.on('exit', () => { brainConsolidating = false })

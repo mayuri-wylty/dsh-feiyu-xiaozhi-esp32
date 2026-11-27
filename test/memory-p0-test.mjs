@@ -63,10 +63,11 @@ store.append({
   vis: { ...g[0].vis, aud: ['owner', 'group:qq:qq:901'] }, at: Date.now(),
 })
 ok('旧 group:qq:qq:<gid> 标签仍可见', compat.rowsForChat('qq:901', { audience: 'owner' }).some((r) => r.text === '旧标签群消息'))
-ok('入站 msgId 与回复不共用 id：回复再写一条', (() => {
-  const before = epsOf('qq:900').length
+ok('入站 msgId 与回复不共用 id：回复写出一条新 ep', (() => {
+  const before = new Set(epsOf('qq:900').map((e) => e.id))
   memory.remember('qq', 'qq:900', 'u1', 'assistant', '在的在的', { isGroup: true, groupId: '900', at: Date.now() })
-  return epsOf('qq:900').length === before + 1
+  const added = epsOf('qq:900').filter((e) => !before.has(e.id))
+  return added.length === 1
 })())
 
 console.log('\n[3] 双写期去重不能吃掉同分钟的真实重复')
