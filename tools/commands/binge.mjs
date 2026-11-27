@@ -204,7 +204,7 @@ async function watchOne(bvid, opt = {}) {
   try {
     const { chat } = await import('../lib/llm.mjs')
     const persona = await import('../lib/persona.mjs')
-    const base = persona.buildMessages({ platform: 'qq', userText: '', chatId: 'qq:binge', turnsToday: 0 })
+    const base = persona.buildMessages({ platform: 'qq', userText: '', chatId: 'qq:binge', turnsToday: 0, audience: 'public' })
     const msgs = [
       base[0],
       {

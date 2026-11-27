@@ -88,7 +88,15 @@ export function rowsForChat(chatId, { n = 0, audience = 'owner' } = {}) {
   const platform = String(first?.where?.platform || platformOf(chatId))
   const isGroup = eps.some((e) => e.scope === 'group')
   const groupId = String(first?.where?.group || (isGroup ? chatId : ''))
-  const ctx = ctxOf(platform, chatId, { isGroup, groupId, audience })
+  let ctx = ctxOf(platform, chatId, { isGroup, groupId, audience })
+  // 兼容早期写坏的群标签：group:qq:qq:<gid> 与 group:qq:<gid> 都认，否则群消息会在 brain 读路径里消失。
+  if (isGroup && ctx?.ids) {
+    const alt = groupId.startsWith(`${platform}:`) ? groupId.slice(platform.length + 1) : `${platform}:${groupId}`
+    if (alt && alt !== groupId) {
+      const extra = visibility.groupToken(platform, alt)
+      if (!ctx.ids.includes(extra)) ctx = { ...ctx, ids: [...ctx.ids, extra] }
+    }
+  }
   const rows = eps.filter((e) => visibility.allowed(e, ctx)).map(toLegacyRow)
   return n > 0 ? rows.slice(-n) : rows
 }

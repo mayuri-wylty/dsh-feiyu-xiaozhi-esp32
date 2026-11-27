@@ -237,7 +237,7 @@ export function run(argv = []) {
     ;(async () => {
       const { chat } = await import('../lib/llm.mjs')
       const { buildMessages } = await import('../lib/persona.mjs')
-      const built = buildMessages({ platform: 'douyin', userText: '', chatId: 'douyin:engage-self', userId: 'self' })
+      const built = buildMessages({ platform: 'douyin', userText: '', chatId: 'douyin:engage-self', userId: 'self', audience: 'public' })
       const renderThread = (n) => {
         if (!n.thread || !n.thread.length) return ''
         const parts = n.thread.map((t) => {
@@ -614,7 +614,7 @@ async function runInteract(cfg, { dry: forceDry = false } = {}) {
 
     console.log('[interact] ③ LLM 生成评论...')
     const msgs = []
-    const base = persona.buildMessages({ platform: 'douyin', userText: '', chatId: `douyin:${v.vid}`, turnsToday: 0 })
+    const base = persona.buildMessages({ platform: 'douyin', userText: '', chatId: `douyin:${v.vid}`, turnsToday: 0, audience: 'public' })
     msgs.push(...base.slice(0, -1)) // system + 记忆（去掉末尾空的 user 消息）
     msgs.push({
       role: 'user',

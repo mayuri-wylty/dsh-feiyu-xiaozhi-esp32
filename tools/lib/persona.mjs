@@ -229,7 +229,7 @@ export function dropCardMistakes(rows) {
 }
 export function cardMistake(text) { return CARD_MISTAKE.test(String(text || '')) }
 
-export function buildMessages({ platform = 'qq', userText, chatId, userId, turnsToday = 0, isGroup = false, quote = '' }) {
+export function buildMessages({ platform = 'qq', userText, chatId, userId, turnsToday = 0, isGroup = false, quote = '', audience = 'contact' }) {
   const cfg = config()
   const parts = []
 
@@ -283,8 +283,8 @@ export function buildMessages({ platform = 'qq', userText, chatId, userId, turns
     }
   }
 
-  const recalled = memory.recall(userText)
-  const old = recalled.length ? recalled : memory.randomOld()
+  const recalled = memory.recall(userText, 2, 7, { audience })
+  const old = recalled.length ? recalled : memory.randomOld(7, Math.random, { audience })
   if (old.length) parts.push('你隐约记得这些（可以自然提起，别逐字复述）：\n- ' + old.join('\n- '))
 
   // 统一时序记忆（10-25 重构，灵感来自 dsh-world 的 renderHistory）：
@@ -293,7 +293,7 @@ export function buildMessages({ platform = 'qq', userText, chatId, userId, turns
   //   ① QQ 说"在抖音看滑肉视频" → 抖音问滑肉，这边看得见，不会再答"不知道"；
   //   ② 上网写的三段小说 → QQ 问起，她不会再答"我没写过"。
   if (platform === 'qq' || platform === 'douyin-dm') {
-    const all = memory.recallAll(chatId, { hours: 12, max: 12 })
+    const all = memory.recallAll(chatId, { hours: 12, max: 12, audience })
     // 群聊里**照旧**注入（主人 10-26 拍板：不许让她"忘了私聊"，只要分得清人）。
     // 分得清靠的是 recallAll 的标签：私聊行是「[QQ] 主人：…」，群聊行是「[QQ群] 昵称：…」，
     // 她一眼能看出哪句是主人说的、哪句是群里谁说的。

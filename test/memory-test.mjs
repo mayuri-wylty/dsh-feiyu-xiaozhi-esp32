@@ -82,13 +82,14 @@ assert.ok(world.includes('红烧肉教程'), 'worldBlock 应该带上 B站 见�
 assert.ok(world.includes('会开门的猫'), 'worldBlock 应该带上抖音 见闻')
 assert.ok(world.includes('喜欢看人做饭'), 'worldBlock 应该带上她记住的观念')
 
-// 5.5) v4：微信纳入统一脑，主人能回忆；显式 includeWechat:false 时才隔离
+// 5.5) v4：微信纳入统一脑，但只在主人视角可见；默认（群/联系人/公开）隔离
 fs.appendFileSync(WX_EP, JSON.stringify({ ts: Date.now() - 30 * 86400e3, platform: 'wechat', chatId: 'wechat:wxid_a', userId: 'wxid_a', role: 'user', text: '供应商报销单我下周交', summary: '供应商报销单我下周交' }) + '\n')
-assert.deepEqual(memory.recall('报销'), ['供应商报销单我下周交'], '主人能回忆起微信里的旧事')
-assert.deepEqual(memory.recall('报销', 2, 7, { includeWechat: false }), [], '显式关闭时仍隔离')
-// 老的微信数据还在主文件里，同样按"主人视角"可回忆
+assert.deepEqual(memory.recall('报销', 2, 7, { audience: 'owner' }), ['供应商报销单我下周交'], '主人视角能回忆起微信里的旧事')
+assert.deepEqual(memory.recall('报销'), [], '默认视角隔离微信')
+// 老的微信数据还在主文件里，同样只在主人视角可回忆
 fs.appendFileSync(MAIN_EP, JSON.stringify({ ts: Date.now() - 30 * 86400e3, platform: 'wechat', chatId: 'wechat:wxid_a', userId: 'wxid_a', role: 'user', text: '报销单记得盖章', summary: '报销单记得盖章' }) + '\n')
-assert.ok(memory.recall('报销单').includes('报销单记得盖章'), '主文件里的历史微信记录同样能回忆（主人视角）')
+assert.ok(memory.recall('报销单', 2, 7, { audience: 'owner' }).includes('报销单记得盖章'), '主文件里的历史微信记录同样能回忆（主人视角）')
+assert.deepEqual(memory.recall('报销单'), [], '主文件里的历史微信记录默认不出现')
 
 // 6) 拼 prompt：带画像/摘要/见闻，且不再把 QQ 号当称呼
 const msgs = persona.buildMessages({ platform: 'qq', userText: '我是谁', chatId: 'qq:3082864371', userId: '3082864371', turnsToday: 2 })

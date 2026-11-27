@@ -6,7 +6,7 @@ ownerFacts.learnFromOwner('我中午吃了烧鸭，撑死了')
 ownerFacts.learnFromOwner('我在改插件呢')
 ownerFacts.learnFromOwner('我推荐你去看一部番叫做可塑性记忆')
 
-const msgs = persona.buildMessages({ platform: 'qq', userText: '你在干嘛', chatId: 'qq:3082864371', userId: '3082864371', turnsToday: 12 })
+const msgs = persona.buildMessages({ platform: 'qq', userText: '你在干嘛', chatId: 'qq:3082864371', userId: '3082864371', turnsToday: 12, audience: 'owner' })
 const sys = msgs[0].content
 const has = (re) => (re.test(sys) ? '✓' : '✗')
 console.log('system 长度：', sys.length, '字符')

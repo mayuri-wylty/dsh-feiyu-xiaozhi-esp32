@@ -145,7 +145,7 @@ async function roamLoop() {
         const logTail = fs.readFileSync(LOG(), 'utf8').split('\n').filter(Boolean).slice(-3).join(' / ')
         lastDo = logTail.slice(0, 200)
       } catch {}
-      const built = buildMessages({ platform: 'qq', userText: '', chatId: 'qq:web-roam-self', userId: String(cfg.owner?.qq || ''), turnsToday: round })
+      const built = buildMessages({ platform: 'qq', userText: '', chatId: 'qq:web-roam-self', userId: String(cfg.owner?.qq || ''), turnsToday: round, audience: 'public' })
       const msgs = [
         built[0],
         { role: 'user', content: '【自由上网 · 第 ' + round + ' 轮】你在网上，自己决定现在干什么。可选行动：'

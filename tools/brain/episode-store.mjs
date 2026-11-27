@@ -132,13 +132,16 @@ function ensureChatSorted(chat) {
 export function append(ep) {
   if (!ep?.id || state.byId.has(ep.id)) return false
   const file = epFile(new Date(atOf(ep) || Date.now()))
-  if (!appendJsonl(file, ep)) return false
+  // 先记下"我们写之前文件有多长"，再 refresh。
+  // 顺序不能反：若先 refresh 再取长度，中间别进程写的行会被算进 before，永久跳过。
+  const before = fileInfo(file).size
+  refresh()
   let st = state.files.get(file)
   if (!st) { st = { offset: 0, size: 0, mtime: 0, rows: [] }; state.files.set(file, st) }
-  const info = fileInfo(file)
-  st.offset = info.size
-  st.size = info.size
-  st.mtime = info.mtime
+  if (!appendJsonl(file, ep)) return false
+  // 游标停在本行之前：下一次 refresh 会从行首重读（addRow 按 id 去重），
+  // 顺带把期间别进程写进来的行一并吞掉，不会从半行开始解析。
+  st.offset = before
   if (addRow(ep)) { st.rows.push(ep); return true }
   return false
 }

@@ -23,6 +23,7 @@ import { ensureDir, fileInfo, readJson, writeJsonAtomic } from './json.mjs'
 import { inboxDir } from './paths.mjs'
 import * as wire from './wire.mjs'
 import * as event from './event.mjs'
+import { legacyFingerprintOf } from './migrate.mjs'
 
 const ROOT_KEY = '__root__'
 
@@ -142,6 +143,20 @@ function emitRow(row, { proc, wxid, chatId, ownerIds, mode, now, seen }) {
   if (src.text === undefined || src.text === null || src.text === '') {
     const alt = row.content ?? row.summary ?? ''
     if (alt !== '') src.text = String(alt)
+  }
+  // 与 brain migrate 共用同一套旧行指纹：同一行历史先迁移还是先 tail，都落到同一个 ep。
+  // 字段取值必须逐字对齐 migrate.looseOf（hashPlat/hashChat 用的是**原始行**字段，
+  // 不是补全后的 platform/chatId），否则 share 混合流里的无平台行会对不上。
+  if (!src.msgId) {
+    const fpText = String(row.text || row.summary || src.text || '')
+    const isContact = Boolean(wxid)
+    src.msgId = `legacy:${legacyFingerprintOf({
+      ts: Number(src.ts ?? src.at ?? src.time) || 0,
+      platform: String(row.platform || '').toLowerCase() || (isContact ? 'wechat' : ''),
+      chatId: isContact ? chatId : String(row.chatId || ''),
+      role: String(row.role || ''),
+      text: fpText,
+    })}`
   }
   const loose = wire.normalizeLoose(src, { proc, now })
   loose.proc = proc

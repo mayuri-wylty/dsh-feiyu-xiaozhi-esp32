@@ -391,17 +391,14 @@ export async function run(argv = []) {
         }
       }
 
-      memory.remember('qq', chatId, userId, 'user', memText, { isGroup })
-
-      // 事件进脑（v3 S1 影子层）：旧路径照旧写 episodes.jsonl，这边另存一份结构化事件。
-      // 关键差别：谁说的（who.kind）、能不能外说（scope）、哪条消息（msgId）在写入时就定死，
-      // 不再靠"昵称：正文"回推。brain 是旁路，失败也不影响这一轮回复。
+      // 写记忆：脑是唯一真相源（record 同步落 raw+ep，dual 模式再投影回旧文件）。
+      // 结构化字段（msgId / groupId / 谁说 / 能不能外说）在写入时一次定死，不再另走一遍 onEvent。
       try {
-        brain.onEvent({
-          proc: 'qq-server', platform: 'qq', chatId, userId, role: 'user',
-          text: memText, isGroup, groupId, name: display || undefined,
+        memory.remember('qq', chatId, userId, 'user', memText, {
+          isGroup, groupId, name: display || undefined,
           msgId: evt.message_id, at: Date.now(), atMe,
           isOwner: String(userId) === String(config().owner?.qq || ''),
+          proc: 'qq-server',
         })
       } catch (e) { logErr('[qq] 脑写入失败（不影响回复）：' + (e?.message ?? e)) }
 
@@ -428,7 +425,12 @@ export async function run(argv = []) {
         log(`[qq] 🧠 新装配 ${brained.chars} 字${brained.dropped.length ? `（截断 ${brained.dropped.length} 块）` : ''}`)
       }
       const messages = brained?.messages
-        ?? buildMessages({ platform: 'qq', userText, chatId, userId, turnsToday: turns, isGroup, quote: quoteLine })
+        ?? buildMessages({
+          platform: 'qq', userText, chatId, userId, turnsToday: turns, isGroup, quote: quoteLine,
+          // 微信行只在主人本人的私聊里可见；群聊/陌生人一律 contact 视角（默认拒绝）。
+          audience: isGroup ? 'group'
+            : (String(userId) === String(config().owner?.qq || '') ? 'owner' : 'contact'),
+        })
       messages[0].content += thinkingInstruction()
       // 时间锚点已经搬进 persona 的「【现在】」常驻层（10-25 重构，照 dsh-world 的 timeContext）：
       // 贴在最后一条消息上的临时提示一重写就丢，现在每轮都在 system 里。
@@ -630,14 +632,13 @@ export async function run(argv = []) {
       }
       // AI 表情包：生成入库 + 补发（异步，不占回复主线；干跑分支已在上面 return，走不到这）
       if (aiWanted) void aiStickerFollowup({ tag, caption, isGroup, groupId, userId })
-      memory.remember('qq', chatId, userId, 'assistant', plain || out, { isGroup })
+      // 她的回复走同一个写入口；回复不复用入站 msgId，否则会被当成同一条消息去重掉。
+      memory.remember('qq', chatId, userId, 'assistant', plain || out, {
+        isGroup, groupId, at: Date.now(), proc: 'qq-server',
+      })
       // 交付证据（v3 §11）：真发出去才记；干跑在上面已经 return，走不到这里。
       try {
         brain.onSent({ chat: chatId, platform: 'qq', text: plain || out, msgId: '', at: Date.now() })
-        brain.onEvent({
-          proc: 'qq-server', platform: 'qq', chatId, userId, role: 'assistant',
-          text: plain || out, isGroup, groupId, msgId: evt.message_id,
-        })
       } catch (e) { logErr('[qq] 交付记账失败：' + (e?.message ?? e)) }
 
       // 长期记忆：跟主人私聊时，每 6 条回复把这段对话压成摘要 + 更新主人画像（不阻塞回复）
@@ -1198,7 +1199,7 @@ export async function run(argv = []) {
       // 这里只读它刚做完的产出，当成这条推送的由头。
       const saidBefore = (Array.isArray(lastProact.recent) ? lastProact.recent : []).slice(-3)
         .map((x) => `「${String(x.text || '').slice(0, 24)}」`).join('、')
-      const built = buildMessages({ platform: 'qq', userText: '', chatId: `qq:${ownerQQ}`, userId: ownerQQ, turnsToday: 0 })
+      const built = buildMessages({ platform: 'qq', userText: '', chatId: `qq:${ownerQQ}`, userId: ownerQQ, turnsToday: 0, audience: 'owner' })
       const quietHint = quietH >= 5 ? '（可以带一点点小委屈或调侃他，但别过头）' : ''
       // 刚真做完的承诺 → 这条推送就以它为由头（不是"想聊什么"，是"我真干了什么"）
       let didLine = ''
@@ -1452,7 +1453,7 @@ export async function run(argv = []) {
         // ⚠️ 10-26 修：这里原来**没传 isGroup** —— 等于她用"私聊人设"决定要不要在群里插话：
         // 身份行给群友发主人通行证、时间锚点报"主人最后一次说话"、也没有末尾事实块。
         // 群里自主开口必须和被动回话用同一套群聊装配。
-        const built = buildMessages({ platform: 'qq', userText: '', chatId, userId: '', turnsToday: Number(g.count), isGroup: true })
+        const built = buildMessages({ platform: 'qq', userText: '', chatId, userId: '', turnsToday: Number(g.count), isGroup: true, audience: 'group' })
         const msgs = [
           built[0],
           { role: 'user', content: '【群聊插话决策】下面是这个群最近的聊天记录。你自己决定：现在适不适合插一句话？'
@@ -1507,7 +1508,7 @@ export async function run(argv = []) {
       if (now - Number(st.lastAt ?? 0) < Number(auto.minGapMin ?? 240) * 60_000) return
       if (Math.random() > Number(auto.chance ?? 0.15)) return
       tickMood()
-      const built = buildMessages({ platform: 'qq', userText: '', chatId: 'qq:qzone-self', userId: String(config().owner?.qq || ''), turnsToday: Number(st.count) })
+      const built = buildMessages({ platform: 'qq', userText: '', chatId: 'qq:qzone-self', userId: String(config().owner?.qq || ''), turnsToday: Number(st.count), audience: 'public' })
       const msgs = [
         built[0],
         { role: 'user', content: '【发说说】现在以你的名义发一条 QQ 空间说说。基于你最近在外面看到的/今天的心情/最近琢磨的小念头，随手一条：'

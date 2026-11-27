@@ -27,13 +27,14 @@ export function run(argv = []) {
   if (cmd === 'fact') { memory.addFact(arg(argv, '--user') || 'owner', arg(argv, '--text')); console.log('✓ 已记入关系事实'); return }
   if (cmd === 'lore') { memory.addLore(arg(argv, '--tag') || 'misc', arg(argv, '--text')); console.log('✓ 已记入世界设定'); return }
   if (cmd === 'recall') {
-    const hits = memory.recall(arg(argv, '--query'))
+    // 这是主人自己的终端工具，按主人视角查（含微信历史）；微信在群/联系人视角默认隔离。
+    const hits = memory.recall(arg(argv, '--query'), 2, 7, { audience: 'owner' })
     if (!hits.length) { console.log('（没有命中旧记忆）'); return }
     for (const h of hits) console.log(`· ${h}`)
     return
   }
   if (cmd === 'old') {
-    const old = memory.randomOld()
+    const old = memory.randomOld(7, Math.random, { audience: 'owner' })
     console.log(old.length ? `· ${old[0]}` : '（还没有 7 天以上的旧事）')
     return
   }
@@ -70,7 +71,9 @@ export function run(argv = []) {
   // recallall —— 看"她现在脑子里装的那块记忆"长什么样（排查用）
   if (cmd === 'recallall') {
     const chatId = arg(argv, '--chat') || 'qq:0'
-    const r = memory.recallAll(chatId, { hours: Number(arg(argv, '--hours') || 12), max: Number(arg(argv, '--max') || 12) })
+    const r = memory.recallAll(chatId, {
+      hours: Number(arg(argv, '--hours') || 12), max: Number(arg(argv, '--max') || 12), audience: 'owner',
+    })
     if (!r.lines.length) { console.log('（这块是空的）'); return }
     for (const l of r.lines) console.log('· ' + l)
     return

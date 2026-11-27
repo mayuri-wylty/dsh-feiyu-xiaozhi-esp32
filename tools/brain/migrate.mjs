@@ -171,13 +171,24 @@ function splitGroupPrefix(text) {
  * 旧行 → normalizeLoose 的 source（msgId 与旧 backfill 完全兼容：
  * `legacy:${ts}|${platform}|${chatId}|${role}|${text前80}` 的 16 位短哈希）。
  */
+/**
+ * 旧行指纹（与旧 backfill、wechat-tail 共用同一套规则）。
+ * 同一行微信历史无论先 migrate 还是先 tail，都必须落到同一个 ep —— 否则历史会被导入两遍。
+ */
+export function legacyFingerprintOf({ ts = 0, platform = '', chatId = '', role = '', text = '' } = {}) {
+  return shortHash(
+    `${Number(ts) || 0}|${String(platform || '')}|${String(chatId || '')}|${String(role || '')}|${String(text || '').trim().slice(0, 80)}`,
+    16,
+  )
+}
+
 export function looseOf(e) {
   const row = e.row || {}
   // 哈希与旧 backfill 的指纹规则一致：平台用原始字段（缺省记空串），text 优先取旧字段。
   const hashText = String(row.text || row.summary || e.text).trim()
   const hashPlat = String(row.platform || '').toLowerCase() || (e.kind === 'wechat-contact' ? 'wechat' : '')
   const hashChat = e.kind === 'wechat-contact' ? e.chatId : String(row.chatId || '')
-  const hash = shortHash(`${e.ts}|${hashPlat}|${hashChat}|${row.role || ''}|${hashText.slice(0, 80)}`, 16)
+  const hash = legacyFingerprintOf({ ts: e.ts, platform: hashPlat, chatId: hashChat, role: row.role || '', text: hashText })
   const isGroup = row.isGroup === true || row.scope === 'group' || Boolean(row.where?.group)
   const g = isGroup ? splitGroupPrefix(e.text) : { name: '', body: e.text }
   return {

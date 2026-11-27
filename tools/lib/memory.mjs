@@ -122,11 +122,16 @@ export function remember(platform, chatId, userId, role, text, extra = {}) {
       chatId, userId, role,
       text: normalizeMemoryText(String(text ?? '')),
       isGroup: extra.isGroup === true,
+      // 群里必须带上真正的群号：缺 groupId 时 wire 会把 chatId 当群号，打成 group:qq:qq:<gid>。
+      groupId: extra.groupId,
+      scope: extra.scope,
       kind: extra.kind || (role === 'event' ? 'action' : ''),
       isOwner: extra.isOwner === true,
       msgId: extra.msgId,
       name: extra.name,
       at: extra.at,
+      atMe: extra.atMe === true,
+      proc: extra.proc,
     })
   } catch { /* 脑不可用时落回旧路径，绝不丢记忆 */ }
   if (!rec || rec.ok === false) return legacyRemember(platform, chatId, userId, role, text, extra)
@@ -216,36 +221,52 @@ function dedupeKey(r) {
   return `${r.chatId || ''}|${r.role || ''}|${Math.floor(Number(r.ts) / 60_000)}|${h}`
 }
 
-function mergeRows(a, b) {
-  const seen = new Set()
+function mergeRows(brainRows, legacyRows) {
+  // 只做"脑行 ↔ 它的旧文件投影"这一种配对去重：
+  // 旧文件里若有同键的投影行就丢掉（脑是真相源），脑行之间/旧行之间的真实重复一律保留。
+  const brainKeys = new Set(brainRows.map(dedupeKey))
+  const tagged = [
+    ...brainRows.map((r) => ({ r, brain: true })),
+    ...legacyRows.map((r) => ({ r, brain: false })),
+  ].sort((x, y) => Number(x.r.ts) - Number(y.r.ts))
   const out = []
-  for (const r of [...a, ...b].sort((x, y) => Number(x.ts) - Number(y.ts))) {
-    const k = dedupeKey(r)
-    if (seen.has(k)) continue
-    seen.add(k)
+  for (const { r, brain } of tagged) {
+    if (!brain && brainKeys.has(dedupeKey(r))) continue
     out.push(r)
   }
   return out
 }
 
+/**
+ * 微信行只在主人视角可见。
+ * 默认拒绝：调用方必须显式声明 audience='owner'（或 includeWechat:true）。
+ * 这是跨联系人硬锁的读侧一半——群聊/联系人/公开平台的上下文永远不带微信。
+ */
+function wechatVisible(opts = {}) {
+  if (opts.includeWechat === true) return true
+  if (opts.includeWechat === false) return false
+  return opts.audience === 'owner'
+}
+
 function readRows(chatId, opts = {}) {
   const mode = compatMode()
+  const includeWechat = wechatVisible(opts)
   let brainRows = null
   if (mode !== 'legacy') {
     try {
       brainRows = chatId
         ? compat.rowsForChat(chatId, { audience: opts.audience || 'owner' })
         : compat.rowsAll({ audience: opts.audience || 'owner' })
-      if (opts.includeWechat === false) {
+      // 只挡"跨会话"读：指定会话（例如微信自己的 chatId）照常返回它自己的行。
+      if (!chatId && !includeWechat) {
         brainRows = brainRows.filter((r) => r.platform !== 'wechat' && r.platform !== 'wx')
       }
     } catch { brainRows = null }
   }
 
   if (mode === 'brain' && brainRows) return brainRows
-  // dual/brain 读旧文件时默认带上微信：旧文件里的历史微信也要能被主人回忆到。
-  // legacy 模式保持旧行为（默认不读），回滚时逐字节一致。
-  const legacyOpts = mode === 'legacy' ? opts : { ...opts, includeWechat: opts.includeWechat !== false }
+  // 旧文件（含主文件里的历史微信行）同样按视角决定带不带微信；主文件里的行由调用方再挡一次。
+  const legacyOpts = { ...opts, includeWechat }
   const legacyRows = legacyReadRows(chatId, legacyOpts)
   if (!brainRows || !brainRows.length) return legacyRows
   if (mode === 'dual') return mergeRows(brainRows, legacyRows)
@@ -304,11 +325,12 @@ export function lastByRole(chatId) {
 export function recallAll(chatId, opts = {}) {
   const { hours = 12, max = 12, perRow = 90, now = Date.now() } = opts
   const cutoff = now - hours * 3600_000
-  const rows = readRows('').filter(r =>
+  const withWechat = wechatVisible(opts)
+  const rows = readRows('', opts).filter(r =>
     r.chatId !== chatId
     && r.isGroup !== true                           // 群聊行不进"最近真实发生的事"：群里说话的是群友，不是主人
-    // v4：微信纳入统一脑（主人可跨通道回忆）；需要隔离的调用方显式传 includeWechat:false。
-    && (opts.includeWechat !== false || r.platform !== 'wechat')
+    // v4：微信只在主人视角纳入（调用方必须显式传 audience:'owner'）。
+    && (withWechat || (r.platform !== 'wechat' && r.platform !== 'wx'))
     && (r.role === 'user' || r.role === 'assistant')
     // ⚠️ 10-27：她自己的**主动搭话**（kind:'push'）不算"真实发生的事"。
     // 它本来只是"我随口说的一句"，混进来以后就变成"我今天确实在翻南京小吃"的证据 ——
@@ -367,8 +389,8 @@ export function recallAll(chatId, opts = {}) {
 export function grepEpisodes(pattern, { days = 0, limit = 30, role = '', includeWechat = true } = {}) {
   const re = pattern instanceof RegExp ? pattern : new RegExp(String(pattern || ''), 'i')
   const cutoff = days > 0 ? Date.now() - days * 86400_000 : 0
-  const rows = readRows('').filter(r =>
-    (includeWechat !== false || r.platform !== 'wechat')
+  const rows = readRows('', { includeWechat }).filter(r =>
+    (includeWechat !== false || (r.platform !== 'wechat' && r.platform !== 'wx'))
     && Number(r.ts) >= cutoff
     && (!role || r.role === role)
     && (re.test(String(r.text || '')) || re.test(String(r.summary || ''))))
@@ -383,10 +405,11 @@ export function recall(query, n = 2, minDays = 7, opts = {}) {
   const qs = tokens(query).filter(w => w.length > 1)
   if (!qs.length) return []
   const cutoff = Date.now() - minDays * 86400_000
+  const withWechat = wechatVisible(opts)
   const hits = []
   for (const r of readRows('', opts)) {
-    // 微信是工作记录，不进人格回忆（老数据也在主文件里，这里一并挡掉）
-    if (opts.includeWechat === false && r.platform === 'wechat') continue
+    // 微信是工作记录，只在主人视角进人格回忆（老数据也混在主文件里，这里一并挡掉）
+    if (!withWechat && (r.platform === 'wechat' || r.platform === 'wx')) continue
     if (r.role !== 'user' || Number(r.ts ?? 0) >= cutoff) continue
     const grams = new Set(tokens(r.summary + r.text))
     let hitCount = 0
@@ -400,9 +423,10 @@ export function recall(query, n = 2, minDays = 7, opts = {}) {
 /** 随机想起一条旧事（没有线索时的「被动回忆」）。 */
 export function randomOld(days = 7, random = Math.random, opts = {}) {
   const cutoff = Date.now() - days * 86400_000
+  const withWechat = wechatVisible(opts)
   const pool = []
   for (const r of readRows('', opts)) {
-    if (opts.includeWechat === false && r.platform === 'wechat') continue
+    if (!withWechat && (r.platform === 'wechat' || r.platform === 'wx')) continue
     if (r.role === 'user' && Number(r.ts ?? 0) < cutoff) pool.push(r.summary)
   }
   if (!pool.length) return []

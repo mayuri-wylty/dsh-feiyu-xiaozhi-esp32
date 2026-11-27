@@ -63,7 +63,7 @@ ok('不存在的会话不串数据', gotOther.length === 0, String(gotOther.leng
 const memSrc = fs.readFileSync(path.join(REPO, 'tools', 'lib', 'memory.mjs'), 'utf8')
 const notifySrc = fs.readFileSync(path.join(REPO, 'tools', 'lib', 'notify.mjs'), 'utf8')
 const qqSrc = fs.readFileSync(path.join(REPO, 'tools', 'commands', 'qq-server.mjs'), 'utf8')
-ok('notify 推送带 kind:push', notifySrc.includes("{ kind: 'push' }"))
+ok('notify 推送带 kind:push', /kind:\s*'push'/.test(notifySrc))
 ok('主动搭话推送带 kind:push', qqSrc.includes("{ kind: 'push' }"))
 ok('recent 过滤 push', memSrc.includes("r.kind !== 'push'"))
 ok('recent 兼容老数据', memSrc.includes('LEGACY_PUSH'))

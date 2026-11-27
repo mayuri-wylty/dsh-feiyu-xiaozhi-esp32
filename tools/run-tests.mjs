@@ -19,6 +19,7 @@ const TESTS = [
   'stickers-test.mjs',
   'memory-test.mjs',
   'memory-recall-test.mjs',
+  'memory-p0-test.mjs',
   'qq-human-test.mjs',
   'group-persona-test.mjs',
   'douyin-card-test.mjs',
