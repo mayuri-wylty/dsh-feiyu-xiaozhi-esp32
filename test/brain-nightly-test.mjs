@@ -75,6 +75,10 @@ ok('L5 KAG 图真的落盘', fs.existsSync(paths.kagGraphPath()) && typeof kagSt
 ok('vector 默认关 → skipped（层没开就不写盘）', r1.results.find((x) => x.step === 'vector')?.skipped === true && r1.results.find((x) => x.step === 'vector')?.reason === 'layer-off')
 const consStep = r1.results.find((x) => x.step === 'consolidate')
 ok('consolidate 处理了 ep', consStep.processed >= 2, JSON.stringify(consStep))
+ok('consolidate 后重建图式/能力（live 装配要吃）',
+  fs.existsSync(path.join(paths.semDir(), 'schemata.json')) && fs.existsSync(path.join(paths.semDir(), 'competence.json'))
+  && typeof consStep.schema === 'number' && typeof consStep.competence === 'number',
+  JSON.stringify({ schema: consStep.schema, competence: consStep.competence }))
 const dreamStep = r1.results.find((x) => x.step === 'dream')
 ok('dream 写了当天（11-26）文件', dreamStep.written === true && dreamStep.day === '2026-11-26' && fs.existsSync(dreamFile(26)), JSON.stringify(dreamStep))
 ok('meta/nightly.json 记了 lastDay/lastAt', readMeta().lastDay === '2026-11-26' && readMeta().lastAt === AT26, JSON.stringify({ lastDay: readMeta().lastDay, lastAt: readMeta().lastAt }))

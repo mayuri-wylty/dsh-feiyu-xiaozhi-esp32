@@ -23,6 +23,8 @@ import * as story from './story.mjs'
 import * as journal from './journal.mjs'
 import * as review from './review.mjs'
 import * as consolidate from './consolidate.mjs'
+import * as schema from './schema.mjs'
+import * as competence from './competence.mjs'
 import * as dream from './dream.mjs'
 import * as keywords from './keywords.mjs'
 import * as entities from './entities.mjs'
@@ -233,11 +235,21 @@ function stepConsolidate({ now, chatFn, dryRun, deps }) {
   const mod = deps?.consolidate || consolidate
   const r = mod.run({ now, chatFn, dryRun })
   if (r && r.ok === false) throw new Error(r.reason || 'consolidate-failed')
+  // 巩固后重建派生层（图式 O6 / 能力自评 O13）—— live 装配的 self/schema/competence
+  // 槽位吃这两个文件；只跑 `brain consolidate` 时由 index.runConsolidation 做，夜间
+  // 路径走的是这里，不能漏。失败静默（派生层可删可重建）。
+  const derived = { schema: null, competence: null }
+  if (!dryRun) {
+    try { derived.schema = (deps?.schema || schema).build({ now, write: true })?.items?.length ?? null } catch {}
+    try { derived.competence = (deps?.competence || competence).derive({ now, write: true })?.items?.length ?? null } catch {}
+  }
   return {
     processed: Number(r?.processed) || 0,
     clusters: Number(r?.clusters) || 0,
     llmCalls: Number(r?.llmCalls) || 0,
     facts: r?.facts || { added: 0, merged: 0, rejected: 0 },
+    schema: derived.schema,
+    competence: derived.competence,
   }
 }
 

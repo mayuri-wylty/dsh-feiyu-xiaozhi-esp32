@@ -5,10 +5,15 @@
 // 用的；直接落 L1 少一次序列化，也让 memory.mjs 的返回值能带上 epId。
 // 旧文件投影由 memory.mjs 注入（dual 模式），避免 compat ⇄ memory 的循环依赖。
 import { config } from '../lib/config.mjs'
+import { extract as extractOwnerFacts } from '../lib/owner-facts.mjs'
 import { normalize } from './wire.mjs'
 import * as episode from './episode.mjs'
 import * as store from './episode-store.mjs'
 import * as rawlog from './rawlog.mjs'
+import * as facts from './facts.mjs'
+import * as working from './working.mjs'
+import * as attention from './attention.mjs'
+import * as affect from './affect.mjs'
 import { bump } from './metrics.mjs'
 
 let _project = null
@@ -49,8 +54,66 @@ export function write(input = {}) {
   if (_project) {
     try { _project(ev, ep) } catch { /* 投影失败不影响脑 */ }
   }
-  if (added) bump('episodesIn', 1)
+  if (added) {
+    bump('episodesIn', 1)
+    afterWrite(ev, ep)
+  }
   return { ok: true, ev, ep, epId: ep.id, rawId, dup: !added }
+}
+
+const OWNER_KEY_MAP = { food: 'food.eat', doing: 'activity.do', plan: 'plan.go', mood: 'mood.state', media: 'media.like' }
+
+/** 主人一句话里的事实 → 结构化事实（带 ep 证据）。 */
+export function learnOwnerFacts(ev, epId) {
+  const got = extractOwnerFacts(ev.text)
+  for (const g of got) {
+    const p = OWNER_KEY_MAP[g.key] || 'note'
+    facts.add({
+      s: 'owner', p, o: g.value,
+      validFrom: ev.at, validUntil: null,
+      prov: [epId], source: 'owner', conf: 0.8, raw: g.line, now: ev.at,
+    })
+  }
+  return got
+}
+
+/**
+ * 写路径的实时副作用：工作记忆 / 注意力 / 情绪着色 / 主人事实（v3 O2/O3/O5）。
+ *
+ * 这些副作用原来挂在 `brain.onEvent` 上；收成单写入口后必须跟着 `record.write` 走，
+ * 否则 QQ/抖音/ESP32 的消息只落 L1，working/attention/affect 全部停更，live 装配
+ * 拿到的是过期槽位。每项独立 try —— 副作用不许影响主链。
+ */
+export function afterWrite(ev, ep) {
+  if (!ev || !ep) return
+  try {
+    if (ev.who?.kind === 'owner') learnOwnerFacts(ev, ep.id)
+  } catch {}
+  const chat = ev.where?.chat
+  if (chat) {
+    try {
+      working.refresh(chat, {
+        topic: String(ep.gist || '').slice(0, 80),
+        mood: affect.line().replace(/^你现在的底色：/, '').slice(0, 60),
+        recallA: ep.quote ? `刚说的：${String(ep.quote).slice(0, 60)}` : '',
+      })
+    } catch {}
+    try {
+      attention.arrive({
+        chat,
+        label: ep.gist,
+        kind: 'chat',
+        urgency: attention.urgencyOf({
+          isOwner: ev.who?.kind === 'owner',
+          isPrivate: ev.scope === 'private',
+          atMe: ev.meta?.atMe,
+          important: /答应|说好|记得|几点|叫我|提醒/.test(String(ev.text || '')),
+          emotion: Math.abs(Number(ep.feel?.valence || 0)),
+        }),
+      })
+    } catch {}
+  }
+  try { affect.feel({ valence: ep.feel?.valence, arousal: ep.feel?.arousal }) } catch {}
 }
 
 /** 最近一条情景（调用方可以据此拿到 epId）。 */

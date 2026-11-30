@@ -2,7 +2,6 @@
 //
 // 约定：**任何导出的函数都不抛**。脑是旁路，宁可这一轮没记住，也不许把聊天带崩。
 import { config } from '../lib/config.mjs'
-import { extract as extractOwnerFacts } from '../lib/owner-facts.mjs'
 import * as event from './event.mjs'
 import * as episode from './episode.mjs'
 import * as working from './working.mjs'
@@ -43,8 +42,6 @@ export {
   competence, taskqueue, backfill, record, compat, keywords, story, journal, topics,
   entities, review, kag, dream, nightly, alarms, wins, backup,
 }
-
-const OWNER_KEY_MAP = { food: 'food.eat', doing: 'activity.do', plan: 'plan.go', mood: 'mood.state', media: 'media.like' }
 
 /** 启动时调一次：注入主人身份 + 确保自我文件在。 */
 export function configure(cfg = config()) {
@@ -96,49 +93,17 @@ export function onEvent(input = {}) {
     try { episode.ingest({ limit: 20 }) } catch {}
     const eps = episode.allEpisodes()
     const ep = eps.find((e) => e.srcEv === ev.ev) || null
-    if (ep && ev.who.kind === 'owner') learnOwnerFacts(ev, ep.id)
-    if (ep) {
-      try {
-        working.refresh(ev.where.chat, {
-          topic: ep.gist.slice(0, 80),
-          mood: affect.line().replace(/^你现在的底色：/, '').slice(0, 60),
-          recallA: ep.quote ? `刚说的：${ep.quote.slice(0, 60)}` : '',
-        })
-      } catch {}
-      try {
-        attention.arrive({
-          chat: ev.where.chat,
-          label: ep.gist,
-          kind: 'chat',
-          urgency: attention.urgencyOf({
-            isOwner: ev.who.kind === 'owner',
-            isPrivate: ev.scope === 'private',
-            atMe: ev.meta?.atMe,
-            important: /答应|说好|记得|几点|叫我|提醒/.test(ev.text),
-            emotion: Math.abs(Number(ep.feel?.valence || 0)),
-          }),
-        })
-      } catch {}
-      try { affect.feel({ valence: ep.feel.valence, arousal: ep.feel.arousal }) } catch {}
-    }
+    // 实时副作用与 record.write 共用同一份实现（working/attention/affect/主人事实）。
+    if (ep) record.afterWrite(ev, ep)
     return { ok: true, event: ev, ep }
   } catch (e) {
     return { ok: false, reason: String((e && e.message) || e) }
   }
 }
 
-/** 主人一句话里的事实 → 结构化事实（带 ep 证据）。 */
+/** 主人一句话里的事实 → 结构化事实（带 ep 证据）。实现与写路径共用。 */
 export function learnOwnerFacts(ev, epId) {
-  const got = extractOwnerFacts(ev.text)
-  for (const g of got) {
-    const p = OWNER_KEY_MAP[g.key] || 'note'
-    facts.add({
-      s: 'owner', p, o: g.value,
-      validFrom: ev.at, validUntil: null,
-      prov: [epId], source: 'owner', conf: 0.8, raw: g.line, now: ev.at,
-    })
-  }
-  return got
+  return record.learnOwnerFacts(ev, epId)
 }
 
 /** 一条消息真的发出去了：记交付证据；若挂了意图，顺手结算。 */

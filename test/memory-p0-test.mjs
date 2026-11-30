@@ -110,5 +110,18 @@ const ids = store.all().map((e) => e.id)
 ok('本进程能看到子进程写的行', ids.includes('ep-child'), ids.join(','))
 ok('没有多出重复行', ids.filter((x) => x === 'ep-child').length === 1 && new Set(ids).size === ids.length)
 
+console.log('\n[6] 写路径副作用：working / attention / 主人事实')
+const working = await import(R + 'tools/brain/working.mjs')
+const attention = await import(R + 'tools/brain/attention.mjs')
+const facts = await import(R + 'tools/brain/facts.mjs')
+const t6 = Date.now()
+memory.remember('qq', 'qq:7', 'u_owner', 'user', '我明天要去看牙医，记得提醒我', { at: t6, msgId: 'S1' })
+ok('working 记下了这条的话题', /看牙/.test(String(working.render('qq:7') || '')), String(working.render('qq:7')))
+ok('attention 收到这条', (attention.state().inbox || []).some((x) => String(x.chat) === 'qq:7'), JSON.stringify(attention.state().inbox))
+ok('主人事实被抽取（带 ep 证据）', facts.all().some((f) => /看牙/.test(String(f.o || '')) && (f.prov || []).length > 0), JSON.stringify(facts.all().slice(-2)))
+const inboxBefore = (attention.state().inbox || []).length
+memory.remember('qq', 'qq:7', 'u_owner', 'user', '我明天要去看牙医，记得提醒我', { at: t6, msgId: 'S1' })
+ok('重复写（同一 msgId）不重复触发副作用', (attention.state().inbox || []).length === inboxBefore)
+
 console.log(`\n结果：${pass} 通过 / ${fail} 失败`)
 process.exit(fail ? 1 : 0)
