@@ -39,7 +39,7 @@
       "dream": true,
       "alarms": true
     },
-    "wechat": { "mode": "audience", "crossContact": false, "ownerSeesAllContacts": true },
+    "wechat": { "mode": "audience", "source": "tail", "pollSec": 15, "autoTail": true, "crossContact": false, "ownerSeesAllContacts": true },
     "privacy": { "requireOwnerIdsForLive": true, "groupSeesOwnerPrivate": false },
     "nightly": { "enabled": true, "at": "04:30", "maxCatchUpDays": 7 },
     "alarms": { "channel": "qq-owner", "graceMin": 90, "patrolAfterMin": 180, "maxCatchUp": 5 }

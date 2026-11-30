@@ -289,7 +289,10 @@ export async function run(argv = []) {
     const tick = () => {
       const r = wechatTail.poll({ limit: Number(flagVal('--limit')) || 500 })
       if (r.skipped) {
-        console.log(`微信跟读跳过：${r.reason === 'wechat-off' ? 'wechat.mode=off（回滚状态）' : 'brain.wechat.source 不是 tail'}`)
+        const why = r.reason === 'brain-off' ? 'brain.enabled=false（脑整体停用）'
+          : r.reason === 'wechat-off' ? 'wechat.mode=off（回滚状态）'
+            : 'brain.wechat.source 不是 tail'
+        console.log(`微信跟读跳过：${why}`)
         return r
       }
       console.log(`微信跟读 · 联系人 ${r.contacts} · 处理 ${r.processed} 行 · 新事件 ${r.emitted} · 重复 ${r.duplicates} · 拒收 ${r.rejected}`)

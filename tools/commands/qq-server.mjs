@@ -30,6 +30,7 @@ import { tickMood } from '../lib/mood.mjs'
 import { generateStickerImage } from '../lib/imggen.mjs'
 import { availableTags } from '../lib/stickers.mjs'
 import * as brain from '../brain/index.mjs'
+import * as wechatTail from '../brain/wechat-tail.mjs'
 import { execFile, spawnSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -782,6 +783,7 @@ export async function run(argv = []) {
         intents: brain.intents.stats(),
         backlog: brain.event.backlog(),
         today: brain.metrics.today(),
+        wechatTail: wechatTail.autoStatus(),
       }
     } catch (e) { return { error: String(e?.message || e) } }
   }
@@ -1340,6 +1342,14 @@ export async function run(argv = []) {
     return ok
   }
   try { brain.configure(config()) } catch {}
+  // 微信跟读（v4 §5.2）：常驻在本进程，默认每 15s 一轮，跟完立刻 ingest 进 L1。
+  // 以前只有手动 `brain wechat-tail`，忘了起就把"微信记忆"停在旧游标；现在 qq-server 在
+  // 就在跟。不想让它跟：brain.wechat.autoTail=false（或 mode=off / source≠tail）。
+  try {
+    const wt = wechatTail.autoStart({ log: (m) => log(m) })
+    if (wt.started) log(`[qq] 📱 微信跟读已启动（每 ${Math.round(wt.every / 1000)}s）`)
+    else log(`[qq] 📱 微信跟读未启动：${wt.reason}`)
+  } catch (e) { logErr('[qq] 微信跟读启动失败：' + (e?.message ?? e)) }
   setInterval(() => {
     try {
       const t = brain.tick()

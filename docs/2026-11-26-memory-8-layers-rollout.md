@@ -9,7 +9,7 @@
 ## 1. 上线前检查
 
 ```bash
-node tools/run-tests.mjs brain      # 24 套（契约/L1/隐私/八层/e2e/性能）
+node tools/run-tests.mjs brain      # 33 套（契约/L1/隐私/八层/e2e/性能）
 node tools/feiyu.mjs brain doctor --no-prompt
 node tools/feiyu.mjs brain migrate --dry
 node tools/feiyu.mjs brain migrate --verify
@@ -57,7 +57,7 @@ brain: {
     raw: true, daily: true, monthly: true, lexicon: true,
     kag: true, vector: false, review: true, dream: true, alarms: true,
   },
-  wechat: { mode: 'audience', crossContact: false, ownerSeesAllContacts: true },
+  wechat: { mode: 'audience', autoTail: true, pollSec: 15, crossContact: false, ownerSeesAllContacts: true },
   privacy: { requireOwnerIdsForLive: true, groupSeesOwnerPrivate: false },
   nightly: { enabled: true, at: '04:30', maxCatchUpDays: 7 },
   alarms: { channel: 'qq-owner' },   // 只往主人 QQ 私聊投递；CLI alarm check 只打印
@@ -95,7 +95,7 @@ L1（`raw/` + `ep/`）是唯一真相源，**不要删**；它只追加，回滚
 
 | 时间 | 任务 | 命令 |
 |---|---|---|
-| 每 15s | 微信 tail 跟读 | `brain wechat-tail`（常驻）或由 IO 进程 tick 驱动 |
+| 每 15s | 微信 tail 跟读 | **qq-server 启动时自动拉起**（`brain.wechat.autoTail`，默认开）；跟完立刻 ingest。手动排查用 `brain wechat-tail --once` / `--status`，不需要再起第二个常驻循环 |
 | 每分钟 | 事件消费 + 闹钟补投 | `brain tick`（含 `recoverRaw` 节流）；qq-server 心跳用 `catchUpAsync` 投 `qq-owner` 通道 |
 | 04:30 | 夜间任务 | `brain nightly --catch-up`：日故事 → 月志 → 复习 → 巩固 → 梦境 → 词典/话题 → KAG（向量层显式开启才跑） |
 | 每周 | 备份 + 校验 | `mem backup` → `mem verify --dir <备份目录>` |

@@ -146,7 +146,37 @@ const stA = st.contacts.find((c) => c.wxid === 'wxid_A')
 ok('status 有 offset/待读/最后时间', stA && stA.offset > 0 && stA.pending === 0 && stA.lastAt > 0, JSON.stringify(stA))
 ok('status 根目录混合流在', st.root.exists === true && st.root.offset > 0, JSON.stringify(st.root))
 
-/* ⑦ mode=off：零写盘 ---------------------------------------------------- */
+/* ⑧ pump：跟读后立刻落 L1，不等 60s 心跳 ------------------------------- */
+appendRow('wxid_B', row('wxid_B', 'user', 'B刚说的新话', T0 + 240_000))
+const epsBeforePump = episode.allEpisodes().length
+const pu = tail.pump({ now: Date.now() + 50_000 })
+ok('pump 发出 1 个事件', pu.emitted === 1, JSON.stringify(pu))
+ok('pump 已顺手 ingest（不等心跳）',
+  episode.allEpisodes().length === epsBeforePump + 1
+  && episode.allEpisodes().some((e) => e.where?.chat === 'wechat:wxid_B' && /B刚说的新话/.test(e.quote)),
+  String(episode.allEpisodes().length))
+
+/* ⑨ autoStart：启动即跑、幂等、定时跟读、可停、配置门 ------------------- */
+const logs = []
+const s1 = tail.autoStart({ log: (m) => logs.push(m), intervalMs: 60, now: Date.now() })
+ok('autoStart 启动并给出周期', s1.started === true && s1.every === 60, JSON.stringify(s1))
+const s2 = tail.autoStart({ intervalMs: 60 })
+ok('重复 autoStart 不叠加定时器', s2.started === false && s2.reason === 'already', JSON.stringify(s2))
+appendRow('wxid_B', row('wxid_B', 'user', '定时器自己读到的', T0 + 300_000))
+await new Promise((r) => setTimeout(r, 250))
+const autoSt = tail.autoStatus()
+ok('定时器跑了多轮', autoSt.running === true && autoSt.polls >= 2, JSON.stringify(autoSt))
+ok('定时器把新行读进 L1', episode.allEpisodes().some((e) => /定时器自己读到的/.test(e.quote)))
+ok('自动跟读可停', tail.autoStop().stopped === true && tail.autoStatus().running === false)
+
+writeConfig({ ownerIds: ['owner_uid'], wechat: { mode: 'audience', source: 'tail', autoTail: false } })
+const s3 = tail.autoStart({})
+ok('autoTail=false 不启动', s3.started === false && s3.reason === 'auto-tail-off', JSON.stringify(s3))
+writeConfig({ ownerIds: ['owner_uid'], wechat: { mode: 'audience', source: 'migrate' } })
+const s4 = tail.autoStart({})
+ok('source≠tail 不启动', s4.started === false && s4.reason === 'source-not-tail', JSON.stringify(s4))
+
+/* ⑩ mode=off：零写盘 ---------------------------------------------------- */
 writeConfig({ ownerIds: ['owner_uid'], wechat: { mode: 'off', source: 'tail' } })
 appendRow('wxid_A', row('wxid_A', 'user', 'off 之后不该进脑的一句', T0 + 180_000))
 const snap1 = snapshotBrain()
@@ -159,6 +189,16 @@ ok('mode=off 时一个字节都没写', JSON.stringify(snap1) === JSON.stringify
 ok('mode=off 时情景数不变', episode.allEpisodes().length === epsBefore)
 const stOff = tail.status({})
 ok('mode=off 时 status 标为停用', stOff.enabled === false)
+const sOff = tail.autoStart({})
+ok('mode=off 时 autoStart 不启动', sOff.started === false && sOff.reason === 'wechat-off', JSON.stringify(sOff))
+
+/* ⑪ brain.enabled=false：总开关关掉时跟读也不许写 ---------------------- */
+writeConfig({ enabled: false, ownerIds: ['owner_uid'], wechat: { mode: 'audience', source: 'tail' } })
+const pBrainOff = tail.poll({})
+ok('brain.enabled=false 时 poll 不跟读', pBrainOff.skipped === true && pBrainOff.reason === 'brain-off', JSON.stringify(pBrainOff))
+const sBrainOff = tail.autoStart({})
+ok('brain.enabled=false 时 autoStart 不启动', sBrainOff.started === false && sBrainOff.reason === 'brain-off', JSON.stringify(sBrainOff))
+ok('brain.enabled=false 时 status 标为停用', tail.status({}).enabled === false)
 
 console.log(bad ? `\n✗ ${bad} 项没过` : '\n✓ 全部通过')
 process.exit(bad ? 1 : 0)

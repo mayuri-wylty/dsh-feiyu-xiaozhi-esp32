@@ -335,6 +335,7 @@ export const DEFAULTS = {
       mode: 'audience',               // audience | off（off=回滚到"入口拒收"）
       source: 'tail',                 // tail=Node 侧跟读 per-wxid JSONL（不改生产 Python）
       pollSec: 15,
+      autoTail: true,                 // qq-server 启动时自动拉起跟读（无需另起守护进程）
       ownerSeesAllContacts: true,     // 主人私聊能回忆所有联系人（联系人之间仍然互不可见）
       crossContact: false,            // 硬锁：联系人 A 的内容永不出现在 B 的上下文
       shareToGroups: false,

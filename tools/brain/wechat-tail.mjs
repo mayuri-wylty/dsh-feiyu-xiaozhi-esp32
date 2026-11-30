@@ -23,6 +23,7 @@ import { ensureDir, fileInfo, readJson, writeJsonAtomic } from './json.mjs'
 import { inboxDir } from './paths.mjs'
 import * as wire from './wire.mjs'
 import * as event from './event.mjs'
+import * as episode from './episode.mjs'
 import { legacyFingerprintOf } from './migrate.mjs'
 
 const ROOT_KEY = '__root__'
@@ -39,10 +40,12 @@ export function configOf(cfg = config()) {
   const b = cfg.brain || {}
   const w = b.wechat || {}
   return {
+    enabled: b.enabled !== false,
     mode: w.mode === 'off' || w.mode === false ? 'off' : 'audience',
     source: String(w.source || 'tail'),
     ownerIds: (Array.isArray(b.ownerIds) ? b.ownerIds : []).map(String).filter(Boolean),
     pollSec: Math.max(1, Number(w.pollSec) || 15),
+    autoTail: w.autoTail !== false,   // qq-server 启动时自动拉起常驻跟读
   }
 }
 
@@ -182,6 +185,7 @@ export function poll({ now = Date.now(), limit = 500 } = {}) {
     ok: true, skipped: false, reason: '', at: now,
     contacts: 0, emitted: 0, rejected: 0, duplicates: 0, processed: 0, files: [],
   }
+  if (!wc.enabled) { out.skipped = true; out.reason = 'brain-off'; return out }
   if (wc.mode === 'off') { out.skipped = true; out.reason = 'wechat-off'; return out }
   if (wc.source !== 'tail') { out.skipped = true; out.reason = 'source-not-tail'; return out }
 
@@ -257,6 +261,82 @@ export function poll({ now = Date.now(), limit = 500 } = {}) {
 }
 
 /**
+ * 跟读一轮 + 立刻消费 inbox：qq-server 常驻循环用这一版，微信新消息不等 60s 心跳就进 L1。
+ * 都在本进程同步完成；ingest 失败不抛 —— 事件仍在 inbox，下一轮 tick 会兜底。
+ */
+export function pump({ now = Date.now(), limit = 500 } = {}) {
+  const r = poll({ now, limit })
+  if (!r.skipped && r.emitted > 0) {
+    try { episode.ingest({ limit: 200 }) } catch {}
+  }
+  return r
+}
+
+/* ── 常驻跟读（qq-server 启动时拉起；不需要额外守护进程） ───────────── */
+
+let AUTO = null
+
+export function autoStatus(now = Date.now()) {
+  if (!AUTO) return { running: false, at: now }
+  return {
+    running: true, every: AUTO.every, startedAt: AUTO.startedAt, at: now,
+    polls: AUTO.polls, emitted: AUTO.emitted, rejected: AUTO.rejected,
+    lastAt: AUTO.lastAt, last: AUTO.last,
+  }
+}
+
+export function autoStop() {
+  if (!AUTO) return { stopped: false }
+  try { clearInterval(AUTO.timer) } catch {}
+  AUTO = null
+  return { stopped: true }
+}
+
+/**
+ * 启动常驻跟读。重复调用返回 already；配置不允许时返回原因，不抛。
+ * 首轮同步执行（启动即补齐睡眠期间的新行），之后每 pollSec 秒一轮。
+ * mode/source 每轮由 poll() 现读，热改成 off / 非 tail 会立刻 no-op。
+ */
+export function autoStart({ log = () => {}, intervalMs = 0, now = Date.now() } = {}) {
+  if (AUTO) return { started: false, reason: 'already', every: AUTO.every }
+  const wc = configOf()
+  if (!wc.enabled) return { started: false, reason: 'brain-off' }
+  if (!wc.autoTail) return { started: false, reason: 'auto-tail-off' }
+  if (wc.mode === 'off') return { started: false, reason: 'wechat-off' }
+  if (wc.source !== 'tail') return { started: false, reason: 'source-not-tail' }
+  const every = Math.max(50, Number(intervalMs) || wc.pollSec * 1000)
+  const state = {
+    timer: null, every, startedAt: Number(now) || Date.now(),
+    polls: 0, emitted: 0, rejected: 0, lastAt: 0, last: null,
+  }
+  AUTO = state
+  const run = () => {
+    const at = Date.now()
+    try {
+      const r = pump({ now: at })
+      state.polls++
+      state.lastAt = at
+      state.emitted += r.emitted || 0
+      state.rejected += r.rejected || 0
+      state.last = {
+        contacts: r.contacts, processed: r.processed, emitted: r.emitted,
+        duplicates: r.duplicates, rejected: r.rejected, skipped: r.skipped, reason: r.reason,
+      }
+      if (r.emitted > 0 || r.rejected > 0) {
+        log(`[wechat-tail] 跟读：处理 ${r.processed} 行 · 新事件 ${r.emitted} · 拒收 ${r.rejected}`)
+      }
+    } catch (e) {
+      state.lastAt = at
+      log(`[wechat-tail] 跟读异常：${String(e?.message || e)}`)
+    }
+  }
+  run()
+  state.timer = setInterval(run, every)
+  try { state.timer.unref?.() } catch {}
+  return { started: true, every, first: state.last }
+}
+
+/**
  * 每个联系人的游标状态（面板/CLI 用）。
  * @returns {{enabled:boolean, mode:string, source:string, at:number,
  *            contacts:Array, root:object, totalPending:number}}
@@ -284,7 +364,7 @@ export function status({ now = Date.now() } = {}) {
   const list = contacts().map((c) => statOf(c.wxid, c.file))
   const root = statOf(ROOT_KEY, rootFile(), true)
   return {
-    enabled: wc.mode !== 'off' && wc.source === 'tail',
+    enabled: wc.enabled && wc.mode !== 'off' && wc.source === 'tail',
     mode: wc.mode,
     source: wc.source,
     at: now,
