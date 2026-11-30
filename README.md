@@ -193,6 +193,16 @@ npm run test:e2e    # 无需硬件的 ESP32 端到端测试（使用模拟设备
 
 以下为本仓库相对上游 v0.4.0 的变更，按时间倒序排列。
 
+### 2026-11-30　五个平台开关与 ESP32 屏幕形象
+
+- 平台开关收敛为唯一权威 `platforms.<key>`（B站 / QQ / 微信 / 抖音 / 小智 ESP32），旧旗标（`qq.enabled`、`*.startWithDsh`、`douyin.enabled` 等）启动时一次性迁移，原文件备份为 `feiyu.config.json.platforms2.bak`；
+- 开关即持久：开 = 随 DSH 启动并由看门狗保活，关 = 停进程、不收不发、不写该平台记忆；退出 DSH 不再把平台开关复位；
+- 寄生在 qq-server 里的脑心跳（inbox、闹钟、夜间任务、任务队列）与微信跟读拆到宿主调度器，关 QQ 不再连带停掉它们；QQ 关着时闹钟投递如实记 `platform-off:qq`，不再假装送达；
+- 命令行与写入侧同步加闸：平台关着时 `feiyu.mjs` 对应命令退出码 3，脑写入与微信跟读跳过该平台；ESP32 开关改为热生效，无需重启 DSH；
+- 新增形象包流水线 `avatar`（Live2D 在电脑上预渲染成 21 种情绪的 120×120 循环 GIF，再打包进 assets bin），面板 ESP32 卡片新增「形象」一行，可一键在线推送到设备（设下载地址 → 重启 → 开机自动下载应用）；网关只放行 `assets-<16 位 hex>.bin` 并保证 `Content-Length`；
+- 面板去掉「未启用」等冗余文字标签，状态只由状态点与开关表达，必要说明放进 tooltip；
+- 可行性结论与恢复方法见 [ESP32 屏幕形象](docs/ESP32-AVATAR.md)，接口契约见 [平台开关与形象包契约](docs/2026-11-30-platforms-avatar-contract.md)。
+
 ### 2026-11-30　微信跟读常驻与记忆写路径加固
 
 - 微信跟读改为常驻：qq-server 启动时自动跟读（默认每 15 秒），跟完立刻写入统一记忆，不再依赖手动运行 `brain wechat-tail`；可用 `brain.wechat.autoTail`、`mode=off`、`source≠tail` 或 `brain.enabled=false` 关闭，`/health` 可查看跟读状态；

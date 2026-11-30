@@ -235,6 +235,19 @@ export function buildResponses({ conn = 'loggedIn' } = {}) {
         { deviceId: DEVICE_A, role: 'assistant', text: '为什么小鱼不爱上网？因为怕被网住。', meta: { latency: { vadMs: 110, asrMs: 310, llmFirstMs: 480, ttsFirstMs: 190, totalMs: 1320 } } },
       ],
     },
+    '/dsh-feiyu/api/esp32/avatar': {
+      ok: true,
+      packs: [
+        {
+          packId: 'assets-0123456789abcdef', name: '示例形象', sizeBytes: 2874311,
+          emotions: 21, missing: [], createdAt: NOW - 86_400_000,
+          spec: { width: 120, height: 120, fps: 12, colors: 64, maxBytesPerGif: 131072 },
+          kept: ['srmodels.bin', 'multinet_model.bin', 'font_puhui_14_1.bin'],
+          ok: true, warnings: [],
+        },
+      ],
+      ffmpeg: { found: true, path: 'C:\\tools\\ffmpeg.exe' },
+    },
     '/dsh-feiyu/api/esp32/selfcheck': {
       ok: false,
       checks: [{ id: 'gateway', ok: true }, { id: 'ota', ok: true }, { id: 'ws', ok: false, detail: '握手超时' }, { id: 'token', ok: true }],

@@ -14,6 +14,8 @@
 //   node feiyu.mjs mem stats         # 记忆库
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { config } from './lib/config.mjs'
+import { PLATFORM_LABELS, platformKeyOf, platformOn } from './lib/platforms.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 
@@ -51,6 +53,49 @@ const COMMANDS = {
   promises: '承诺账本：promises（列）| promises done <id> | promises fail <id> "为什么" | promises --due（到点的）',
   brain: '脑（v4 八层）：doctor | livecheck --strict | stats | recall "线索" | story | journal | lexicon | kag | review | dream | nightly | alarm | consolidate | intents | facts | migrate [--dry|--verify] | wechat-tail | backfill | eval | self | emit | tick',
   alarm: '闹钟（L8）：alarm list | add "…" [--at 19:30] | ack <id> | check | patrol | stats',
+  avatar: '小智 ESP32 形象包：setup | render | encode | pack | status（Live2D → GIF → assets.bin）',
+}
+
+// 契约 §8：命令 → 平台开关。表里没有的命令（focus / selftest / report / alarm / nightly …）一律放行。
+// 两条特判见 commandPlatform()：brain 只有 wechat-tail 子命令归微信；produce 的平台取自 --platform。
+const COMMAND_PLATFORM = Object.freeze({
+  // 抖音
+  watch: 'douyin',
+  douyin: 'douyin',
+  'douyin-dm-server': 'douyin',
+  // B站
+  'bili-watch': 'bilibili',
+  comment: 'bilibili',
+  act: 'bilibili',
+  replies: 'bilibili',
+  feed: 'bilibili',
+  debrief: 'bilibili',
+  binge: 'bilibili',
+  social: 'bilibili',
+  // QQ
+  'qq-server': 'qq',
+  qzone: 'qq',
+})
+
+/**
+ * 这条命令属于哪个平台（契约 §8）。
+ * @returns {'bilibili'|'qq'|'wechat'|'douyin'|'esp32'|null} null = 不受平台开关约束
+ */
+function commandPlatform(command, argv) {
+  // brain.mjs 自己会把子命令转小写，这里跟着转 —— 否则 `brain WECHAT-TAIL` 能绕过闸门
+  if (command === 'brain') return String(argv[0] || '').toLowerCase() === 'wechat-tail' ? 'wechat' : null
+  if (command === 'produce') {
+    // 与 tools/commands/produce.mjs 的默认值保持一致：没给 --platform 时它跑的是
+    // cfg.video.platform || 'bili'，闸门不能因为参数缺省就放行。
+    const i = argv.indexOf('--platform')
+    const explicit = i >= 0 ? String(argv[i + 1] ?? '') : ''
+    let target = explicit
+    if (!target || target.startsWith('--')) {
+      try { target = String(config().video?.platform || 'bili') } catch { target = 'bili' }
+    }
+    return platformKeyOf(target)
+  }
+  return COMMAND_PLATFORM[command] ?? null
 }
 
 const cmd = process.argv[2]
@@ -62,8 +107,17 @@ if (!cmd || !(cmd in COMMANDS)) {
   process.exit(cmd ? 1 : 0)
 }
 
+// 平台开关关着就不许跑（契约 §8）：必须在动态 import 命令模块**之前**拦下 ——
+// 关着的平台连模块都不该加载。退出码 3 是闸门专用码（宿主/面板靠它区分"开关关着"）。
+const argv = process.argv.slice(3)
+const gateKey = commandPlatform(cmd, argv)
+if (gateKey && !platformOn(config(), gateKey)) {
+  console.error(`平台开关关着：${PLATFORM_LABELS[gateKey]}`)
+  process.exit(3)
+}
+
 // Windows 绝对路径不能直接进动态 import —— 必须 file:// URL（node:internal/modules/esm/load 会拒 d: 协议）
 const mod = await import(pathToFileURL(path.join(HERE, 'commands', `${cmd}.mjs`)).href)
 const run = mod.run ?? mod.default
 if (typeof run !== 'function') { console.error(`命令 ${cmd} 没有 run 导出`); process.exit(1) }
-await run(process.argv.slice(3))
+await run(argv)

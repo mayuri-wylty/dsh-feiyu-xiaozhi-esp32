@@ -60,10 +60,15 @@ for (const name of ['general', 'freedom']) {
     assert.ok(!N[name].includes(bad), `${name}: 不应再出现 ${bad}`)
   }
 }
-const a = toDraftKeys(oldSrc)
+// 11-30 平台开关：`startWithDsh` 并入 platforms.<key> 后退役，
+// 对应的 draft 键 —— 只能减不能多。
+const RETIRED = new Set(['douyinDmStartWithDsh'])
+const live = (arr) => arr.filter((k) => !RETIRED.has(k))
+const a = live(toDraftKeys(oldSrc))
 const b = toDraftKeys(newSrc)
-assert.equal(b.length, 60, 'toDraft 键数应为 60，实际 ' + b.length)
+assert.equal(b.length, 59, 'toDraft 键数应为 59（旧 60 减去退役的 startWithDsh），实际 ' + b.length)
 assert.deepEqual(b, a, 'toDraft 键集合变了')
+assert.ok(!b.some((k) => /startWithDsh/i.test(k)), '不该再有 startWithDsh 字段')
 
 console.log('client-general ✓  save 路径 ' + savePaths(N.general).length + '+' + savePaths(N.freedom).length +
   ' · draft 读取 ' + draftReads(N.general).length + '+' + draftReads(N.freedom).length + ' · toDraft ' + b.length + ' 键 · 无灰字说明')

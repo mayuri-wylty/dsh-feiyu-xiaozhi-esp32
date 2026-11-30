@@ -98,6 +98,14 @@ export const DEFAULTS = {
     proxy: 'http://127.0.0.1:7897',
   },
 
+  // 形象包（ESP32 屏幕）：电脑上把 Live2D 预渲染成 21 个情绪 GIF，再打进 assets bin。
+  // 产物在 ~/.feiyu-ai/avatar/（cache 与 dist 都不入库），见 docs/ESP32-AVATAR.md。
+  avatar: {
+    ffmpeg: '',   // 空 = 用 rvc.ffmpeg，再退到 PATH
+    chrome: '',   // 空 = 自动找 Edge / Chrome
+    model: '',    // 空 = 用 setup 下好的示例模型（Hiyori）
+  },
+
   // 完全自由（10-25 总开关）：开了之后她自己决定干什么——上网/刷B站/刷抖音/做视频/写代码/玩/歇着。
   // 唤醒走 DSH 会话（未分组那个），额度系统自动把关（作品量/评论量/分享量都还是那套额度）。
   freedom: {
@@ -248,7 +256,7 @@ export const DEFAULTS = {
     // 端口默认 8095：8090 常被 Wondershare 推送组件（WsToastNotification.exe）抢占，绑不上
     // 随 DSH 启停：true = 开机自启、DSH 退出不关；false = DSH 一退就自动关掉
     // （10-25 教训：默认 false 意味着"开了私信陪聊，重启一次就永远关了"，主人以为坏了）
-    dm: { enabled: false, pollSec: 300, port: 8095, startWithDsh: false },
+    dm: { enabled: false, pollSec: 300, port: 8095 },   // startWithDsh 已并入 platforms.douyin（迁移时退役）
   },
 
   // ── B站社交日报（第 17 轮，主人："除了@我的其它我都不知道发生了什么"）────────

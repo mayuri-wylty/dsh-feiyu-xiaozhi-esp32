@@ -5,6 +5,7 @@
 // 用的；直接落 L1 少一次序列化，也让 memory.mjs 的返回值能带上 epId。
 // 旧文件投影由 memory.mjs 注入（dual 模式），避免 compat ⇄ memory 的循环依赖。
 import { config } from '../lib/config.mjs'
+import { platformKeyOf, platformOn, liveConfig } from '../lib/platforms.mjs'
 import { extract as extractOwnerFacts } from '../lib/owner-facts.mjs'
 import { normalize } from './wire.mjs'
 import * as episode from './episode.mjs'
@@ -28,10 +29,28 @@ function brainCfg() {
 }
 
 /**
+ * 平台开关闸门（契约 §9）：这条记录属于哪个平台、那个平台是不是关着。
+ * 只认权威开关 `platforms.<key>`；配置里没有这一项（没跑过迁移 / 读不到配置）按「开」处理 ——
+ * 旧配置里的 `qq.enabled=false` 只表示"不随 DSH 自启"，不是平台关闭。
+ * @returns {{ok:false, reason:'platform-off'}|null} 关着时返回统一拒写结果，放行返回 null
+ */
+function platformGate(platformStr) {
+  const key = platformKeyOf(platformStr)
+  if (!key) return null                                   // tools/self/misc 等不受平台开关约束
+  const cfg = liveConfig()                                // 读失败按「开」处理（liveConfig 已 try/catch）
+  if (typeof cfg?.platforms?.[key] !== 'boolean') return null
+  return platformOn(cfg, key) === false ? { ok: false, reason: 'platform-off' } : null
+}
+
+/**
  * 写一条记忆。
  * @returns {{ok:boolean, reason?:string, ev?:object, ep?:object, epId?:string, rawId?:string, dup?:boolean}}
  */
 export function write(input = {}) {
+  // 平台关着 = 彻底静默：在归一化、落 raw/ep、投影旧文件之前就返回
+  const off = platformGate(input.platform ?? input.chatId)
+  if (off) return off
+
   const cfg = brainCfg()
   if (cfg.enabled === false || cfg.mode === 'off') return { ok: false, reason: 'brain-off' }
 

@@ -16,6 +16,7 @@
 
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -32,8 +33,10 @@ fs.writeFileSync(process.env.FEIYU_CONFIG, '{}')
 
 const { createGateway } = await import('../../lib/esp32/gateway.js')
 const { createEsp32Session } = await import('../../lib/esp32/session.js')
+const { createMcpClient } = await import('../../lib/esp32/mcp-client.js')
 const { encodeDownlinkFrame, closeSharedOpus } = await import('../../lib/esp32/audio/opus.js')
-const { AUDIO } = await import('../../lib/esp32/contracts.js')
+const { AUDIO, FIRMWARE_EMOTIONS } = await import('../../lib/esp32/contracts.js')
+const { buildAssetsBin, parseAssetsBin } = await import('../../tools/avatar/pack.mjs')
 const { createMockVolc } = await import('./mock-volc.mjs')
 const { createVolcScenarios } = await import('./volc-scenarios.mjs')
 const {
@@ -223,12 +226,30 @@ async function waitUntil(predicate, timeoutMs, label) {
 // ── 网关 / 会话装配 ──────────────────────────────────────────────────────────
 
 function makeSessionFactory(scope) {
-  return (args) => createEsp32Session({
-    ...args,
-    createPipeline: scope.createPipelineOverride ?? scope.harness.createPipeline,
-    logger: scope.logSink.logger,
-    idleDisconnectMs: 60_000,
-  })
+  return (args) => {
+    const session = createEsp32Session({
+      ...args,
+      createPipeline: scope.createPipelineOverride ?? scope.harness.createPipeline,
+      logger: scope.logSink.logger,
+      idleDisconnectMs: 60_000,
+    })
+    if (!scope.useMcp) return session
+    // 与 host.js 的 sessionFactory 同构：MCP 客户端走同一条设备 WebSocket，
+    // 网关把 {type:'mcp'} 原样转给 mcpHandle（契约 §6）。
+    const mcp = createMcpClient({ send: (obj) => args.sendJson?.(obj), timeoutMs: 3000, logger: scope.logSink.logger })
+    scope.mcp = mcp
+    return {
+      get state() { return session.state },
+      handleJson: (json) => session.handleJson?.(json),
+      handleAudio: (chunk) => session.handleAudio?.(chunk),
+      abort: (reason) => session.abort?.(reason),
+      mcpHandle: (json) => mcp.handleMessage(json),
+      close: () => {
+        try { mcp.close('e2e closed') } catch { /* 关闭失败不影响清理 */ }
+        return session.close?.()
+      },
+    }
+  }
 }
 
 function makeGateway(scope) {
@@ -247,6 +268,8 @@ function makeGateway(scope) {
     interfaces: {},
     routes: [],
     addressIndexes: {},
+    // 与 host.js 默认一致：形象包目录 = dataPath('avatar/dist')
+    getAssetsDir: () => path.join(process.env.FEIYU_DATA_DIR, 'avatar', 'dist'),
     createSession: makeSessionFactory(scope),
   })
 }
@@ -654,6 +677,75 @@ function createAbortScenario() {
   }
 }
 
+// ── 场景：形象包在线推送（契约 §5.3 / §5.4 / §6）──────────────────────────────
+// 真实网关 + 真实 MCP 客户端 + 模拟固件：设备依次收到 initialize、
+// self.assets.set_download_url、self.reboot，再从 /xiaozhi/assets/ 把包拉回来回读格式。
+
+const AVATAR_PACK_ID = 'assets-0123456789abcdef'
+
+function buildAvatarPack() {
+  const dist = path.join(process.env.FEIYU_DATA_DIR, 'avatar', 'dist')
+  fs.mkdirSync(dist, { recursive: true })
+  const entries = [
+    { name: 'srmodels', data: Buffer.from('sim-wake-word') },
+    { name: 'font_puhui_14_1.bin', data: Buffer.from('sim-font') },
+    ...FIRMWARE_EMOTIONS.map((name) => ({ name: `${name}.gif`, data: Buffer.from(`GIF89a:${name}`), width: 120, height: 120 })),
+  ]
+  const bin = buildAssetsBin(entries)
+  fs.writeFileSync(path.join(dist, `${AVATAR_PACK_ID}.bin`), bin)
+  return bin
+}
+
+function httpGet(url) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, (res) => {
+      const chunks = []
+      res.on('data', (chunk) => chunks.push(chunk))
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }))
+    })
+    req.on('error', reject)
+    req.setTimeout(5000, () => req.destroy(new Error('HTTP 超时')))
+  })
+}
+
+const avatarScenario = {
+  name: '形象包推送（MCP → 下载 → 回读）',
+  hooks: {},
+  useMcp: true,
+  async run(scope) {
+    const bin = buildAvatarPack()
+    await withGateway(scope, async ({ connect, gw, trace }) => {
+      const device = await connect()
+      trace.mark('ws.connect+hello')
+      await waitUntil(() => scope.mcp, 2000, 'MCP 客户端')
+
+      // 与 host.pushAssets 相同顺序：initialize → set_download_url → reboot
+      const init = await scope.mcp.initialize()
+      assert.equal(init.ok, true, 'initialize 应成功：' + (init.error?.message ?? ''))
+      const url = `http://127.0.0.1:${gw.address().port}/xiaozhi/assets/${AVATAR_PACK_ID}.bin`
+      await scope.mcp.request('tools/call', { name: 'self.assets.set_download_url', arguments: { url } })
+      await scope.mcp.request('tools/call', { name: 'self.reboot', arguments: {} })
+      trace.mark('mcp.push')
+
+      assert.deepEqual(
+        device.mcpCalls.map((c) => (c.method === 'tools/call' ? c.name : c.method)),
+        ['initialize', 'self.assets.set_download_url', 'self.reboot'],
+        '设备收到的 MCP 调用顺序不对：' + JSON.stringify(device.mcpCalls),
+      )
+      assert.equal(device.mcpCalls[1].arguments.url, url, '下载地址必须原样下发')
+
+      const got = await httpGet(url)
+      assert.equal(got.status, 200)
+      assert.equal(Number(got.headers['content-length']), bin.length, '必须带 Content-Length（assets.cc:517）')
+      assert.ok(got.body.equals(bin), '下载内容应与包逐字节一致')
+      const parsed = parseAssetsBin(got.body)
+      assert.equal(parsed.ok, true, '回读应能解析：' + parsed.reason)
+      assert.equal(parsed.entries.filter((e) => e.name.endsWith('.gif')).length, FIRMWARE_EMOTIONS.length, '21 个情绪 GIF 都在')
+      trace.mark('download')
+    })
+  },
+}
+
 // ── 运行器 ──────────────────────────────────────────────────────────────────
 
 // 火山 mock 服务全程共用一个实例（场景内 mock.reset() 隔离状态）。
@@ -664,6 +756,7 @@ const scenarios = [
   createListenSttScenario(),
   createDownlinkScenario(),
   createAbortScenario(),
+  avatarScenario,
   ...createVolcScenarios({ withGateway, mock: mockVolc, sinePcm, AUDIO }),
 ]
 
@@ -676,6 +769,9 @@ async function runScenario(entry) {
     devices: [],
     harness: createPipelineHarness(entry.hooks),
     gw: null,
+    // 场景要求给设备会话接 MCP 客户端（形象包推送用）
+    useMcp: entry.useMcp === true,
+    mcp: null,
   }
   try {
     await entry.run(scope)

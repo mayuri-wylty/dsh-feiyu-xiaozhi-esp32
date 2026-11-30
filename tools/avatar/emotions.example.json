@@ -1,0 +1,40 @@
+{
+  "_note": "示例映射：motion / expression / params 均为占位值，请按实际 Live2D 模型（示例为 Hiyori）的 motion 与 expression 名修改；emotions 的键必须完整覆盖固件 21 个表情名。",
+  "name": "Hiyori 示例",
+  "spec": {
+    "width": 120,
+    "height": 120,
+    "fps": 12,
+    "colors": 64,
+    "durationMs": [2400, 3000]
+  },
+  "emotions": {
+    "neutral": {
+      "motion": "Idle",
+      "expression": null,
+      "params": { "ParamAngleX": 0, "ParamAngleY": 0 },
+      "fps": 12,
+      "durationMs": 2500
+    },
+    "happy": { "motion": "Idle", "expression": null },
+    "laughing": { "motion": "Idle", "expression": null },
+    "funny": { "motion": "Idle", "expression": null },
+    "sad": { "motion": "Idle", "expression": null },
+    "angry": { "motion": "Idle", "expression": null },
+    "crying": { "motion": "Idle", "expression": null },
+    "loving": { "motion": "Idle", "expression": null },
+    "embarrassed": { "motion": "Idle", "expression": null },
+    "surprised": { "motion": "Idle", "expression": null },
+    "shocked": { "motion": "Idle", "expression": null },
+    "thinking": { "motion": "Idle", "expression": null },
+    "winking": { "motion": "Idle", "expression": null },
+    "cool": { "motion": "Idle", "expression": null },
+    "relaxed": { "motion": "Idle", "expression": null },
+    "delicious": { "motion": "Idle", "expression": null },
+    "kissy": { "motion": "Idle", "expression": null },
+    "confident": { "motion": "Idle", "expression": null },
+    "sleepy": { "motion": "Idle", "expression": null },
+    "silly": { "motion": "Idle", "expression": null },
+    "confused": { "motion": "Idle", "expression": null }
+  }
+}

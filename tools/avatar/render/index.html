@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>feiyu avatar render</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #fff; overflow: hidden; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <!--
+    渲染页：脚本顺序不能改。
+      1. Cubism Core（专有，仅本机缓存）必须先于 pixi-live2d-display；
+      2. pixi.js 提供全局 PIXI；
+      3. cubism4.min.js 把 PIXI.live2d 挂到全局；
+      4. page.js 是流水线自己的逐帧渲染逻辑。
+  -->
+  <script>
+    // 任何脚本/渲染错误都写进这两个全局，render.mjs 通过 CDP 轮询拿到中文原因。
+    window.__avatarReady = false
+    window.__avatarError = null
+    window.addEventListener('error', function (e) {
+      window.__avatarError = String((e && (e.message || (e.error && e.error.message))) || '页面脚本错误')
+    })
+    window.addEventListener('unhandledrejection', function (e) {
+      var reason = e && e.reason
+      window.__avatarError = String((reason && reason.message) || reason || '未处理的 Promise 拒绝')
+    })
+    function loadScript(src) {
+      return new Promise(function (resolve, reject) {
+        var s = document.createElement('script')
+        s.src = src
+        s.onload = function () { resolve() }
+        s.onerror = function () { reject(new Error('脚本加载失败：' + src)) }
+        document.head.appendChild(s)
+      })
+    }
+    ;(async function () {
+      try {
+        var shapeMode = new URLSearchParams(location.search).get('mode') === 'shape'
+        if (shapeMode) {
+          // 几何图形验证模式：只加载 pixi，不碰 Cubism Core / Live2D 库。
+          await loadScript('/vendor/pixi.min.js')
+        } else {
+          await loadScript('/vendor/live2dcubismcore.min.js')
+          await loadScript('/vendor/pixi.min.js')
+          await loadScript('/vendor/cubism4.min.js')
+        }
+        await loadScript('/page.js')
+      } catch (err) {
+        window.__avatarError = String((err && err.message) || err)
+      }
+    })()
+  </script>
+</body>
+</html>

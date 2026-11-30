@@ -10,8 +10,22 @@ import path from 'node:path'
 import { dataPath } from './paths.mjs'
 import { normalizeMemoryText } from './normalize.mjs'
 import { config as appConfig } from './config.mjs'
+import { platformKeyOf, platformOn, liveConfig } from './platforms.mjs'
 import * as compat from '../brain/compat.mjs'
 import * as brainRecord from '../brain/record.mjs'
+
+/**
+ * 平台开关闸门（契约 §9）：这条记忆属于哪个平台、那个平台是不是关着。
+ * 只认权威开关 `platforms.<key>`；没有这一项（没迁移 / 读不到配置）按「开」处理 ——
+ * 旧配置的 `qq.enabled=false` 表示"不随 DSH 自启"，不是平台关闭。
+ */
+function platformGate(platform, chatId) {
+  const key = platformKeyOf(platform || chatId)
+  if (!key) return null                                   // tools/self/misc 等不受平台开关约束
+  const cfg = liveConfig()                                // 读失败按「开」处理（liveConfig 已 try/catch）
+  if (typeof cfg?.platforms?.[key] !== 'boolean') return null
+  return platformOn(cfg, key) === false ? { ok: false, reason: 'platform-off' } : null
+}
 
 /** 两代共存开关：legacy=只读旧文件｜dual=脑+旧文件双写双读｜brain=只读脑。 */
 function compatMode() {
@@ -113,6 +127,8 @@ brainRecord.setLegacyProjector((ev, ep) => {
  * 返回 undefined（与旧实现一致）；调用方从不依赖返回值。
  */
 export function remember(platform, chatId, userId, role, text, extra = {}) {
+  // 平台关着 = 彻底静默：脑和旧文件都不写（legacy 模式也一样）
+  if (platformGate(platform, chatId)) return undefined
   const mode = compatMode()
   if (mode === 'legacy') return legacyRemember(platform, chatId, userId, role, text, extra)
   let rec = null
@@ -134,6 +150,8 @@ export function remember(platform, chatId, userId, role, text, extra = {}) {
       proc: extra.proc,
     })
   } catch { /* 脑不可用时落回旧路径，绝不丢记忆 */ }
+  // 脑闸门说平台关着：旧文件也不能写（关键 —— 否则 legacyRemember 会把刚拦下的记忆落盘）
+  if (rec && rec.ok === false && rec.reason === 'platform-off') return undefined
   if (!rec || rec.ok === false) return legacyRemember(platform, chatId, userId, role, text, extra)
   return undefined
 }

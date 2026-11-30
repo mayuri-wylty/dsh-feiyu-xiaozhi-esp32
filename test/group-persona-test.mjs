@@ -31,7 +31,9 @@ const cfgFile = path.join(tmp, 'feiyu.config.json')
 fs.writeFileSync(cfgFile, JSON.stringify({
   identity: { name: '大肥鱼', ownerTitle: '主人', selfClaim: '我' },
   owner: { qq: '10001', name: '主人' },
-  platforms: { qq: true, wechat: false, bilibili: false, douyin: false },
+  // bilibili 要开着：下面要造一条“她自己刷 B 站”的记忆，
+  // 平台开关关着时写入闸门会拒收（那是另一套测试的事）。
+  platforms: { qq: true, wechat: false, bilibili: true, douyin: false },
 }))
 process.env.FEIYU_CONFIG = cfgFile
 

@@ -122,10 +122,22 @@ function fireRow(kind, alarm, text, delivered, nowMs, extra = {}) {
   }
 }
 
-/** deliver 由调用方注入；抛异常/明确返回 false 都算没送到（如实记账）。 */
+/**
+ * 统一 deliver 的返回值。
+ * 旧约定：`false` = 没送到；其它（含 undefined）= 送到。
+ * 新约定：`{ok:false, reason}` 也算没送到，并把 reason 记进 fire 行
+ *   —— 平台开关关着时 QQ 通道会这样回（`platform-off:qq`），不能记成"已投递"。
+ */
+function normDeliverResult(r) {
+  if (r === false) return { ok: false, reason: '' }
+  if (r && typeof r === 'object' && r.ok === false) return { ok: false, reason: String(r.reason || '') }
+  return { ok: true, reason: '' }
+}
+
+/** deliver 由调用方注入；抛异常 / false / {ok:false} 都算没送到（如实记账）。 */
 function callDeliver(deliver, payload) {
-  if (typeof deliver !== 'function') return false
-  try { return deliver(payload) !== false } catch { return false }
+  if (typeof deliver !== 'function') return { ok: false, reason: 'no-deliver' }
+  try { return normDeliverResult(deliver(payload)) } catch { return { ok: false, reason: 'deliver-threw' } }
 }
 
 function todoOf(nowMs) {
@@ -361,7 +373,10 @@ function commitCatchUp(plan, flags, nowMs) {
   const changes = new Map(plan.repairs || [])
   const rows = []
   plan.actions.forEach((action, i) => {
-    const row = fireRow(action.kind, action.alarm, action.text, flags[i], nowMs, action.extra || {})
+    const res = flags[i] || { ok: false, reason: '' }
+    const extra = { ...(action.extra || {}) }
+    if (!res.ok && res.reason) extra.lastFailReason = res.reason
+    const row = fireRow(action.kind, action.alarm, action.text, res.ok, nowMs, extra)
     rows.push(row)
     if (action.kind === 'patrol') out.patrol.push(row)
     else out.delivered.push(row)
@@ -397,8 +412,9 @@ export async function catchUpAsync({ now = Date.now(), deliver = null } = {}) {
   const plan = planCatchUp(nowMs)
   const flags = []
   for (const action of plan.actions) {
-    if (typeof deliver !== 'function') { flags.push(false); continue }
-    try { flags.push((await deliver(deliverPayload(action))) !== false) } catch { flags.push(false) }
+    if (typeof deliver !== 'function') { flags.push({ ok: false, reason: 'no-deliver' }); continue }
+    try { flags.push(normDeliverResult(await deliver(deliverPayload(action)))) }
+    catch { flags.push({ ok: false, reason: 'deliver-threw' }) }
   }
   return commitCatchUp(plan, flags, nowMs)
 }
@@ -442,9 +458,12 @@ function commitPatrol(plan, delivered, nowMs) {
     delivered: [], patrol: [], skipped: [],
     repaired: plan.repairs?.size || 0, stateSaved: true,
   }
+  const res = delivered && typeof delivered === 'object' ? delivered : normDeliverResult(delivered)
+  const extra = { todo: plan.todo }
+  if (!res.ok && res.reason) extra.lastFailReason = res.reason
   const changes = new Map(plan.repairs || [])
   for (const a of plan.eligible) {
-    out.patrol.push(fireRow('patrol', a, plan.text, delivered, nowMs, { todo: plan.todo }))
+    out.patrol.push(fireRow('patrol', a, plan.text, res.ok, nowMs, extra))
     changes.set(a.id, {
       state: a.state === 'fired' ? 'fired' : 'missed',
       patrolAt: nowMs,
@@ -469,7 +488,7 @@ export function patrol({ now = Date.now(), deliver = null } = {}) {
   const plan = planPatrol(nowMs)
   if (!plan) return { delivered: [], patrol: [], skipped: [] }
   // 只有"待巡更"的条目才需要投递；纯补状态的一轮不投任何消息。
-  const delivered = plan.eligible.length ? callDeliver(deliver, patrolPayload(plan)) : false
+  const delivered = plan.eligible.length ? callDeliver(deliver, patrolPayload(plan)) : { ok: false, reason: 'no-eligible' }
   return commitPatrol(plan, delivered, nowMs)
 }
 
@@ -479,9 +498,10 @@ export async function patrolAsync({ now = Date.now(), deliver = null } = {}) {
   const nowMs = nowOf(now)
   const plan = planPatrol(nowMs)
   if (!plan) return { delivered: [], patrol: [], skipped: [] }
-  let delivered = false
+  let delivered = { ok: false, reason: 'no-deliver' }
   if (plan.eligible.length && typeof deliver === 'function') {
-    try { delivered = (await deliver(patrolPayload(plan))) !== false } catch { delivered = false }
+    try { delivered = normDeliverResult(await deliver(patrolPayload(plan))) }
+    catch { delivered = { ok: false, reason: 'deliver-threw' } }
   }
   return commitPatrol(plan, delivered, nowMs)
 }

@@ -19,6 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { dataPath } from '../lib/paths.mjs'
 import { config } from '../lib/config.mjs'
+import { platformOn, liveConfig } from '../lib/platforms.mjs'
 import { ensureDir, fileInfo, readJson, writeJsonAtomic } from './json.mjs'
 import { inboxDir } from './paths.mjs'
 import * as wire from './wire.mjs'
@@ -34,6 +35,17 @@ export const safeName = (s) => String(s || '').replace(/[^\w.@-]/g, '_').slice(0
 export const wechatDir = () => dataPath('wechat')
 export const rootFile = () => path.join(wechatDir(), 'episodes.jsonl')
 export const cursorPath = (key) => path.join(inboxDir(), `.tail-${safeName(key)}.json`)
+
+/**
+ * 微信平台开关关没关（契约 §9）：只认权威开关 `platforms.wechat`。
+ * 没有这一项（没跑过迁移 / 读不到配置）按「开」处理 —— 旧配置的 `wechat.enabled=false`
+ * 表示"不随 DSH 自启"，不是平台关闭；脑自己的 `brain.wechat.mode` 是另一层（见 poll）。
+ */
+function platformOff() {
+  const cfg = liveConfig()                                // 读失败按「开」处理（liveConfig 已 try/catch）
+  if (typeof cfg?.platforms?.wechat !== 'boolean') return false
+  return platformOn(cfg, 'wechat') === false
+}
 
 /** 微信 tail 相关配置（每次现读：改配置立刻生效）。 */
 export function configOf(cfg = config()) {
@@ -180,11 +192,13 @@ function emitRow(row, { proc, wxid, chatId, ownerIds, mode, now, seen }) {
  *            rejected:number, duplicates:number, processed:number, files:Array}}
  */
 export function poll({ now = Date.now(), limit = 500 } = {}) {
-  const wc = configOf()
   const out = {
     ok: true, skipped: false, reason: '', at: now,
     contacts: 0, emitted: 0, rejected: 0, duplicates: 0, processed: 0, files: [],
   }
+  // 平台关着 = 彻底静默：不读生产文件、不写 inbox、不动游标（一个字节都不碰）
+  if (platformOff()) { out.skipped = true; out.reason = 'platform-off'; return out }
+  const wc = configOf()
   if (!wc.enabled) { out.skipped = true; out.reason = 'brain-off'; return out }
   if (wc.mode === 'off') { out.skipped = true; out.reason = 'wechat-off'; return out }
   if (wc.source !== 'tail') { out.skipped = true; out.reason = 'source-not-tail'; return out }
@@ -298,6 +312,8 @@ export function autoStop() {
  * mode/source 每轮由 poll() 现读，热改成 off / 非 tail 会立刻 no-op。
  */
 export function autoStart({ log = () => {}, intervalMs = 0, now = Date.now() } = {}) {
+  // 平台关着时直接返回，不设定时器（运行中的定时器由 poll 每轮 no-op 兜住）
+  if (platformOff()) return { started: false, reason: 'platform-off' }
   if (AUTO) return { started: false, reason: 'already', every: AUTO.every }
   const wc = configOf()
   if (!wc.enabled) return { started: false, reason: 'brain-off' }

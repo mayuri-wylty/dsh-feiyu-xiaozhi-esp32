@@ -8,11 +8,13 @@ import * as brainDelivery from '../brain/delivery.mjs'
 
 /**
  * 给主人发一条 QQ 私聊（成功后记进 QQ 记忆，对话流里她"记得自己说过"）。
+ * @param {string} text
+ * @param {{ignoreDryRun?: boolean}} [options] 闹钟等「主人自己设的提醒」可以绕开干跑
  * @returns {Promise<boolean>} 是否发送成功（失败不抛，静默返回 false，由调用方决定）
  */
-export async function sendOwnerQQ(text) {
+export async function sendOwnerQQ(text, options = {}) {
   const cfg = config()
-  if (cfg.guard?.dryRun) { console.log('[notify] 干跑（guard.dryRun）：这条不真发 → ' + String(text || '').slice(0, 60)); return false }
+  if (cfg.guard?.dryRun && options.ignoreDryRun !== true) { console.log('[notify] 干跑（guard.dryRun）：这条不真发 → ' + String(text || '').slice(0, 60)); return false }
   const ownerQQ = String(cfg.owner?.qq || '').trim()
   const napcat = String(cfg.qq?.napcat_http || 'http://127.0.0.1:3000').replace(/\/+$/, '')
   if (!ownerQQ) { console.log('[notify] owner.qq 未配置，跳过'); return false }

@@ -181,10 +181,9 @@ assert.ok(bar, '应有状态条')
 assert.equal(collect(bar, (n) => cls(n, 'fy-sb-dot')).length, 5, '状态条 5 个通道点')
 assert.deepEqual(collect(bar, (n) => cls(n, 'fy-seg-opt')).map((n) => (n.children || []).join('')), ['演练', '真发'])
 assert.ok(collect(bar, (n) => n.type === 'button' && (n.children || []).join('') === '体检').length === 1, '状态条有「体检」')
-// 四个平台启用开关在卡头（ESP32 没有）
+// 五个平台各一个启用开关，全在各自卡头（11-30 起 ESP32 也有）
 const headSw = (c) => collect(collect(c, (n) => cls(n, 'fy-card-head'))[0], (n) => cls(n, 'fy-switch')).map((n) => n.props['aria-label'])
-assert.deepEqual(channels.slice(0, 4).map(headSw), [['B站'], ['抖音'], ['QQ'], ['微信']], '平台启用开关在各自卡头')
-assert.deepEqual(headSw(channels[4]), [])
+assert.deepEqual(channels.map(headSw), [['B站'], ['抖音'], ['QQ'], ['微信'], ['小智 ESP32']], '平台启用开关在各自卡头')
 assert.equal(collect(tree, (n) => cls(n, 'fy-group') && !cls(n, 'sub')).length, 0, '不应有顶层折叠分组')
 assert.ok(!/fy-hint|fy-sw-desc|fy-sub/.test(JSON.stringify(tree)), '整页无灰字说明类')
 

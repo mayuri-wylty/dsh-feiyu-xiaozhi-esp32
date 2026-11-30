@@ -14,6 +14,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { config } from '../lib/config.mjs'
+import { PLATFORM_LABELS, platformOn } from '../lib/platforms.mjs'
 import { startBriefRefresher } from '../lib/ledger.mjs'
 import * as persona from '../lib/persona.mjs'
 import * as llm from '../lib/llm.mjs'
@@ -73,6 +74,12 @@ function errTail(e) {
 
 export async function run(argv = []) {
   const cfg = config()
+  // 契约 §8：平台开关关着就不许跑。feiyu.mjs 入口已经拦过一道，
+  // 这里再查一次是防绕过入口直接调本文件（宿主/脚本都可能这么干）。
+  if (!platformOn(cfg, 'douyin')) {
+    console.error(`平台开关关着：${PLATFORM_LABELS.douyin}`)
+    process.exit(3)
+  }
   // 账本：每 10 分钟刷一版（persona 的【账本】块读这份缓存，同步、不打网络）
   if (cfg.ledger?.enabled !== false) startBriefRefresher(10, (m) => console.log('[feiyu] ' + m))
   const ownerName = String(cfg.douyin?.owner?.name || '').trim()

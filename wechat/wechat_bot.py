@@ -46,7 +46,8 @@ from wechatauto import WeChat
 from wechatauto.db import WeChatDB, Listener
 
 # ── 路径 ────────────────────────────────────────────────────────────────────
-CONFIG_PATH = os.path.expanduser("~/.dsh/feiyu.config.json")
+# FEIYU_CONFIG 与 Node 侧 tools/lib/paths.mjs 一致：配置可被环境变量指到别处（测试/多份配置）。
+CONFIG_PATH = os.environ.get("FEIYU_CONFIG") or os.path.expanduser("~/.dsh/feiyu.config.json")
 MEMORY_DIR = os.path.expanduser("~/.feiyu-ai")
 EPISODES = os.path.join(MEMORY_DIR, "episodes.jsonl")
 LOG_PATH = os.path.join(MEMORY_DIR, "wechat-bot.log")
@@ -152,10 +153,24 @@ def log(msg: str):
 
 def load_config():
     try:
-        with open(CONFIG_PATH, encoding="utf-8") as f:
+        with open(CONFIG_PATH, encoding="utf-8-sig") as f:
             return json.load(f)
     except Exception:
         return {}
+
+
+def platform_on(key="wechat"):
+    """平台开关（契约 §8）：只有显式 `platforms.<key> is False` 才算关。
+
+    文件读不到 / 不是合法 JSON / 没写 platforms → 当开：
+    配置坏了不能把微信机器人停了（那是"配置故障"，不是"主人关的"）。
+    """
+    try:
+        with open(CONFIG_PATH, encoding="utf-8-sig") as f:
+            cfg = json.load(f)
+        return (cfg.get("platforms") or {}).get(key) is not False
+    except Exception:
+        return True
 
 
 def read_persona():
@@ -941,6 +956,10 @@ def connect_wechat(wcfg, tries=8, wait=20):
 
 
 def main():
+    # 平台开关（契约 §8）：关着就不启动 —— 连微信都不去连。
+    if not platform_on("wechat"):
+        print("平台开关关着：微信 —— 机器人不启动（feiyu.config.json → platforms.wechat = false）", flush=True)
+        return
     lock = acquire_single_instance()
     if lock is None:
         log("[退出] 已经有一个微信机器人在跑（重复实例会让同一条消息被回两遍）")
@@ -990,6 +1009,10 @@ def main():
 
     try:
         while True:
+            # 运行中被面板关掉 → 立刻收工（连心跳一起停），别再回消息。
+            if not platform_on("wechat"):
+                print("平台开关关着：微信 —— 机器人退出（feiyu.config.json → platforms.wechat = false）", flush=True)
+                sys.exit(0)
             heartbeat("connected", {"nickname": wx.nickname})  # 定期刷新，面板才不会报"心跳停了"
             time.sleep(15)
     except KeyboardInterrupt:

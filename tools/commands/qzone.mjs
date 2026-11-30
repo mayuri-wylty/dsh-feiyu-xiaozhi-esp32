@@ -4,6 +4,7 @@
 //   node feiyu.mjs qzone --content "今天吃了三碗白饭…吧" [--image URL] [--permission 1]
 //     permission: 1=所有人可见(默认) 4=好友可见 64=仅自己
 import { config } from '../lib/config.mjs'
+import { platformOn } from '../lib/platforms.mjs'
 
 function arg(argv, name) {
   const i = argv.indexOf(name)
@@ -13,7 +14,8 @@ function arg(argv, name) {
 export async function run(argv = []) {
   const cfg = config()
   const QQ = cfg.qq ?? {}
-  if (!QQ.enabled) { console.error('✗ qq.enabled=false —— 先在 feiyu.config.json 里开 QQ 开关'); process.exit(1) }
+  // 平台开关是唯一权威：qq.enabled 已在迁移时并入 platforms.qq，不再读它。
+  if (!platformOn(cfg, 'qq')) { console.error('✗ QQ 平台开关关着（feiyu.config.json → platforms.qq = false）'); process.exit(1) }
   const NAPCAT = (QQ.napcat_http || 'http://127.0.0.1:3000').replace(/\/+$/, '')
 
   const content = arg(argv, '--content') || argv.find(a => !a.startsWith('--')) || ''

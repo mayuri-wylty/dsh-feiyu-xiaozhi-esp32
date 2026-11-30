@@ -316,8 +316,18 @@ await ok('辅助服务：探活靠端口 /health，不是靠手里有没有 chil
   assert.ok(/tries\.length >= 3/.test(aux), '要有退避，别 crash-loop 刷进程')
   const idx = fs.readFileSync(path.join(import.meta.dirname, '..', 'lib', 'index.js'), 'utf8')
   assert.ok(/function portHealthy/.test(idx), '插件侧也要端口级探活')
-  assert.ok(/async function watchServices/.test(idx), '插件要有 60s 看门狗')
-  assert.ok(/startWithDsh === true/.test(idx), '看门狗只在该自启的服务上动手')
+  // 11-30 起：看门狗交给 lib/channels.js 的通道注册表——按平台开关对齐，
+  // 不再靠 startWithDsh 这个旧旗标（开关即持久）。
+  assert.ok(/reconcileAll/.test(idx), '插件要有 60s 看门狗（按平台开关对齐）')
+  const chan = fs.readFileSync(path.join(import.meta.dirname, '..', 'lib', 'channels.js'), 'utf8')
+  assert.ok(/backoffMs/.test(chan), '拉起失败要有退避，别 crash-loop')
+  assert.ok(/probe/.test(chan), '端口上已有活实例就不抢')
+  // 开关即持久：退出 DSH 只能复位自由刷/web 漫游这类临时开关，不能碰 platforms.*
+  const from = idx.indexOf('const resetOnExitToggles')
+  const to = idx.indexOf('if (changed) writeCfgFile(cfg)', from)
+  const resetBody = from >= 0 && to > from ? idx.slice(from, to) : ''
+  assert.ok(resetBody.length > 0, '找不到 resetOnExitToggles 函数体')
+  assert.ok(!/cfg\.platforms/.test(resetBody), '退出 DSH 不得复位平台开关（开关即持久）')
 })
 
 await ok('B站：别人来她视频下评论走独立额度桶，不被主动出击额度卡死', () => {

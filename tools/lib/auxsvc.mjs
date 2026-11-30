@@ -10,6 +10,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { config } from './config.mjs'
 import { dataPath } from './paths.mjs'
+import { platformOn } from './platforms.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
 const FEIYU_MJS = path.join(ROOT, 'tools', 'feiyu.mjs')
@@ -42,11 +43,18 @@ export async function probeHealth(port, timeoutMs = 2500) {
   }
 }
 
-function spawnDetached(args, logName, env = {}) {
+/**
+ * 起一个脱离的子进程跑 feiyu.mjs。
+ * nodeBin 必须由宿主注入：本模块现在跑在 DSH 的 Electron 主进程里，
+ * `process.execPath` 是 Electron，跑不了脚本（见 lib/index.js:72）。
+ */
+function spawnDetached(args, logName, env = {}, nodeBin = '') {
+  const bin = String(nodeBin || '').trim()
+  if (!bin) return null
   const logPath = dataPath(logName)
   fs.mkdirSync(path.dirname(logPath), { recursive: true })
   const fd = fs.openSync(logPath, 'a')
-  const child = spawn(process.execPath, [FEIYU_MJS, ...args], {
+  const child = spawn(bin, [FEIYU_MJS, ...args], {
     detached: true,
     windowsHide: true,
     stdio: ['ignore', fd, fd],
@@ -61,9 +69,9 @@ function spawnDetached(args, logName, env = {}) {
  * 保证抖音私信陪聊活着。
  * 退避：同一个服务 10 分钟内最多拉起 3 次，之后改成 10 分钟一次并喊一声（防止死循环刷进程）。
  */
-export async function ensureDouyinDm({ force = false } = {}) {
+export async function ensureDouyinDm({ force = false, nodeBin = '' } = {}) {
   const cfg = config()
-  if (cfg.platforms?.douyin === false || cfg.douyin?.enabled === false) return { skipped: 'douyin.enabled 关着' }
+  if (!platformOn(cfg, 'douyin')) return { skipped: 'douyin 平台开关关着' }
   if (cfg.douyin?.dm?.enabled === false) return { skipped: 'douyin.dm.enabled 关着' }
   const port = String(cfg.douyin?.dm?.port || 8095)
   const h = await probeHealth(port)
@@ -81,7 +89,8 @@ export async function ensureDouyinDm({ force = false } = {}) {
       return { alive: false, port, backedOff: true, tries: rec.tries.length }
     }
   }
-  const child = spawnDetached(['douyin-dm-server', '--port', port], 'douyin-dm-watchdog.log')
+  const child = spawnDetached(['douyin-dm-server', '--port', port], 'douyin-dm-watchdog.log', {}, nodeBin)
+  if (!child) return { skipped: '没有真 node 运行时（宿主是 Electron）' }
   rec.tries.push(now); rec.lastStart = now
   st[key] = rec; writeState(st)
   say(`抖音私信没在跑（${h.why || '端口空'}）→ 已拉起 PID ${child.pid}，端口 ${port}`)
@@ -90,18 +99,21 @@ export async function ensureDouyinDm({ force = false } = {}) {
 
 /** B站 自己作品评论巡检：到点就跑一次 replies --own-only --go（额度/自刹车由它自己管）。 */
 const lastOwnScan = { at: 0, running: false }
-export async function ensureBiliOwnReply({ everyMin = 0 } = {}) {
+export async function ensureBiliOwnReply({ everyMin = 0, nodeBin = '' } = {}) {
   const cfg = config()
   const rp = cfg.bilibili?.replies ?? {}
-  if (!cfg.bilibili || cfg.bilibili.enabled === false) return { skipped: 'bilibili 关着' }
+  // 平台开关是唯一权威（旧 `bilibili.enabled` 已并入 platforms.bilibili）
+  if (!platformOn(cfg, 'bilibili')) return { skipped: 'bilibili 关着' }
   if (rp.enabled !== true || rp.ownWorks === false) return { skipped: 'bilibili.replies 关着' }
+  const bin = String(nodeBin || '').trim()
+  if (!bin) return { skipped: '没有真 node 运行时（宿主是 Electron）' }
   const every = Number(everyMin || rp.autoMin || 12) * 60_000
   if (!everyMin && Date.now() - lastOwnScan.at < every) return { skipped: '还没到点' }
   if (lastOwnScan.running) return { skipped: '上一轮还在跑' }
   lastOwnScan.running = true
   try {
     const out = await new Promise((resolve) => {
-      const child = spawn(process.execPath, [FEIYU_MJS, 'replies', '--own-only', '--go', '--max', '2'], { windowsHide: true })
+      const child = spawn(bin, [FEIYU_MJS, 'replies', '--own-only', '--go', '--max', '2'], { windowsHide: true })
       let buf = ''
       child.stdout.on('data', (d) => { buf += d.toString() })
       child.stderr.on('data', (d) => { buf += d.toString() })
@@ -117,12 +129,31 @@ export async function ensureBiliOwnReply({ everyMin = 0 } = {}) {
   }
 }
 
-/** qq-server 启动时挂上：先原地修一次，之后每 90s 探活。 */
-export function superviseAux({ intervalMs = 90_000 } = {}) {
+/**
+ * 挂上监工：每 90s 跑一次 B站 自己作品评论巡检。
+ *
+ * 归位说明（11-30）：抖音私信陪聊不再由这里拉起 —— 它是「抖音」平台的一部分，
+ * 由 lib/channels.js 的 douyin 通道负责起停，跟 QQ 开关无关。
+ * 这个函数现在只剩 B站 这一件事，由 lib/scheduler.js 调用（DSH 活着就跑）。
+ * @param {{intervalMs?:number, nodeBin?:string}} [options] nodeBin 必须是真 node（宿主是 Electron）
+ * @returns {{timer:NodeJS.Timeout, stop:() => void}} stop 会同时清掉首跑与轮询两个定时器
+ */
+export function superviseAux({ intervalMs = 90_000, nodeBin = '' } = {}) {
+  let stopped = false
   const tick = async () => {
-    try { await ensureDouyinDm() } catch (e) { say('探抖音私信出错：' + String(e.message).slice(0, 80)) }
-    try { await ensureBiliOwnReply() } catch (e) { say('B站 巡检出错：' + String(e.message).slice(0, 80)) }
+    if (stopped) return
+    try { await ensureBiliOwnReply({ nodeBin }) } catch (e) { say('B站 巡检出错：' + String(e.message).slice(0, 80)) }
   }
-  setTimeout(() => { void tick() }, 8_000)
-  return setInterval(() => { void tick() }, Math.max(30_000, intervalMs))
+  const boot = setTimeout(() => { void tick() }, 20_000)
+  const timer = setInterval(() => { void tick() }, Math.max(30_000, intervalMs))
+  try { timer.unref?.() } catch {}
+  try { boot.unref?.() } catch {}
+  return {
+    timer,
+    stop() {
+      stopped = true
+      try { clearTimeout(boot) } catch {}
+      try { clearInterval(timer) } catch {}
+    },
+  }
 }

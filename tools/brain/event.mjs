@@ -14,6 +14,7 @@ import { isoOf } from './clock.mjs'
 import { bump } from './metrics.mjs'
 import { mutateJson as lockMutate } from './store.mjs'
 import { normalize as wireNormalize, ACTS, SCOPES, EVENT_VERSION } from './wire.mjs'
+import { platformKeyOf, platformOn, liveConfig } from '../lib/platforms.mjs'
 
 export { ACTS, SCOPES, EVENT_VERSION }
 
@@ -49,11 +50,29 @@ export function normalize(input = {}) {
 }
 
 /**
+ * 平台开关闸门（契约 §9）：事件属于哪个平台、那个平台是不是关着。
+ * 输入既可能是扁平的 `platform`/`chatId`，也可能是已归一化的 `where`。
+ * 只认权威开关 `platforms.<key>`；没有这一项（没迁移 / 读不到配置）按「开」处理。
+ */
+function platformGate(input) {
+  const key = platformKeyOf(
+    input?.where?.platform ?? input?.platform ?? input?.where?.chat ?? input?.chatId,
+  )
+  if (!key) return null                                   // tools/self/misc 等不受平台开关约束
+  const cfg = liveConfig()                                // 读失败按「开」处理（liveConfig 已 try/catch）
+  if (typeof cfg?.platforms?.[key] !== 'boolean') return null
+  return platformOn(cfg, key) === false ? { ok: false, reason: 'platform-off' } : null
+}
+
+/**
  * 发一条事件（IO 进程唯一的写动作）。永不抛。
  * @returns {{ok:boolean, reason?:string, event?:object}}
  */
 export function emit(input = {}) {
   try {
+    // 平台关着 = 彻底静默：在归一化、写 inbox 之前就返回
+    const off = platformGate(input)
+    if (off) return off
     const n = normalize(input)
     if (!n.ok) return n
     const file = inboxFile(n.event.src.proc, new Date(n.event.at))

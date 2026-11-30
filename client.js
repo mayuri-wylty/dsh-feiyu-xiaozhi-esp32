@@ -61,11 +61,13 @@ window.__ModuleLoader__.load({
 			}
 		}
 
+		// 五个平台各一个开关（顺序与 tools/lib/platforms.mjs 一致）；开关即持久，不再有 restart 标记
 		const PLATFORMS = [
 			["bilibili", "B站"],
-			["qq", "QQ", "restart"],
-			["wechat", "微信", "restart"],
+			["qq", "QQ"],
+			["wechat", "微信"],
 			["douyin", "抖音"],
+			["esp32", "小智 ESP32"],
 		];
 
 		// ── 少量工具 ──────────────────────────────────────────────────────────
@@ -170,6 +172,7 @@ textarea.fy-input{width:100%;min-height:136px;resize:vertical;line-height:1.65;f
   background:var(--dsw-alias-label-tertiary,#9aa4b2);transition:left .16s,background .16s}
 .fy-switch.on{background:var(--dsw-alias-brand-primary,#3b6cf6);border-color:var(--dsw-alias-brand-primary,#3b6cf6)}
 .fy-switch.on i{left:18px;background:#fff}
+.fy-switch:disabled{opacity:.55;cursor:default}
 .fy-stats{display:flex;flex-wrap:wrap;gap:8px}
 .fy-chip{font-size:12px;padding:4px 10px;border-radius:999px;background:var(--dsw-alias-bg-l2,color-mix(in srgb,currentColor 6%,transparent));
   border:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 10%,transparent))}
@@ -462,11 +465,12 @@ span.fy-mp-id{cursor:default}
 
 		// ===== ChannelCard =====
 		// 卡头 = 名称 + StatusDot ｜ 右侧：启用开关槽(toggle) + 主动作槽(action)；root 带 id 供状态条锚点滚动；无 hint/footer 槽
+		// stateTitle（可选）= 状态点的具体原因（如「未运行」），只进 title，不额外显示文字
 		function ChannelCard(props) {
 			return h("section", { className: "fy-card fy-channel", id: props.id },
 				h("div", { className: "fy-card-head" },
 					h("div", { className: "fy-card-title" }, props.title,
-						props.state ? h(StatusDot, { state: props.state }) : null),
+						props.state ? h(StatusDot, { state: props.state, title: props.stateTitle }) : null),
 					props.toggle
 						? h("div", { className: "fy-card-act" }, props.toggle, props.action || null)
 						: (props.action || null)),
@@ -579,7 +583,8 @@ span.fy-mp-id{cursor:default}
 		const CONN_LABELS = { bilibili: "B站", douyin: "抖音", qq: "QQ", wechat: "微信", esp32: "ESP32" };
 
 		// 纯函数：契约 GET /connections → 每平台一行摘要。loggedIn:null = 未探测（unknown），不是未登录。
-		function deriveConnections(raw) {
+		// platforms（可选）= 面板上的平台开关；ESP32 的开关态以它为准（连接接口里的 esp32.enabled 只作旧配置兜底）。
+		function deriveConnections(raw, platforms) {
 			const r = raw && typeof raw === "object" ? raw : {};
 			const row = (id, state, summary) => ({ id: id, label: CONN_LABELS[id], state: state, summary: summary });
 			const out = [];
@@ -609,10 +614,12 @@ span.fy-mp-id{cursor:default}
 			const w = r.wechat || {};
 			out.push(!r.wechat ? row("wechat", "unknown", "未检测") : w.alive ? row("wechat", "ok", "运行中") : row("wechat", "off", "未运行"));
 
+			// ESP32：开关态读 platforms.esp32（面板自己的开关），「没在跑」只进状态点的 title
 			const e = r.esp32 || {};
-			if (e.running === true) out.push(row("esp32", "ok", "通道运行中" + (Array.isArray(e.devices) ? "，在线设备 " + e.devices.length : "")));
-			else if (e.enabled === false) out.push(row("esp32", "off", "未启用"));
-			else if (e.enabled === true) out.push(row("esp32", "warn", "已启用但没在跑"));
+			const espOn = platforms && typeof platforms.esp32 === "boolean" ? platforms.esp32 : e.enabled !== false;
+			if (espOn === false) out.push(row("esp32", "off", "网关已停"));
+			else if (e.running === true) out.push(row("esp32", "ok", "通道运行中" + (Array.isArray(e.devices) ? "，在线设备 " + e.devices.length : "")));
+			else if (e.running === false || e.enabled !== undefined) out.push(row("esp32", "warn", "未运行"));
 			else out.push(row("esp32", "unknown", "未检测"));
 			return out;
 		}
@@ -1005,7 +1012,7 @@ span.fy-mp-id{cursor:default}
 		const normDeviceId = (v) => String(v == null ? "" : v).trim().toLowerCase();
 		const SELFCHECK_ITEMS = [["gateway", "网关"], ["ota", "OTA"], ["ws", "握手"], ["token", "Token"]];
 
-		function Esp32Card() {
+		function Esp32Card(props) {
 			const [st, setSt] = useState(null);
 			const [rows, setRows] = useState([]);
 			const [err, setErr] = useState("");
@@ -1020,6 +1027,10 @@ span.fy-mp-id{cursor:default}
 			const [flashAllow, setFlashAllow] = useState(false);
 			const [chk, setChk] = useState(null);
 			const [chkBusy, setChkBusy] = useState(false);
+			const [packs, setPacks] = useState(null);        // 形象包列表；null = 读取中
+			const [packId, setPackId] = useState("");
+			const [avBusy, setAvBusy] = useState(false);
+			const [avNotice, setAvNotice] = useState(null);   // { ok, text }
 
 			const load = useCallback(async () => {
 				setBusy(true);
@@ -1052,7 +1063,24 @@ span.fy-mp-id{cursor:default}
 				} catch { setAllowOk(false); }
 			}, []);
 
-			useEffect(() => { load(); loadAllow(); }, [load, loadAllow]);
+			// 形象包：只读 dist 目录；无产物时后端也回 ok:true + 空列表
+			const loadAvatar = useCallback(async () => {
+				try {
+					const r = await apiRetry("/esp32/avatar");
+					const list = Array.isArray(r.packs) ? r.packs : [];
+					setPacks(list);
+					setPackId((cur) => {
+						if (cur && list.some((p) => p.packId === cur)) return cur;
+						const usable = list.find((p) => p.ok) || list[0];
+						return usable ? usable.packId : "";
+					});
+				} catch (e) {
+					setPacks([]);
+					setAvNotice({ ok: false, text: "形象包读取失败：" + String((e && e.message) || e) });
+				}
+			}, []);
+
+			useEffect(() => { load(); loadAllow(); loadAvatar(); }, [load, loadAllow, loadAvatar]);
 
 			const runCheck = async () => {
 				setChkBusy(true);
@@ -1100,7 +1128,25 @@ span.fy-mp-id{cursor:default}
 				if (ok) setAllowText("");
 			};
 			const removeAllow = (id) => (allowOk === true ? mutateAllow((list) => (list.includes(id) ? list.filter((x) => x !== id) : list)) : undefined);
-			const refreshAll = () => { load(); loadAllow(); };
+			const refreshAll = () => { load(); loadAllow(); loadAvatar(); };
+
+			// 一键在线推送：只有点了才动设备（契约 §5.3）
+			const pushAvatar = async () => {
+				const pack = (packs || []).find((p) => p.packId === packId);
+				if (!pack || !pack.ok || avBusy) return;
+				setAvBusy(true);
+				setAvNotice(null);
+				try {
+					const r = await api("/esp32/avatar/push", { method: "POST", body: JSON.stringify({ packId: pack.packId }) }, { allowNotOk: true });
+					setAvNotice(r.ok === true
+						? { ok: true, text: "已推送，设备重启中（首次约 10 秒进度屏）" }
+						: { ok: false, text: "推送失败（" + (r.stage || "?") + "）：" + (r.error || "未知错误") });
+				} catch (e) {
+					setAvNotice({ ok: false, text: "推送失败：" + String((e && e.message) || e) });
+				} finally {
+					setAvBusy(false);
+				}
+			};
 
 			const copyOta = useCallback(async () => {
 				const url = (st && st.otaUrl) || "";
@@ -1148,13 +1194,25 @@ span.fy-mp-id{cursor:default}
 				return h("span", { className: "fy-esp32-chk", key: id, "data-chk": id, title: (c && c.detail) || undefined }, dot(s), text);
 			};
 			const asrState = !st ? "idle" : st.asrAvailable ? "ok" : "off";
-			const offTag = st && !st.enabled ? "未启用" : (st && !st.running ? "未运行" : "");
+			// 「未运行」不再当文字标签：只作为卡头状态点的 title（开关本身已表达启停态）
+			const stateTitle = st && !st.running ? "未运行" : undefined;
+
+			// 形象包：当前选中项 + 推送条件（设备在线、包本身可用）
+			const online = devices.length > 0;
+			const curPack = (packs || []).find((p) => p.packId === packId) || null;
+			const avTitle = curPack
+				? curPack.name + " · " + (curPack.sizeBytes / 1024 / 1024).toFixed(1) + " MB · " + curPack.emotions + "/21 情绪"
+					+ (curPack.missing && curPack.missing.length ? "（缺 " + curPack.missing.length + " 个，固件回退字形）" : "")
+					+ (curPack.warnings && curPack.warnings.length ? "\n" + curPack.warnings.join("\n") : "")
+				: undefined;
 
 			return h(ChannelCard, {
 				id: "fy-esp32",
 				title: "小智 ESP32 通道",
 				state: state || undefined,
-				action: h("div", { className: "fy-card-act" },
+				stateTitle: stateTitle,
+				toggle: props.toggle,
+				action: h(react.Fragment, null,
 					h("button", { type: "button", className: "fy-btn fy-icon-btn", title: "刷新", "aria-label": "刷新", onClick: refreshAll, disabled: busy }, "↻"),
 					h("button", { className: "fy-btn", onClick: runCheck, disabled: chkBusy || busy }, chkBusy ? "自检中…" : "自检")),
 			},
@@ -1164,8 +1222,27 @@ span.fy-mp-id{cursor:default}
 				h(Field, { label: "状态" },
 					h("div", { className: "fy-esp32-checks" },
 						SELFCHECK_ITEMS.map(([id, label]) => checkItem(id, label)),
-						h("span", { className: "fy-esp32-chk", "data-asr": "1" }, dot(asrState), "ASR"),
-						offTag ? h("span", { className: "fy-tag" }, offTag) : null)),
+						h("span", { className: "fy-esp32-chk", "data-asr": "1" }, dot(asrState), "ASR"))),
+
+				// 形象：选包 → 推送。设备离线置灰；重启与风险说明都在 title 里。
+				h(Field, { label: "形象" },
+					packs === null ? null
+						: packs.length === 0 ? h("span", { className: "fy-suffix" }, "还没有形象包")
+							: h(react.Fragment, null,
+								h("select", {
+									className: "fy-input", value: packId, "aria-label": "avatar-pack", title: avTitle,
+									onChange: (e) => { setPackId(e.target.value); if (avNotice) setAvNotice(null); },
+								}, packs.map((p) => h("option", { key: p.packId, value: p.packId, disabled: !p.ok },
+									p.name + (p.ok ? "" : "（不可用）")))),
+								h("button", {
+									type: "button", className: "fy-btn",
+									disabled: avBusy || !online || !curPack || !curPack.ok,
+									title: !online ? "设备需在线：先唤醒它"
+										: (curPack && !curPack.ok) ? (curPack.error || "这个包不可用")
+											: "推送后设备会重启两次：设置下载地址后一次，下载完成后一次；首次约 10 秒进度屏",
+									onClick: pushAvatar,
+								}, avBusy ? "推送中…" : "推送到设备"))),
+				avNotice ? h("div", { className: "fy-notice" + (avNotice.ok ? "" : " err") }, avNotice.text) : null,
 
 				h(Field, { label: "OTA URL" },
 					h("span", { className: "fy-mono" }, (st && st.otaUrl) || "—"),
@@ -1236,8 +1313,8 @@ span.fy-mp-id{cursor:default}
 		const CHANNEL_ANCHORS = { bilibili: "fy-ch-bili", douyin: "fy-ch-douyin", qq: "fy-qq", wechat: "fy-wechat", esp32: "fy-esp32" };
 		const BAR_LABELS = { esp32: "小智ESP32" };
 		function StatusBar(props) {
-			const { raw, status, selftest, busy, runSelftest, save, setStatus, refresh, errs } = props;
-			const rows = deriveConnections(raw || {});
+			const { raw, platforms, status, selftest, busy, runSelftest, save, setStatus, refresh, errs } = props;
+			const rows = deriveConnections(raw || {}, platforms);
 			// status 还没读到 = 无选中态（中性），不能把「没读到」显示成红色「真发」
 			const dryRun = status ? !!status.dryRun : null;
 			const mood = (status && status.mood) || { value: 0, hunger: 0 };
@@ -2254,22 +2331,6 @@ span.fy-mp-id{cursor:default}
 							restartService("douyin-dm", v ? "start" : "stop");
 						},
 					})),
-				h(Field, { label: "随 DSH 自启" },
-					h(Toggle, {
-						on: draft.douyinDmStartWithDsh,
-						name: "douyinDmStartWithDsh",
-						label: "抖音 随 DSH 自启",
-						onChange: async (v) => {
-							set({ douyinDmStartWithDsh: v });
-							// 开"自启"时顺手把私信也打开：否则自启只是"开机后再关一次"
-							const patch = v ? { dm: { startWithDsh: true, enabled: true } } : { dm: { startWithDsh: false } };
-							const ok = await save({ douyin: patch }, v ? "私信陪聊随 DSH 自启（退出时不会被自动关掉）" : "私信陪聊不再自启：DSH 退出时会自动关掉");
-							if (ok && v && !draft.douyinDm) {
-								setDraft(Object.assign({}, draft, { douyinDmStartWithDsh: true, douyinDm: true }));
-								restartService("douyin-dm", "start");
-							}
-						},
-					})),
 				h(NumberField, {
 					label: "每次条数", suffix: "条/轮", value: draft.douyinCount, min: 0, max: 5, dflt: 2,
 					unlimited: isZeroNum(draft.douyinCount),
@@ -2376,6 +2437,7 @@ span.fy-mp-id{cursor:default}
 			const [softErr, setSoftErr] = useState({});   // /status、/services 读失败的原因（状态条上的红点 + title），不再弹带「点刷新」的 toast
 			const [loading, setLoading] = useState(true);
 			const [busy, setBusy] = useState("");
+			const [platBusy, setPlatBusy] = useState({});   // 平台开关请求中：key → true（该开关禁用，防连点）
 			const [error, setError] = useState("");
 			const [notice, setNotice] = useState(null);
 			const [report, setReport] = useState("");
@@ -2408,7 +2470,6 @@ span.fy-mp-id{cursor:default}
 				douyinShare: !!(c.douyin && c.douyin.shareToOwner),
 				douyinAutoComment: !!(c.douyin && c.douyin.autoComment),
 				douyinDm: !!(c.douyin && c.douyin.dm && c.douyin.dm.enabled),
-				douyinDmStartWithDsh: !!(c.douyin && c.douyin.dm && c.douyin.dm.startWithDsh),
 				douyinSilent: !!(c.douyin && c.douyin.watch && c.douyin.watch.silent),
 				douyinFreeRoam: !!(c.douyin && c.douyin.freeRoam && c.douyin.freeRoam.enabled),
 				douyinUnlimited: (c.douyin && c.douyin.freeRoam && c.douyin.freeRoam.unlimited) !== false,
@@ -2608,14 +2669,35 @@ span.fy-mp-id{cursor:default}
 				} finally { setBusy(""); }
 			}, [flash]);
 
-			const togglePlatform = useCallback(async (key, on, needsRestart) => {
+			// 平台开关：只发一次 POST /platforms，用响应里的 platforms / services 覆盖本地状态。
+			// 开关即持久（写盘由后端负责）；请求期间锁住该开关防连点，请求失败回滚到点击前的显示值。
+			const togglePlatform = useCallback(async (key, on) => {
 				const label = (PLATFORMS.find((p) => p[0] === key) || [key, key])[1];
-				const next = Object.assign({}, (cfg && cfg.platforms) || {}, { [key]: on });
-				const ok = await save({ platforms: next }, (on ? "已开启：" : "已关闭：") + label);
-				if (!ok) return;
-				setCfg((prev) => Object.assign({}, prev, { platforms: next }));
-				if (needsRestart) await restartService(key, on ? "start" : "stop");
-			}, [cfg, save, restartService]);
+				const prevOn = !(cfg && cfg.platforms && cfg.platforms[key] === false);
+				setPlatBusy((m) => Object.assign({}, m, { [key]: true }));
+				setCfg((prev) => Object.assign({}, prev || {}, {
+					platforms: Object.assign({}, (prev && prev.platforms) || {}, { [key]: on }),
+				}));
+				try {
+					const r = await api("/platforms", { method: "POST", body: JSON.stringify({ key: key, on: on }) });
+					if (r && r.platforms && typeof r.platforms === "object") {
+						setCfg((prev) => Object.assign({}, prev || {}, {
+							platforms: Object.assign({}, (prev && prev.platforms) || {}, r.platforms),
+						}));
+					}
+					if (r && r.services && typeof r.services === "object") setSvc(r.services);
+					// ok:true 但拉起失败时原因在 errors（开关本身仍算成功，看门狗会退避重试）
+					const errs = r && Array.isArray(r.errors) ? r.errors.filter(Boolean) : [];
+					flash((on ? "已开启：" : "已关闭：") + label + (errs.length ? "（" + errs.join("；") + "）" : ""), errs.length > 0);
+				} catch (e) {
+					setCfg((prev) => Object.assign({}, prev || {}, {
+						platforms: Object.assign({}, (prev && prev.platforms) || {}, { [key]: prevOn }),
+					}));
+					flash((on ? "开启失败：" : "关闭失败：") + label + "：" + ((e && e.message) || e), true);
+				} finally {
+					setPlatBusy((m) => { const n = Object.assign({}, m); delete n[key]; return n; });
+				}
+			}, [cfg, flash]);
 
 			const commitNight = useCallback(() => {
 				const start = String(draft.nightStart || "").trim() || "20:00";
@@ -2686,10 +2768,15 @@ span.fy-mp-id{cursor:default}
 
 
 			const platforms = (cfg && cfg.platforms) || {};
-			// 平台启用开关：放进各通道卡头（键 / togglePlatform / 重启语义同旧「平台开关」卡）
+			// 平台开关：放进各通道卡头；开关即持久，点一下只发一次 POST /platforms（请求中该开关禁用）
 			const platToggle = (key) => {
-				const p = PLATFORMS.find((x) => x[0] === key);
-				return h(Toggle, { on: platforms[key] !== false, label: p[1], onChange: (v) => togglePlatform(key, v, p[2] === "restart") });
+				const p = PLATFORMS.find((x) => x[0] === key) || [key, key];
+				return h(Toggle, {
+					on: platforms[key] !== false,
+					label: p[1],
+					disabled: !!platBusy[key],
+					onChange: (v) => togglePlatform(key, v),
+				});
 			};
 			const chState = (id) => connRow(cx, id).state;
 			const chAction = (id) => h(ChannelAction, { id: id, cx: cx, busy: busy, status: status, startNapcat: startNapcat, restartService: restartService });
@@ -2705,9 +2792,9 @@ span.fy-mp-id{cursor:default}
 					h("div", { className: "fy-avatar" }, "🐟"),
 					h("div", { className: "fy-h1" }, "大肥鱼 · 私享版")),
 
-				// 状态条（置顶）：5 通道状态点 | 演练·真发 | 体检
+				// 状态条（置顶）：5 通道状态点 | 演练·真发 | 体检；ESP32 的开关态直接读 platforms.esp32
 				S(h(StatusBar, {
-					raw: cx.raw, status: status, selftest: selftest, busy: busy,
+					raw: cx.raw, platforms: platforms, status: status, selftest: selftest, busy: busy,
 					runSelftest: runSelftest, save: save, setStatus: setStatus,
 					refresh: loadLive, errs: Object.keys(softErr).map((k) => softErr[k]).concat(cx.err ? ["连接状态读取失败：" + cx.err] : []),
 				})),
@@ -2735,7 +2822,7 @@ span.fy-mp-id{cursor:default}
 					draft: draft, setDraft: setDraft, save: save,
 					state: chState("wechat"), toggle: platToggle("wechat"), action: chAction("wechat"), top: chTop("wechat"),
 				})),
-				S(h(Esp32Card)),
+				S(h(Esp32Card, { toggle: platToggle("esp32") })),
 
 				// 通用区：主人 / 大脑 / 音色
 				S(h(GeneralCards, {

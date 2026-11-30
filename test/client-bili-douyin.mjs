@@ -120,14 +120,23 @@ const norm = (rs) => ({
   calls: uniq(rs.flatMap((x) => x.calls)),
 })
 
+// 11-30 平台开关：`douyin.dm.startWithDsh` 并入 platforms.douyin 后退役，
+// 对比时从旧版一侧剔掉它（新版不该再有）。
+const RETIRED_KEYS = new Set(['douyinDmStartWithDsh'])
+const RETIRED_PATHS = new Set(['douyin.dm.startWithDsh'])
+const dropRetired = (arr) => arr.filter((k) => !RETIRED_KEYS.has(k) && !RETIRED_PATHS.has(k))
+
 for (const name of ['DouyinCard', 'BiliCard']) {
   // fill=3：开关全为 on；fill=0：全为 off / 数值 0（覆盖"不限"开关两个方向）
   const o = norm([await drive(OLD[name], 3), await drive(OLD[name], 0)])
+  const oLive = Object.assign({}, o, {
+    reads: dropRetired(o.reads), setKeys: dropRetired(o.setKeys), paths: dropRetired(o.paths),
+  })
   const n = norm([await drive(P[name], 3), await drive(P[name], 0)])
   assert.ok(o.paths.length >= 8, name + '：旧版 save 路径应有若干条：' + o.paths.length)
-  assert.deepEqual(n.reads, o.reads, name + '：渲染期读取的 draft 键集合应与旧版一致')
-  assert.deepEqual(n.setKeys, o.setKeys, name + '：setDraft 写入的键集合应与旧版一致')
-  assert.deepEqual(n.paths, o.paths, name + '：save 路径集合应与旧版一致')
+  assert.deepEqual(n.reads, oLive.reads, name + '：渲染期读取的 draft 键集合应与旧版一致（扣除退役键）')
+  assert.deepEqual(n.setKeys, oLive.setKeys, name + '：setDraft 写入的键集合应与旧版一致（扣除退役键）')
+  assert.deepEqual(n.paths, oLive.paths, name + '：save 路径集合应与旧版一致（扣除退役键）')
   assert.deepEqual(n.calls, o.calls, name + '：服务回调（启停/刷视频）应与旧版一致')
   console.log(`${name} ✓ reads=${n.reads.length} setKeys=${n.setKeys.length} savePaths=${n.paths.length} calls=${n.calls.length}`)
 }
@@ -139,9 +148,9 @@ for (const name of ['DouyinCard', 'BiliCard']) {
   assert.ok(!/fy-hint|fy-sw-desc|fy-sub|hint:/.test(code), 'B站/抖音卡与 FreeBrowse 代码里不应再有 fy-hint / fy-sw-desc / fy-sub / 卡片级 hint')
   assert.ok(!/0\s*=\s*不限/.test(code), '"0 = 不限" 句子应全部删除')
 
-  // toDraft 键集合不变：60 个
+  // toDraft 键集合：60 → 59（douyin.dm.startWithDsh 退役）
   const td = src.slice(src.indexOf('const toDraft = (c) => {'), src.indexOf('// proactive 保存'))
-  assert.equal([...td.matchAll(/^\s+(\w+): /gm)].length, 60, 'toDraft 键数应仍为 60')
+  assert.equal([...td.matchAll(/^\s+(\w+): /gm)].length, 59, 'toDraft 键数应为 59（退役 startWithDsh）')
 
   const full = { dykDanmaku: true, dykDyn: true, dykLike: false, dykCoin: true, dykImg: false, dykReplies: false, dykFish: false, dykFollow: true }
   const mk = (extra) => ({ draft: Object.assign({ shareOn: true, shareMinScore: 13, shareDaily: 3, douyinAt: false, douyinCount: 2, douyinShareDaily: 5 }, full, extra), setDraft() {}, save() {}, busy: '' })

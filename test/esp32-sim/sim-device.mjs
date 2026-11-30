@@ -173,6 +173,9 @@ export class SimDevice {
       autoHello = true,
       connectTimeoutMs = 5000,
       helloTimeoutMs = 5000,
+      // MCP：服务端发来的 {type:'mcp'} 请求自动按固件形状回包（initialize / tools/call），
+      // 并记进 mcpCalls，供形象包推送等场景断言顺序与参数。
+      autoMcp = true,
       logger = null,
     } = options
     if (typeof url !== 'string' || url.length === 0) {
@@ -185,6 +188,9 @@ export class SimDevice {
     this.extraHeaders = { ...headers }
     this.helloOverrides = hello
     this.autoHello = autoHello
+    this.autoMcp = autoMcp !== false
+    /** 收到的服务端 MCP 请求（按到达顺序）：{ at, method, id, name?, arguments? } */
+    this.mcpCalls = []
     this.connectTimeoutMs = Number(connectTimeoutMs)
     this.helloTimeoutMs = Number(helloTimeoutMs)
     this.logger = normalizeLogger(logger)
@@ -426,6 +432,52 @@ export class SimDevice {
     }
     this._push({ kind: 'json', at, json })
     this.logger.debug('←', JSON.stringify(json))
+    // 服务端 → 设备的 MCP 请求：固件会走 McpServer 并回 {type:'mcp'} 响应
+    // （protocol.cc:102-106 / mcp_server.cc:482-496）。这里按同一形状回包。
+    if (json && json.type === 'mcp' && json.payload && typeof json.payload === 'object') {
+      this._handleMcp(json.payload)
+    }
+  }
+
+  /** 记录并（默认）自动回包一条服务端 MCP 请求。只有带 id 的请求需要回包。 */
+  _handleMcp(payload) {
+    const method = typeof payload.method === 'string' ? payload.method : ''
+    const call = { at: Date.now(), method, id: payload.id, params: payload.params ?? null }
+    if (method === 'tools/call') {
+      call.name = payload.params?.name ?? ''
+      call.arguments = payload.params?.arguments ?? null
+    }
+    this.mcpCalls.push(call)
+
+    if (!this.autoMcp || payload.id === undefined || payload.id === null) return
+    const send = (body) => { Promise.resolve(this.sendJson(body)).catch(() => {}) }
+    if (method === 'initialize') {
+      send({
+        type: 'mcp',
+        payload: {
+          jsonrpc: '2.0',
+          id: payload.id,
+          result: {
+            protocolVersion: '2024-11-05',
+            capabilities: { tools: {} },
+            serverInfo: { name: 'sim-xiaozhi', version: '0.0.0' },
+          },
+        },
+      })
+      return
+    }
+    if (method === 'tools/call') {
+      send({
+        type: 'mcp',
+        payload: {
+          jsonrpc: '2.0',
+          id: payload.id,
+          result: { content: [{ type: 'text', text: JSON.stringify({ ok: true }) }], isError: false },
+        },
+      })
+      return
+    }
+    send({ type: 'mcp', payload: { jsonrpc: '2.0', id: payload.id, error: { code: -32601, message: 'method not found: ' + method } } })
   }
 
   _push(entry) {

@@ -5,7 +5,8 @@
 // 2. 启动抛错 → status.ok=true、running=false、lastError 脱敏且不含 token；
 // 3. 设备注册 / 实时 state / close 注销；stop 幂等；
 // 4. status 字段形状（otaUrl、token、asrAvailable 真假两例）；
-// 5. log 无 channelLog 返回空、有 channelLog 时透传 device/limit。
+// 5. log 无 channelLog 返回空、有 channelLog 时透传 device/limit；
+// 6. 热开关：isEnabled 是唯一权威、reconcile 拉起/停止/幂等、未注入时向后兼容。
 //
 // 全部使用 fake gateway / fake session / fake 配置；不联网、不写真实 ~/.dsh 配置。
 import test from 'node:test'
@@ -461,5 +462,108 @@ test('status：未注入 getPipelineHealth 时无 pipeline 字段，asrAvailable
   const status = host.status()
   assert.equal('pipeline' in status, false)
   assert.equal(status.asrAvailable, false)
+  await host.stop()
+})
+
+// ── A5：热开关（平台开关是唯一权威）────────────────────────────────────────
+test('isEnabled=false：压过 esp32.enabled=true，start 不启动且 status.enabled=false', async () => {
+  const { factory, state } = makeFakeGateway()
+  const host = createEsp32Host({
+    getConfig: makeConfig({ enabled: true }),
+    createGateway: factory,
+    createSession: makeFakeSessionFactory().factory,
+    isEnabled: () => false,
+  })
+  const result = await host.start()
+  assert.deepEqual(result, { started: false, enabled: false })
+  assert.equal(state.starts, 0)
+  const status = host.status()
+  assert.equal(status.enabled, false)
+  assert.equal(status.running, false)
+})
+
+test('reconcile：开关 false→true 拉起网关', async () => {
+  let on = false
+  const { factory, state } = makeFakeGateway()
+  const host = createEsp32Host({
+    // 配置里 enabled:false：证明 reconcile 只认 isEnabled
+    getConfig: makeConfig({ enabled: false }),
+    createGateway: factory,
+    createSession: makeFakeSessionFactory().factory,
+    isEnabled: () => on,
+  })
+  assert.deepEqual(await host.reconcile(), { running: false, enabled: false })
+  assert.equal(state.starts, 0)
+
+  on = true
+  assert.deepEqual(await host.reconcile(), { running: true, enabled: true })
+  assert.equal(state.starts, 1)
+  const status = host.status()
+  assert.equal(status.enabled, true)
+  assert.equal(status.running, true)
+  await host.stop()
+})
+
+test('reconcile：开关 true→false 停止网关', async () => {
+  let on = true
+  const { factory, state } = makeFakeGateway()
+  const host = createEsp32Host({
+    // 配置里 enabled:true：证明关停同样只认 isEnabled
+    getConfig: makeConfig({ enabled: true }),
+    createGateway: factory,
+    createSession: makeFakeSessionFactory().factory,
+    isEnabled: () => on,
+  })
+  assert.deepEqual(await host.reconcile(), { running: true, enabled: true })
+  assert.equal(state.starts, 1)
+
+  on = false
+  assert.deepEqual(await host.reconcile(), { running: false, enabled: false })
+  assert.equal(state.stops, 1)
+  const status = host.status()
+  assert.equal(status.enabled, false)
+  assert.equal(status.running, false)
+})
+
+test('reconcile 幂等：连续 / 并发调用不重复启动、不重复停止', async () => {
+  let on = true
+  const { factory, state } = makeFakeGateway()
+  const host = createEsp32Host({
+    getConfig: makeConfig(),
+    createGateway: factory,
+    createSession: makeFakeSessionFactory().factory,
+    isEnabled: () => on,
+  })
+
+  const started = await Promise.all([host.reconcile(), host.reconcile(), host.reconcile()])
+  assert.ok(started.every((r) => r.running === true && r.enabled === true))
+  assert.equal(state.starts, 1)
+  assert.deepEqual(await host.reconcile(), { running: true, enabled: true })
+  assert.equal(state.starts, 1, '已开再 reconcile 不得重复启动')
+
+  on = false
+  await Promise.all([host.reconcile(), host.reconcile(), host.reconcile()])
+  assert.equal(state.stops, 1, '并发关停只停一次')
+  await host.reconcile()
+  assert.equal(state.stops, 1, '已关再 reconcile 不得重复停止')
+  assert.equal(host.status().running, false)
+})
+
+test('未传 isEnabled：reconcile 仍按 esp32.enabled 判断（向后兼容）', async () => {
+  const cfg = { enabled: false, port: 8765, publicHost: '192.168.1.20', token: TOKEN }
+  const { factory, state } = makeFakeGateway()
+  const host = createEsp32Host({
+    getConfig: () => ({ esp32: cfg }),
+    createGateway: factory,
+    createSession: makeFakeSessionFactory().factory,
+  })
+  assert.deepEqual(await host.reconcile(), { running: false, enabled: false })
+  assert.equal(state.starts, 0)
+
+  cfg.enabled = true
+  assert.deepEqual(await host.reconcile(), { running: true, enabled: true })
+  assert.equal(state.starts, 1)
+  assert.equal(host.status().enabled, true)
+  assert.equal(host.status().running, true)
   await host.stop()
 })

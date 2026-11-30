@@ -59,6 +59,14 @@ const RESPONSES = {
     }],
     lastError: 'connect ECONNREFUSED 127.0.0.1:8765',
   },
+  '/dsh-feiyu/api/esp32/avatar': {
+    ok: true,
+    packs: [
+      { packId: 'assets-0123456789abcdef', name: 'Hiyori 示例', sizeBytes: 2874311, emotions: 21, missing: [], createdAt: 1731400000000, spec: { width: 120, height: 120, fps: 12 }, kept: ['srmodels'], ok: true, warnings: [] },
+      { packId: 'assets-fedcba9876543210', name: '坏包', sizeBytes: 10, emotions: 0, missing: ['neutral'], createdAt: 1731400000001, ok: false, error: '形象包缺少 srmodels：推上去唤醒词会失效', warnings: [] },
+    ],
+    ffmpeg: { found: false, path: '' },
+  },
   '/dsh-feiyu/api/esp32/log?device=aa%3Abb%3Acc&limit=20': {
     ok: true, device: 'aa:bb:cc', limit: 20,
     rows: [
@@ -253,7 +261,8 @@ for (const [id, label, on] of [['fy-ch-bili', 'B站', true], ['fy-ch-douyin', '�
   assert.equal(sw[0].props['aria-label'], label)
   assert.equal(hasCls(sw[0], 'on'), on, label + ' 初始态')
 }
-assert.equal(headSwitch('fy-esp32').length, 0, 'ESP32 卡头不加平台开关')
+assert.equal(headSwitch('fy-esp32').length, 1, 'ESP32 卡头也有平台开关')
+assert.equal(headSwitch('fy-esp32')[0].props['aria-label'], '小智 ESP32')
 const allSwitches = collect(tree, (n) => String(n.props.className || '').includes('fy-switch'))
 assert.equal(allSwitches.length, 31 + 8 + 1 - 1, '全页开关 39 个（旧 40：31 + 8 个「不限」+ QQ 日上限「不限」；干跑开关换成 演练|真发 Segmented 少 1）')
 
@@ -312,6 +321,29 @@ const keyAfter = inputsOf(tree).find((n) => n.props.type === 'password' && !['SE
 assert.equal(keyAfter.props.value, '', '保存后 Key 输入框应清空')
 assert.ok(String(keyAfter.props.placeholder).includes('已配置'), '保存后应显示已配置')
 
+// ── ESP32 形象行（B6）：包下拉 + 推送；坏包不可选，推送只发一次 POST ──────────
+{
+  const avSel = collect2(tree, (n) => n.type === 'select' && n.props['aria-label'] === 'avatar-pack')[0]
+  assert.ok(avSel, 'ESP32 卡片缺少形象包下拉')
+  assert.deepEqual((avSel.props.children || []).map((o) => o.props.value), ['assets-0123456789abcdef', 'assets-fedcba9876543210'])
+  assert.equal(avSel.props.children[1].props.disabled, true, '坏包应不可选')
+  assert.equal(avSel.props.value, 'assets-0123456789abcdef', '默认选中第一个可用包')
+  assert.ok(String(avSel.props.title).includes('21/21 情绪'), '包详情应在 title 里：' + avSel.props.title)
+
+  const avBtn = () => collect2(tree, (n) => n.type === 'button' && (n.children || []).includes('推送到设备'))[0]
+  assert.ok(avBtn(), '缺少「推送到设备」按钮')
+  assert.ok(!avBtn().props.disabled, '设备在线时按钮可点')
+  assert.ok(String(avBtn().props.title).includes('重启'), '重启说明应在 title 里，不加段落文字')
+  fetchPosts = []
+  await avBtn().props.onClick()
+  await rerender()
+  const avPost = fetchPosts.filter((p) => p.url === '/dsh-feiyu/api/esp32/avatar/push').pop()
+  assert.ok(avPost, '点击推送应 POST /esp32/avatar/push')
+  assert.deepEqual(JSON.parse(avPost.body), { packId: 'assets-0123456789abcdef' }, '推送只带 packId（设备省略 = 唯一在线）')
+  assert.equal(fetchPosts.filter((p) => p.url === '/dsh-feiyu/api/esp32/avatar/push').length, 1, '一次点击只发一次 POST')
+  assert.ok(allText(tree).includes('已推送'), '推送成功后应用回执')
+}
+
 // ── ESP32 卡片空状态：未启用 + 无设备，不能崩 ───────────────────────────────
 RESPONSES['/dsh-feiyu/api/esp32/status'] = {
   ok: true, enabled: false, running: false, address: null, publicHost: null,
@@ -332,8 +364,38 @@ for (let pass = 0; pass < 12; pass++) {
 }
 const emptyText = allText(emptyTree)
 assert.ok(!JSON.stringify(emptyTree).includes('载入失败'), '空状态不该走到错误态')
-for (const must of ['未启用', '未配置']) {
-  assert.ok(emptyText.includes(must), 'ESP32 空状态缺少：' + must)
+// 11-30：卡头不再用「未启用」文字标签（开关本身表达启停），空状态只剩 token 的「未配置」
+assert.ok(emptyText.includes('未配置'), 'ESP32 空状态缺少：未配置')
+assert.ok(!emptyText.includes('未启用'), 'ESP32 卡不该再出现「未启用」文字')
+assert.equal(headSwitch('fy-esp32').length, 1, 'ESP32 空状态也要有卡头开关')
+
+// 设备离线：有包但推送按钮置灰，原因在 title
+{
+  const offBtn = collect(emptyTree, (n) => n.type === 'button' && (n.children || []).includes('推送到设备'))[0]
+  assert.ok(offBtn, '离线时仍应显示「推送到设备」（只是置灰）')
+  assert.equal(offBtn.props.disabled, true, '设备离线时按钮必须置灰')
+  assert.ok(String(offBtn.props.title).includes('设备需在线'), '离线原因应在 title 里')
+}
+
+// 还没有产物：空态文字，不渲染下拉/按钮
+{
+  const saved = RESPONSES['/dsh-feiyu/api/esp32/avatar']
+  RESPONSES['/dsh-feiyu/api/esp32/avatar'] = { ok: true, packs: [], ffmpeg: { found: false, path: '' } }
+  state.length = 0
+  effects.length = 0
+  let noPackTree = null
+  for (let pass = 0; pass < 12; pass++) {
+    hookIndex = 0
+    dirty = false
+    noPackTree = Component({ close: () => {} })
+    await flush()
+    await flush()
+    if (!dirty) break
+  }
+  assert.ok(allText(noPackTree).includes('还没有形象包'), '没有产物时应是空态')
+  assert.ok(!collect(noPackTree, (n) => n.type === 'select' && n.props['aria-label'] === 'avatar-pack').length, '空态不渲染下拉')
+  assert.ok(!collect(noPackTree, (n) => n.type === 'button' && (n.children || []).includes('推送到设备')).length, '空态不渲染推送按钮')
+  RESPONSES['/dsh-feiyu/api/esp32/avatar'] = saved
 }
 
 // ── ESP32 云端 ASR/TTS 配置块：有 providers 数据时动态渲染 ───────────────────
@@ -635,18 +697,21 @@ assert.equal(CT.deriveConnections(null).length, 5, '空输入不抛错')
   assert.ok(allText(tree).includes('已切真发：弹幕/动态/点赞/评论/群聊/说说/音频都会真的发出去'), '切真发 toast')
   assert.ok(hasCls(segOpt('真发'), 'on'))
 
-  // 平台启用开关（卡头）：同旧开关的保存 + 重启语义
+  // 平台启用开关（卡头）：只发一次 POST /platforms（契约 §2）
   fetchPosts.length = 0
   await headSwitch('fy-wechat')[0].props.onClick()
   await rerender()
-  const platPost = fetchPosts.find((p) => p.url === '/dsh-feiyu/api/config' && String(p.body).includes('platforms'))
-  assert.deepEqual(JSON.parse(platPost.body), { platforms: { bilibili: true, qq: true, wechat: true, douyin: true } }, '微信开关 POST platforms 整段')
-  assert.deepEqual(JSON.parse(fetchPosts.find((p) => p.url === '/dsh-feiyu/api/services').body), { target: 'wechat', action: 'start' }, '微信开 → 启动服务')
-  assert.ok(allText(tree).includes('已开启：微信') || fetchPosts.length >= 2, '开启 toast')
+  const platPosts = fetchPosts.filter((p) => p.url === '/dsh-feiyu/api/platforms')
+  assert.equal(platPosts.length, 1, '开关切换只发一次 /platforms')
+  assert.deepEqual(JSON.parse(platPosts[0].body), { key: 'wechat', on: true }, '微信开 → {key,on}')
+  assert.ok(!fetchPosts.some((p) => p.url === '/dsh-feiyu/api/config'), '不再写 /api/config')
+  assert.ok(!fetchPosts.some((p) => p.url === '/dsh-feiyu/api/services'), '不再调 /services 重启')
+  assert.ok(allText(tree).includes('已开启：微信'), '开启 toast')
   fetchPosts.length = 0
   await headSwitch('fy-ch-bili')[0].props.onClick()
   await rerender()
-  assert.ok(fetchPosts.some((p) => p.url === '/dsh-feiyu/api/config' && String(p.body).includes('"bilibili":false')), 'B站开关写 platforms.bilibili=false')
+  const biliPost = fetchPosts.find((p) => p.url === '/dsh-feiyu/api/platforms')
+  assert.deepEqual(JSON.parse(biliPost.body), { key: 'bilibili', on: false }, 'B站关 → {key:on:false}')
   assert.ok(!fetchPosts.some((p) => p.url === '/dsh-feiyu/api/services'), 'B站/抖音开关不重启服务')
 
   // 卡头动作：QQ 网关 / 重启 QQ / 重启微信（走 /services）
@@ -851,4 +916,4 @@ assert.equal(CT.deriveConnections(null).length, 5, '空输入不抛错')
   assert.ok(!/\.fy-field\{flex-wrap:nowrap\}/.test(css), '.fy-field 允许换行')
 }
 
-console.log('client-render ✓  渲染通过：状态条 + 5 通道卡（卡头平台开关/动作）· 通用区 · 自由度区 · 大脑（LLM）卡片 · ESP32 卡片（正常态 + 空状态）· 连接状态（4 夹具 + 降级 + 登录状态机）· 请求', fetchCalls.length, '次')
+console.log('client-render ✓  渲染通过：状态条 + 5 通道卡（卡头平台开关/动作）· 通用区 · 自由度区 · 大脑（LLM）卡片 · ESP32 卡片（正常态 + 空状态 + 形象行推送）· 连接状态（4 夹具 + 降级 + 登录状态机）· 请求', fetchCalls.length, '次')

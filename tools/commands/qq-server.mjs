@@ -30,7 +30,7 @@ import { tickMood } from '../lib/mood.mjs'
 import { generateStickerImage } from '../lib/imggen.mjs'
 import { availableTags } from '../lib/stickers.mjs'
 import * as brain from '../brain/index.mjs'
-import * as wechatTail from '../brain/wechat-tail.mjs'
+import { platformOn } from '../lib/platforms.mjs'
 import { execFile, spawnSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -145,7 +145,9 @@ export async function run(argv = []) {
   // 账本：每 10 分钟刷一版（persona 的【账本】块读这份缓存，同步、不打网络）
   if (cfg.ledger?.enabled !== false) startBriefRefresher(10, (m) => console.log('[feiyu] ' + m))
   const QQ = cfg.qq ?? {}
-  if (!QQ.enabled) { logErr('✗ qq.enabled=false —— 先在 feiyu.config.json 开 qq.enabled'); process.exit(1) }
+  // 平台开关是唯一权威（契约 §1）；旧的 qq.enabled 已在迁移时并入 platforms.qq。
+  // 这里是第二道闸门：防的是绕过 tools/feiyu.mjs 直接跑本文件的情况。
+  if (!platformOn(config(), 'qq')) { logErr('✗ QQ 平台开关关着（feiyu.config.json → platforms.qq = false）'); process.exit(3) }
   if (!llm.apiKey()) { logErr('✗ 没有 LLM API key（设环境变量 DEEPSEEK_API_KEY，或填 llm.api_key）'); process.exit(1) }
   try { const n = memory.sweepEpisodes(); if (n) log(`[qq] 记忆归档：${n} 条 90 天前的旧事件移入 *.archive.jsonl`) } catch {}
   const NAPCAT = (QQ.napcat_http || 'http://127.0.0.1:3000').replace(/\/+$/, '')
@@ -783,7 +785,6 @@ export async function run(argv = []) {
         intents: brain.intents.stats(),
         backlog: brain.event.backlog(),
         today: brain.metrics.today(),
-        wechatTail: wechatTail.autoStatus(),
       }
     } catch (e) { return { error: String(e?.message || e) } }
   }
@@ -805,21 +806,6 @@ export async function run(argv = []) {
           setInterval(() => { void warmQuoteIndex(40) }, 10 * 60_000)
         }
       } catch (e) { logErr('[qq] 引用索引预热失败：' + (e?.message ?? e)) }
-    })()
-    // 辅助服务监工（10-27）：抖音私信陪聊崩了没人管 —— 09:46 起过一次，之后一整天没进程，
-    // 主人发的私信一条都没回。qq-server 是唯一常驻体，所以让它探活+拉起（带退避），
-    // 顺带每 autoMin 分钟跑一次 B站 自己作品评论巡检（"有新评论就自己去回"）。
-    void (async () => {
-      try {
-        // 注意：文件名不能叫 aux.mjs —— AUX 是 Windows 的保留设备名，Win32 打开它一律报"找不到路径"，
-        // 动态 import 会静默失败（aux.mjs 时代监工从没真正启动过，抖音私信崩了没人管就是这个）。
-        const { ensureDouyinDm, ensureBiliOwnReply, superviseAux } = await import('../lib/auxsvc.mjs')
-        const dm = await ensureDouyinDm({ force: true })
-        log(`[aux] 抖音私信：${dm.alive ? (dm.started ? `已拉起 PID ${dm.pid}` : '本来就在跑') : (dm.skipped || dm.backedOff ? '跳过（' + (dm.skipped || '退避中') + '）' : '没活')}`)
-        superviseAux()
-        log('[aux] 监工已挂上：每 90s 探抖音私信 + B站 自己作品评论巡检')
-        setTimeout(() => { void ensureBiliOwnReply().then((r) => { if (r.ran) log('[aux] B站 首轮巡检：' + (r.out || '无新评论')) }) }, 20_000)
-      } catch (e) { logErr('[aux] 监工启动失败：' + (e?.message ?? e)) }
     })()
   })
 
@@ -1323,110 +1309,6 @@ export async function run(argv = []) {
   setTimeout(() => { void runDuePromises('醒来补做') }, 25_000)
   setInterval(() => { void runDuePromises('tick') }, 60_000)
 
-  // ── 脑的心跳（v3 S1）──────────────────────────────────────────────
-  // 60 秒一次：消费 inbox、意图 catchUp（补做昨天没做的）、报告该不该巩固。
-  // 巩固要调 LLM，**不在这个进程里做** —— spawn 一个子进程，别把事件循环钉住
-  // （douyin-dm-server.mjs:32 那条注释就是上一次的教训：execFileSync 钉了 40~180 秒）。
-  let brainConsolidating = false
-  // L8 闹钟：只在 qq-owner 通道投递；send 成功才算 delivered（catchUpAsync 会等结果再落账）。
-  let brainAlarmBusy = false
-  async function deliverAlarm(payload) {
-    const ch = String(payload?.alarm?.channel || 'qq-owner')
-    if (!/^qq(-owner)?$/i.test(ch)) return false
-    const ownerQQ = String(config().owner?.qq || '')
-    if (!ownerQQ) return false
-    const ok = await send('send_private_msg', { user_id: Number(ownerQQ), message: [{ type: 'text', data: { text: String(payload?.text || '') } }] })
-    if (ok) {
-      try { memory.remember('qq', `qq:${ownerQQ}`, ownerQQ, 'assistant', String(payload?.text || ''), { kind: 'push' }) } catch {}
-    }
-    return ok
-  }
-  try { brain.configure(config()) } catch {}
-  // 微信跟读（v4 §5.2）：常驻在本进程，默认每 15s 一轮，跟完立刻 ingest 进 L1。
-  // 以前只有手动 `brain wechat-tail`，忘了起就把"微信记忆"停在旧游标；现在 qq-server 在
-  // 就在跟。不想让它跟：brain.wechat.autoTail=false（或 mode=off / source≠tail）。
-  try {
-    const wt = wechatTail.autoStart({ log: (m) => log(m) })
-    if (wt.started) log(`[qq] 📱 微信跟读已启动（每 ${Math.round(wt.every / 1000)}s）`)
-    else log(`[qq] 📱 微信跟读未启动：${wt.reason}`)
-  } catch (e) { logErr('[qq] 微信跟读启动失败：' + (e?.message ?? e)) }
-  setInterval(() => {
-    try {
-      const t = brain.tick()
-      if (!brainAlarmBusy) {
-        brainAlarmBusy = true
-        brain.alarms.catchUpAsync({ now: Date.now(), deliver: deliverAlarm })
-          .then((r) => {
-            const n = r.delivered.length + r.patrol.length
-            if (n) log(`[qq] ⏰ 闹钟投递 ${r.delivered.length} 条 · 巡更 ${r.patrol.length} 条`)
-          })
-          .catch((e) => logErr('[qq] 闹钟投递失败：' + (e?.message ?? e)))
-          .finally(() => { brainAlarmBusy = false })
-      }
-      if (t.catchUp?.missed?.length) log(`[qq] 🧠 有 ${t.catchUp.missed.length} 件答应过的事彻底错过了（转 missed）`)
-      if (t.catchUp?.doing?.length) log(`[qq] 🧠 补做 ${t.catchUp.doing.length} 件欠着的事：${t.catchUp.doing.map((x) => x.object).join('，')}`)
-      // 夜间任务优先：nightly 自己按 order 跑 consolidate，不再单独起一个巩固子进程。
-      const nightlyOn = config().brain?.nightly?.enabled !== false
-      const nightlyDue = nightlyOn ? t.shouldNightly : false
-      if ((nightlyDue || (t.shouldConsolidate && !nightlyOn)) && !brainConsolidating) {
-        brainConsolidating = true
-        const args = nightlyDue ? ['brain', 'nightly', '--catch-up'] : ['brain', 'consolidate']
-        log(nightlyDue ? '[qq] 🧠 夜间任务到点 → 起子进程（日故事 → 月志 → 复习 → 巩固 → 梦境 → 词典/话题 → KAG）' : '[qq] 🧠 该巩固了 → 起子进程（不阻塞聊天）')
-        try {
-          const p = spawn(process.execPath, [path.join(FEiyuRoot(), 'tools', 'feiyu.mjs'), ...args], { detached: true, stdio: 'ignore', windowsHide: true })
-          p.on('exit', () => { brainConsolidating = false })
-          p.on('error', () => { brainConsolidating = false })
-          p.unref()
-        } catch { brainConsolidating = false }
-      }
-    } catch (e) { logErr('[qq] 脑心跳异常：' + (e?.message ?? e)) }
-  }, 60_000)
-
-  // ── 身体/工具协议（11-01）：脑出任务，这里认领并异步执行 ──────────────────
-  // 铁律：kind 必须白名单、args 必须是数组逐项透传（绝不拼 shell）；执行结果回写 task-log
-  // 并作为一条 action 事件进脑 —— "做了但没留痕"等于没做。
-  let taskBusy = false
-  async function pollTasks() {
-    if (taskBusy) return
-    const cfgTask = config().brain?.task || {}
-    if (cfgTask.enabled === false) return
-    taskBusy = true
-    try {
-      const maxN = Math.max(1, Number(cfgTask.maxPerTick) || 1)
-      for (let i = 0; i < maxN; i++) {
-        const c = brain.taskqueue.claim(`qq-server:${process.pid}`)
-        if (!c.ok) break
-        const task = c.task
-        const argv = brain.taskqueue.argvOf(task)
-        if (!argv) {
-          brain.taskqueue.complete(task.id, { ok: false, error: 'unknown-kind' })
-          continue
-        }
-        log(`[qq] 🧰 认领任务 ${task.id}：${argv.join(' ')}`)
-        let out = ''
-        let ok = false
-        try {
-          out = await runCliAsync(argv, Number(task.ttlMs) || 30 * 60_000)
-          ok = true
-        } catch (e) {
-          out = String(e?.message || e)
-        }
-        brain.taskqueue.complete(task.id, { ok, result: String(out).slice(-1200), error: ok ? '' : String(out).slice(-300) })
-        try {
-          brain.onEvent({
-            proc: 'qq-server', platform: 'tools', chatId: 'tools', userId: 'self', role: 'assistant',
-            text: `[任务 ${task.kind} ${ok ? '做完了' : '没做成'}] ${String(task.note || '').slice(0, 80)}`,
-            act: 'action',
-          })
-        } catch {}
-      }
-    } catch (e) { logErr('[qq] 任务轮询异常：' + (e?.message ?? e)) }
-    finally { taskBusy = false }
-  }
-  if ((config().brain?.task?.enabled ?? true) !== false) {
-    setInterval(() => { void pollTasks() }, Math.max(5, Number(config().brain?.task?.pollSec) || 20) * 1000)
-    setTimeout(() => { void pollTasks() }, 8_000)
-  }
 
   // ── 群聊自主插话引擎（10-25）：不等 @，她看着群聊气氛自己决定要不要接话 ──────────
   // 原则：话题在场才开口（recentSec 内有人说话）+ 不抢话（minQuietSec）+ 概率 + 每群日额。
