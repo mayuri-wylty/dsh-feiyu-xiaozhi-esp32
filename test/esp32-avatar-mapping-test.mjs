@@ -35,6 +35,10 @@ test('GIF_SPEC 与契约 §5.1 一致且已冻结', () => {
     maxBytesPerGif: 131072,
     maxTotalBytes: 2831155,
     durationMs: [2000, 3000],
+    // 取景默认值不参与固件契约，但随 spec 一起下发，方便映射文件覆盖
+    zoom: 1,
+    xOffset: 0,
+    yOffset: 0,
   })
   assert.ok(Object.isFrozen(GIF_SPEC))
   assert.ok(Object.isFrozen(GIF_SPEC.durationMs))
@@ -120,6 +124,72 @@ test('spec.colors 越界返回一条 error', () => {
   assert.equal(res.ok, false)
   assert.equal(res.errors.length, 1, res.errors.join('；'))
   assert.match(res.errors[0], /colors/)
+})
+
+test('spec.durationMs 写错（数字 / 超范围 / 倒序）各一条 error', () => {
+  for (const bad of [4000, [500, 20000], [3000, 2000], [2000], 'x']) {
+    const raw = exampleRaw()
+    raw.spec.durationMs = bad
+    const res = validateMapping(raw)
+    assert.equal(res.ok, false, `durationMs=${JSON.stringify(bad)} 应被拒绝`)
+    assert.equal(res.errors.length, 1, res.errors.join('；'))
+    assert.match(res.errors[0], /spec\.durationMs/)
+  }
+})
+
+test('spec.zoom / xOffset / yOffset：越界或非数字各一条 error', () => {
+  for (const [key, bad] of [
+    ['zoom', 0], ['zoom', 20], ['zoom', '2'], ['zoom', null],
+    ['xOffset', 5000], ['xOffset', NaN], ['yOffset', -2000], ['yOffset', '10'],
+  ]) {
+    const raw = exampleRaw()
+    raw.spec[key] = bad
+    const res = validateMapping(raw)
+    assert.equal(res.ok, false, `${key}=${JSON.stringify(bad)} 应被拒绝`)
+    assert.equal(res.errors.length, 1, res.errors.join('；'))
+    assert.match(res.errors[0], new RegExp(`spec\\.${key}`))
+  }
+
+  const ok = exampleRaw()
+  ok.spec.zoom = 2.5
+  ok.spec.xOffset = -30
+  ok.spec.yOffset = 80
+  const res = validateMapping(ok)
+  assert.equal(res.ok, true, res.errors.join('；'))
+  assert.equal(res.mapping.spec.zoom, 2.5)
+  assert.equal(res.mapping.spec.xOffset, -30)
+})
+
+test('motionIndex：非负整数通过，负数 / 小数 / 字符串报错', () => {
+  const ok = exampleRaw()
+  ok.emotions.happy.motionIndex = 2
+  const res = validateMapping(ok)
+  assert.equal(res.ok, true, res.errors.join('；'))
+  assert.equal(res.mapping.emotions.happy.motionIndex, 2)
+
+  for (const bad of [-1, 1.5, '0']) {
+    const raw = exampleRaw()
+    raw.emotions.happy.motionIndex = bad
+    const badRes = validateMapping(raw)
+    assert.equal(badRes.ok, false, `motionIndex=${JSON.stringify(bad)} 应被拒绝`)
+    assert.match(badRes.errors[0], /motionIndex/)
+  }
+})
+
+test('loadMapping 把缺键警告带出来（render / pack 要打印并写进清单）', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-avatar-map-warn-'))
+  try {
+    const raw = exampleRaw()
+    delete raw.emotions.sleepy
+    const file = path.join(dir, 'emotions.json')
+    fs.writeFileSync(file, JSON.stringify(raw))
+
+    const loaded = loadMapping(file)
+    assert.equal(loaded.warnings.length, 1, loaded.warnings.join('；'))
+    assert.ok(loaded.warnings[0].includes('sleepy'))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('resolveEmotion：未知 / 缺失名字回退 neutral', () => {

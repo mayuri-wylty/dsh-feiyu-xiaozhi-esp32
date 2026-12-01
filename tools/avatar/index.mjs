@@ -18,6 +18,7 @@ import { FIRMWARE_EMOTIONS } from '../../lib/esp32/contracts.js'
 import { GIF_SPEC, loadMapping } from './mapping.mjs'
 import { buildAssetsBin, parseAssetsBin, replaceEntries, MAX_PACK_BYTES } from './pack.mjs'
 import { checkGif, inspectGif } from './gif-check.mjs'
+import { gifDigests, readFramesMode, sha256Hex, staleEmotions } from './fingerprint.mjs'
 import { resolveFfmpeg } from './encode.mjs'
 import {
   DEFAULT_AVATAR_ROOT,
@@ -131,7 +132,9 @@ export async function pack(options = {}) {
   const distDir = path.join(root, 'dist')
   fs.mkdirSync(distDir, { recursive: true })
 
-  const warnings = []
+  // 映射缺键（回退 neutral）要跟本包的警告一起写进清单，面板与 status 都能看到。
+  const warnings = [...(mapping.warnings || [])]
+  for (const warning of mapping.warnings || []) log(`[pack] ! ${warning}`)
   let stockBuffer = null
   let stockSource = null
   const useSynthetic = stock === 'synthetic' || options.syntheticStock === true
@@ -179,6 +182,16 @@ export async function pack(options = {}) {
 
   const parsedStock = parseAssetsBin(stockBuffer)
   if (!parsedStock.ok) throw new Error(`底包不是有效的 assets.bin：${parsedStock.reason}`)
+
+  // --shape 渲染的是几何占位图形（只为验证链路）。打进真实底包会推上真机，
+  // 设备上就只剩色块 —— 必须拦住，只允许配合成底包。
+  const framesMode = readFramesMode(path.join(root, 'frames'))
+  if (framesMode === 'shape' && stockSource.type !== 'synthetic') {
+    throw new Error(
+      '当前 frames/ 来自 avatar render --shape（几何占位图形），不能打进真实底包。\n' +
+        '请先运行 node tools/feiyu.mjs avatar render（不带 --shape）重新渲染，再 pack。',
+    )
+  }
 
   // 真实底包留一份 dist/stock.bin 用于回滚；合成底包单独放 stock.synthetic.bin，绝不混用。
   const stockCopy = path.join(distDir, stockSource.type === 'synthetic' ? 'stock.synthetic.bin' : 'stock.bin')
@@ -315,13 +328,19 @@ export async function pack(options = {}) {
     sha256,
     createdAt: Date.now(),
     spec: manifestSpec(spec),
-    emotions: FIRMWARE_EMOTIONS.map((name) => ({
-      name,
-      bytes: gifBuffers.get(name)?.length ?? 0,
-    })),
+    // 每个 GIF 的 SHA-256：重渲染后没重新 pack 时，面板/status 靠它认出旧包。
+    emotions: FIRMWARE_EMOTIONS.map((name) => {
+      const buffer = gifBuffers.get(name)
+      return {
+        name,
+        bytes: buffer?.length ?? 0,
+        sha256: buffer ? sha256Hex(buffer) : null,
+      }
+    }),
     kept: importantKept(merged.kept),
     missing,
     stockSource: stockSource.type,
+    framesMode,
     warnings,
   }
   const manifestFile = path.join(distDir, 'manifest.json')
@@ -349,13 +368,14 @@ export async function pack(options = {}) {
     kept: merged.kept,
     missing,
     stockSource,
+    framesMode,
     manifest,
     warnings,
   }
 }
 
 /** 读 manifest 并核对包文件（status 用）。 */
-function inspectPack(distDir) {
+function inspectPack(distDir, gifRoot) {
   const manifestFile = path.join(distDir, 'manifest.json')
   const base = { present: false, ok: false, manifestFile, manifest: null, warnings: [], issues: [] }
   let manifest
@@ -391,6 +411,16 @@ function inspectPack(distDir) {
   if (manifest.stockSource === 'synthetic') {
     issues.push('合成底包（--synthetic-stock）只能验证流水线，禁止推送到真机')
   }
+  if (manifest.framesMode === 'shape') {
+    issues.push('这个包是用 --shape 占位帧打的，设备上只会显示色块，不能推送')
+  }
+  // 打包后又重渲染/重编码过：包里的 GIF 已经不是当前 gif/ 目录的内容，必须重新 pack。
+  const { stale } = staleEmotions(emotions, gifRoot ? gifDigests(gifRoot) : new Map())
+  if (stale.length) {
+    issues.push(
+      `形象包已过期：打包后 ${stale.length} 个 GIF 有改动（${stale.slice(0, 5).join('、')}${stale.length > 5 ? '…' : ''}），重新 pack`,
+    )
+  }
   return {
     present: true,
     ok: issues.length === 0,
@@ -408,9 +438,11 @@ function inspectPack(distDir) {
       missing,
       kept: manifest.kept,
       stockSource: manifest.stockSource,
+      framesMode: manifest.framesMode || 'unknown',
     },
     sizeBytes,
     sha256,
+    stale,
     issues,
     warnings: Array.isArray(manifest.warnings) ? manifest.warnings : [],
   }
@@ -418,28 +450,46 @@ function inspectPack(distDir) {
 
 /**
  * status 汇总（纯读盘，不联网）。
- * @param {{root?:string, cfg?:object, lockFile?:string, spec?:object, ffmpeg?:string}} [options]
+ * @param {{root?:string, cfg?:object, lockFile?:string, mappingPath?:string, spec?:object, ffmpeg?:string}} [options]
+ *   mappingPath：与 render / encode 用同一份映射（自定义 spec 时不能拿默认值去校验 GIF）
  */
 export function statusReport(options = {}) {
   const {
     root = DEFAULT_AVATAR_ROOT,
     cfg = config(),
     lockFile = VENDOR_LOCK_FILE,
+    mappingPath = DEFAULT_MAPPING,
   } = options
   const cacheDir = path.join(root, 'cache')
   const gifRoot = path.join(root, 'gif')
   const distDir = path.join(root, 'dist')
 
+  let spec = { ...GIF_SPEC }
+  let mappingWarnings = []
+  try {
+    const mapping = loadMapping(mappingPath)
+    spec = { ...spec, ...mapping.spec }
+    mappingWarnings = mapping.warnings || []
+  } catch (err) {
+    /* 映射文件坏了不影响 status 展示基本结构，交给 render/encode 报错；这里把原因带出来 */
+    mappingWarnings = [`映射文件不可用：${err?.message ?? err}`]
+  }
+  if (options.spec) spec = { ...spec, ...options.spec }
+
   let lock
   try {
     lock = loadVendorLock(lockFile)
   } catch (err) {
+    const reason = String(err?.message ?? err)
     return {
       ok: true,
       root,
-      cache: { complete: false, vendors: [], cubismCore: null, model: null, error: String(err?.message ?? err) },
+      mapping: mappingPath,
+      mappingWarnings,
+      spec,
+      cache: { complete: false, vendors: [], cubismCore: null, model: null, error: reason },
       gifs: { count: 0, valid: 0, totalBytes: 0, items: [] },
-      pack: { present: false, ok: false, manifest: null, warnings: [String(err?.message ?? err)] },
+      pack: { present: false, ok: false, manifest: null, warnings: [reason] },
       ffmpeg: { found: false, path: null, source: null },
       ready: false,
     }
@@ -470,14 +520,6 @@ export function statusReport(options = {}) {
     files: modelFiles,
   }
   const cacheComplete = vendors.every((v) => v.ok) && cubismCore.ok && model.present
-
-  let spec = { ...GIF_SPEC }
-  try {
-    spec = { ...spec, ...loadMapping(DEFAULT_MAPPING).spec }
-  } catch {
-    /* 映射文件坏了不影响 status 展示基本结构，交给 render/encode 报错 */
-  }
-  if (options.spec) spec = { ...spec, ...options.spec }
 
   const items = FIRMWARE_EMOTIONS.map((name) => {
     const file = path.join(gifRoot, `${name}.gif`)
@@ -510,14 +552,16 @@ export function statusReport(options = {}) {
   const validCount = items.filter((item) => item.valid).length
   const totalBytes = items.reduce((sum, item) => sum + item.bytes, 0)
 
-  const packInfo = inspectPack(distDir)
+  const packInfo = inspectPack(distDir, gifRoot)
   const ffmpeg = resolveFfmpeg(cfg, { explicit: options.ffmpeg })
 
   return {
     ok: true,
     root,
-    mapping: DEFAULT_MAPPING,
+    mapping: mappingPath,
+    mappingWarnings,
     spec,
+    framesMode: readFramesMode(path.join(root, 'frames')),
     cache: {
       dir: cacheDir,
       complete: cacheComplete,

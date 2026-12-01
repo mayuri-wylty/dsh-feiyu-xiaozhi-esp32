@@ -88,23 +88,28 @@
     return (expr && expr.definitions) || []
   }
 
-  /** 启动动作；请求的组不存在时回退 Idle / 第一个组。 */
-  async function startMotion(name) {
+  /**
+   * 启动动作；请求的组不存在时回退 Idle / 第一个组。
+   * 给了 index 就固定用第 index 段，否则库里会随机抽（每次渲染结果都不一样）。
+   */
+  async function startMotion(name, index) {
     const groups = Object.keys(motionDefinitions())
     if (!name) return { requested: '', applied: false, group: null, fallback: false, reason: '映射未指定 motion' }
     if (!groups.length) return { requested: name, applied: false, group: null, fallback: false, reason: '模型没有动作组' }
     const group = groups.includes(name) ? name : (groups.includes('Idle') ? 'Idle' : groups[0])
+    const hasIndex = Number.isInteger(index) && index >= 0
     try {
-      const ok = await model.motion(group)
+      const ok = hasIndex ? await model.motion(group, index) : await model.motion(group)
       return {
         requested: name,
         applied: !!ok,
         group,
+        index: hasIndex ? index : null,
         fallback: group !== name,
-        reason: ok ? '' : `组 "${group}" 没有可用动作`,
+        reason: ok ? '' : (hasIndex ? `组 "${group}" 没有第 ${index} 段动作` : `组 "${group}" 没有可用动作`),
       }
     } catch (err) {
-      return { requested: name, applied: false, group, fallback: group !== name, reason: String((err && err.message) || err) }
+      return { requested: name, applied: false, group, index: hasIndex ? index : null, fallback: group !== name, reason: String((err && err.message) || err) }
     }
   }
 
@@ -197,7 +202,7 @@
       injectedExpression = true
     }
 
-    result.motion = await startMotion(opts.motion)
+    result.motion = await startMotion(opts.motion, opts.motionIndex)
     result.expression = await applyExpression(opts.expression)
     if (opts.expression && !result.expression.applied) {
       console.warn('[avatar-page] 表情未应用：' + result.expression.reason)

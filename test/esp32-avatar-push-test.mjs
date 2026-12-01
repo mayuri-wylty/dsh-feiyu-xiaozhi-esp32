@@ -224,6 +224,19 @@ test('pushAssets：指定 deviceId 只推给对应设备', async () => {
   await host.stop()
 })
 
+test('pushAssets：deviceId 大小写不敏感（面板小写 / 设备上报大写）', async () => {
+  const { host, state } = makeHarness()
+  await host.start()
+  connect(state, 'AA:BB:CC:DD:EE:01')
+  const b = connect(state, 'AA:BB:CC:DD:EE:02')
+
+  // 面板把 Device-Id 统一小写后发过来，设备 hello 里是大写 —— 必须能匹配上
+  const result = await host.pushAssets({ deviceId: 'aa:bb:cc:dd:ee:02', packId: PACK_ID, url: PACK_URL })
+  assert.equal(result.ok, true, result.error)
+  assert.deepEqual(toolNames(b.sent), ['self.assets.set_download_url', 'self.reboot'])
+  await host.stop()
+})
+
 // ── 3. initialize 尽力而为 ──────────────────────────────────────────────────
 test('pushAssets：initialize 超时/失败不阻断后续推送', async () => {
   const { host, state } = makeHarness({ mcpTimeoutMs: 25 })
@@ -289,6 +302,42 @@ test('pushAssets：设备不回包 → E_MCP_TIMEOUT，stage 为失败步骤', a
   assert.equal(result.ok, false)
   assert.equal(result.code, 'E_MCP_TIMEOUT')
   assert.equal(result.stage, 'set_download_url')
+  await host.stop()
+})
+
+test('pushAssets：reboot 时设备断连（真机重启）→ 视为成功', async () => {
+  const { host, state } = makeHarness()
+  await host.start()
+
+  // 真机：self.reboot 的回包排在重启任务之后，连接先断，宿主只能拿到 closed。
+  connect(state, 'dev-1', (obj, reply) => {
+    const payload = obj?.payload
+    if (!payload) return
+    queueMicrotask(() => {
+      if (payload.params?.name === 'self.reboot') {
+        reply({ id: payload.id, error: { code: -32000, message: 'connection closed: device session closed' } })
+        return
+      }
+      reply({ id: payload.id, result: true })
+    })
+  })
+
+  // 假设备回 error 时 mcp-client 会映射成 E_MCP_ERROR，不会走 E_MCP_CLOSED；
+  // 真机断连则是 pending 被 close() 以 E_MCP_CLOSED 拒绝，下面直接验证后者。
+  const result = await host.pushAssets({ deviceId: 'dev-1', packId: PACK_ID, url: PACK_URL })
+  assert.equal(result.ok, false, '设备明确回 error 时仍算失败')
+  assert.equal(result.stage, 'reboot')
+
+  // 模拟真机：发 reboot 后立刻关闭 MCP（pending 以 E_MCP_CLOSED 拒绝）
+  const dev2 = connect(state, 'dev-2')
+  const pending = host.pushAssets({ deviceId: 'dev-2', packId: PACK_ID, url: PACK_URL })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.ok(toolNames(dev2.sent).includes('self.reboot'), '应已发出 self.reboot')
+  dev2.wrapper.close()
+  const closed = await pending
+  assert.equal(closed.ok, true, '连接因重启断开不应报失败：' + JSON.stringify(closed))
+  assert.equal(closed.stage, 'reboot')
+  assert.ok(closed.steps.every((step) => step.ok), '重启断开这一步应记为成功')
   await host.stop()
 })
 

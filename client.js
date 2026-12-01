@@ -1029,6 +1029,7 @@ span.fy-mp-id{cursor:default}
 			const [chkBusy, setChkBusy] = useState(false);
 			const [packs, setPacks] = useState(null);        // 形象包列表；null = 读取中
 			const [packId, setPackId] = useState("");
+			const [avDevice, setAvDevice] = useState("");     // 多设备在线时推送目标；空 = 第一台
 			const [avBusy, setAvBusy] = useState(false);
 			const [avNotice, setAvNotice] = useState(null);   // { ok, text }
 
@@ -1137,7 +1138,17 @@ span.fy-mp-id{cursor:default}
 				setAvBusy(true);
 				setAvNotice(null);
 				try {
-					const r = await api("/esp32/avatar/push", { method: "POST", body: JSON.stringify({ packId: pack.packId }) }, { allowNotOk: true });
+					// 只有一台在线时不带 deviceId（后端按唯一设备处理）；多台必须显式指定，
+					// 否则后端会拒绝（findDeviceEntry：省略 id 只在恰好一台时成立）。
+					const onlineDevices = (st && st.devices) || [];
+					let target = "";
+					if (onlineDevices.length > 1) {
+						target = onlineDevices.some((d) => String(d.deviceId || "") === avDevice)
+							? avDevice
+							: String(onlineDevices[0].deviceId || "");
+					}
+					const body = target ? { packId: pack.packId, deviceId: target } : { packId: pack.packId };
+					const r = await api("/esp32/avatar/push", { method: "POST", body: JSON.stringify(body) }, { allowNotOk: true });
 					setAvNotice(r.ok === true
 						? { ok: true, text: "已推送，设备重启中（首次约 10 秒进度屏）" }
 						: { ok: false, text: "推送失败（" + (r.stage || "?") + "）：" + (r.error || "未知错误") });
@@ -1199,6 +1210,13 @@ span.fy-mp-id{cursor:default}
 
 			// 形象包：当前选中项 + 推送条件（设备在线、包本身可用）
 			const online = devices.length > 0;
+			const multiOnline = devices.length > 1;
+			// 选中的推送目标失效（设备下线/换了一批）时回落到第一台。
+			// 选项值用设备上报的原始 deviceId（后端做大小写不敏感匹配），不要归一化后再发。
+			const rawId = (d) => String((d && d.deviceId) || "");
+			const avTarget = multiOnline && devices.some((d) => rawId(d) === avDevice)
+				? avDevice
+				: (multiOnline ? rawId(devices[0]) : "");
 			const curPack = (packs || []).find((p) => p.packId === packId) || null;
 			const avTitle = curPack
 				? curPack.name + " · " + (curPack.sizeBytes / 1024 / 1024).toFixed(1) + " MB · " + curPack.emotions + "/21 情绪"
@@ -1234,6 +1252,16 @@ span.fy-mp-id{cursor:default}
 									onChange: (e) => { setPackId(e.target.value); if (avNotice) setAvNotice(null); },
 								}, packs.map((p) => h("option", { key: p.packId, value: p.packId, disabled: !p.ok },
 									p.name + (p.ok ? "" : "（不可用）")))),
+								// 多台在线才显示目标选择：一台时省略 deviceId，后端按唯一设备处理
+								multiOnline ? h("select", {
+									className: "fy-input", value: avTarget, "aria-label": "avatar-device",
+									title: "推送到哪台设备（多台在线时必须选）",
+									onChange: (e) => { setAvDevice(String(e.target.value || "")); if (avNotice) setAvNotice(null); },
+								}, devices.map((d, i) => {
+									const did = String(d.deviceId || "");
+									return h("option", { key: d.sessionId || did || i, value: did },
+										(d.deviceId || "（未知设备）") + (d.state && d.state !== "idle" ? "" : "（空闲）"));
+								})) : null,
 								h("button", {
 									type: "button", className: "fy-btn",
 									disabled: avBusy || !online || !curPack || !curPack.ok,

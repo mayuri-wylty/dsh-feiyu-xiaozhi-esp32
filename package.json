@@ -38,7 +38,7 @@
     "DEPLOY.md"
   ],
   "scripts": {
-    "test": "node tools/run-tests.mjs && node --test \"test/esp32-*.mjs\"",
+    "test": "node tools/run-tests.mjs",
     "test:e2e": "node test/esp32-sim/run.mjs",
     "smoke:volc": "node scripts/esp32-volc-smoke.mjs"
   },

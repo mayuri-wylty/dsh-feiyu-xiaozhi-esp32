@@ -4,13 +4,13 @@
 //   node feiyu.mjs avatar render [--only <emotion>] [--shape]
 //   node feiyu.mjs avatar encode [--only <emotion>] [--ffmpeg <路径>]
 //   node feiyu.mjs avatar pack [--stock <assets.bin> | --synthetic-stock]
-//   node feiyu.mjs avatar status
+//   node feiyu.mjs avatar status [--mapping <json>]
 //
 // 所有子命令都支持 --json（只输出一个 JSON 对象，日志静默）。
 // 许可红线：Cubism Core 与示例模型只进本机缓存（dataPath('avatar/cache')），绝不入库。
 import { setup } from '../avatar/setup.mjs'
 import { render } from '../avatar/render.mjs'
-import { encode } from '../avatar/encode.mjs'
+import { encode, fmtSeam } from '../avatar/encode.mjs'
 import { pack, statusReport } from '../avatar/index.mjs'
 
 const noop = () => {}
@@ -63,14 +63,19 @@ function humanRender(result) {
     const expr = emotion.expression?.requested
       ? (emotion.expression.applied ? `表情 ${emotion.expression.requested}` : `表情未应用：${emotion.expression.reason}`)
       : '无表情'
-    console.log(`  ${emotion.name.padEnd(12)} ${String(emotion.frames).padStart(3)} 帧  ${motion}  ${expr}`)
+    const frameNote = Number.isInteger(emotion.gifFrames) && Number.isInteger(emotion.leadFrames)
+      ? `${String(emotion.frames).padStart(3)} 帧（GIF ${emotion.gifFrames} + 导入 ${emotion.leadFrames}）`
+      : `${String(emotion.frames).padStart(3)} 帧`
+    console.log(`  ${emotion.name.padEnd(12)} ${frameNote}  ${motion}  ${expr}`)
   }
 }
 
 function humanEncode(result) {
   console.log(`[avatar encode] ffmpeg：${result.ffmpeg.path}（${result.ffmpeg.source}）`)
   for (const gif of result.gifs) {
-    console.log(`  ${gif.name.padEnd(12)} ${String(gif.bytes).padStart(7)} 字节  ${gif.frames} 帧  循环=${gif.looped}`)
+    const window = gif.window || {}
+    const seam = window.trimmed ? `  接缝 ${fmtSeam(window)}` : ''
+    console.log(`  ${gif.name.padEnd(12)} ${String(gif.bytes).padStart(7)} 字节  ${gif.frames} 帧  循环=${gif.looped}${seam}`)
   }
   console.log(`[avatar encode] 合计 ${result.totalBytes} 字节 → ${result.gifRoot}`)
 }
@@ -86,14 +91,23 @@ function humanPack(result) {
   }
 }
 
-function humanStatus(report) {
-  const cache = report.cache
-  console.log(`[avatar status] 缓存：${cache.complete ? '齐全' : '不齐全'}（${cache.dir}）`)
-  for (const vendor of cache.vendors) {
+export function humanStatus(report) {
+  const cache = report.cache || {}
+  console.log(`[avatar status] 缓存：${cache.complete ? '齐全' : '不齐全'}（${cache.dir || '?'}）`)
+  // 锁定表缺失/损坏时 statusReport 只给 cache.error，vendors / cubismCore / model 都是空的，
+  // 这里必须逐项兜底，否则 avatar status 会抛 TypeError 而不是告诉用户原因。
+  if (cache.error) console.log(`  ✗ ${cache.error}`)
+  for (const vendor of cache.vendors || []) {
     console.log(`  ${vendor.ok ? '✓' : '✗'} ${vendor.name || vendor.key}${vendor.version ? ' ' + vendor.version : ''}：${vendor.ok ? `${vendor.bytes} 字节` : vendor.reason}`)
   }
-  console.log(`  ${cache.cubismCore.ok ? '✓' : '✗'} Cubism Core：${cache.cubismCore.ok ? `${cache.cubismCore.bytes} 字节（仅本机缓存）` : cache.cubismCore.reason}`)
-  console.log(`  ${cache.model.present ? '✓' : '✗'} 示例模型 ${cache.model.name}：${cache.model.entry}${cache.model.files ? `（${cache.model.files} 个文件）` : ''}`)
+  if (cache.cubismCore) {
+    console.log(`  ${cache.cubismCore.ok ? '✓' : '✗'} Cubism Core：${cache.cubismCore.ok ? `${cache.cubismCore.bytes} 字节（仅本机缓存）` : cache.cubismCore.reason}`)
+  }
+  if (cache.model) {
+    console.log(`  ${cache.model.present ? '✓' : '✗'} 示例模型 ${cache.model.name}：${cache.model.entry}${cache.model.files ? `（${cache.model.files} 个文件）` : ''}`)
+  }
+
+  for (const warning of report.mappingWarnings || []) console.log('  ! ' + warning)
 
   const gifs = report.gifs
   console.log(`[avatar status] GIF：${gifs.count}/${gifs.expected} 个，合规 ${gifs.valid} 个，合计 ${gifs.totalBytes} 字节（${gifs.dir}）`)
@@ -158,6 +172,9 @@ export async function run(argv = []) {
         height: numArg(argv, '--height'),
         resolution: numArg(argv, '--resolution'),
         zoom: numArg(argv, '--zoom'),
+        xOffset: numArg(argv, '--x-offset'),
+        yOffset: numArg(argv, '--y-offset'),
+        lead: numArg(argv, '--lead'),
         log,
       })
       if (json) printJson(result)
@@ -206,10 +223,11 @@ export async function run(argv = []) {
 
     console.error('用法：node tools/feiyu.mjs avatar setup|render|encode|pack|status [--json]')
     console.error('  setup   [--accept-live2d-license] [--force]   拉 pixi / Cubism Core / 示例模型到本机缓存')
-    console.error('  render  [--only <emotion>] [--shape]          逐帧渲染 PNG（--shape 用几何图形验证链路）')
+    console.error('  render  [--only <emotion>] [--shape] [--zoom <倍数>] [--x-offset <px>] [--y-offset <px>] [--lead <帧>]')
+    console.error('                                                逐帧渲染 PNG（--shape 用几何图形验证链路；--lead 0 关掉接缝导入帧）')
     console.error('  encode  [--only <emotion>] [--ffmpeg <路径>]  PNG → 循环 GIF（ffmpeg）')
     console.error('  pack    [--stock <bin> | --synthetic-stock]  GIF → assets bin + manifest')
-    console.error('  status                                        缓存 / GIF / 包 / ffmpeg 一览')
+    console.error('  status  [--mapping <json>] [--ffmpeg <路径>]   缓存 / GIF / 包 / ffmpeg 一览')
     process.exitCode = 1
   } catch (err) {
     const message = String(err?.message ?? err)

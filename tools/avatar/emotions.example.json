@@ -1,40 +1,143 @@
 {
-  "_note": "示例映射：motion / expression / params 均为占位值，请按实际 Live2D 模型（示例为 Hiyori）的 motion 与 expression 名修改；emotions 的键必须完整覆盖固件 21 个表情名。",
+  "_note": "示例映射（对应 Hiyori 示例模型）：每种情绪用不同的 Idle 段 + 不同的面部参数，保证 21 张图彼此可区分。换成自己的模型时，把 motion / motionIndex / params 改成模型里真实存在的名字与参数（参数名见模型的 .cdi3.json）；emotions 的键必须完整覆盖固件 21 个表情名。",
   "name": "Hiyori 示例",
   "spec": {
     "width": 120,
     "height": 120,
     "fps": 12,
     "colors": 64,
-    "durationMs": [2400, 3000]
+    "durationMs": [2400, 3000],
+    "zoom": 3,
+    "yOffset": 105
   },
   "emotions": {
     "neutral": {
       "motion": "Idle",
+      "motionIndex": 0,
       "expression": null,
-      "params": { "ParamAngleX": 0, "ParamAngleY": 0 },
+      "params": { "ParamAngleX": 0, "ParamAngleY": 0, "ParamAngleZ": 0 },
       "fps": 12,
       "durationMs": 2500
     },
-    "happy": { "motion": "Idle", "expression": null },
-    "laughing": { "motion": "Idle", "expression": null },
-    "funny": { "motion": "Idle", "expression": null },
-    "sad": { "motion": "Idle", "expression": null },
-    "angry": { "motion": "Idle", "expression": null },
-    "crying": { "motion": "Idle", "expression": null },
-    "loving": { "motion": "Idle", "expression": null },
-    "embarrassed": { "motion": "Idle", "expression": null },
-    "surprised": { "motion": "Idle", "expression": null },
-    "shocked": { "motion": "Idle", "expression": null },
-    "thinking": { "motion": "Idle", "expression": null },
-    "winking": { "motion": "Idle", "expression": null },
-    "cool": { "motion": "Idle", "expression": null },
-    "relaxed": { "motion": "Idle", "expression": null },
-    "delicious": { "motion": "Idle", "expression": null },
-    "kissy": { "motion": "Idle", "expression": null },
-    "confident": { "motion": "Idle", "expression": null },
-    "sleepy": { "motion": "Idle", "expression": null },
-    "silly": { "motion": "Idle", "expression": null },
-    "confused": { "motion": "Idle", "expression": null }
+    "happy": {
+      "motion": "Idle",
+      "motionIndex": 4,
+      "expression": null,
+      "params": { "ParamMouthForm": 0.8, "ParamEyeLSmile": 1, "ParamEyeRSmile": 1, "ParamBrowLY": 0.5, "ParamBrowRY": 0.5 }
+    },
+    "laughing": {
+      "motion": "TapBody",
+      "motionIndex": 0,
+      "expression": null,
+      "params": { "ParamMouthOpenY": 1, "ParamMouthForm": 1, "ParamEyeLSmile": 1, "ParamEyeRSmile": 1 }
+    },
+    "funny": {
+      "motion": "Idle",
+      "motionIndex": 7,
+      "expression": null,
+      "params": { "ParamCheek": 1, "ParamMouthForm": 0.6, "ParamEyeLSmile": 0.6, "ParamEyeRSmile": 0.6 }
+    },
+    "sad": {
+      "motion": "Idle",
+      "motionIndex": 1,
+      "expression": null,
+      "params": { "ParamBrowLY": -0.7, "ParamBrowRY": -0.7, "ParamMouthForm": -0.8, "ParamEyeLOpen": 0.6, "ParamEyeROpen": 0.6 }
+    },
+    "angry": {
+      "motion": "Idle",
+      "motionIndex": 3,
+      "expression": null,
+      "params": { "ParamBrowLAngle": -1, "ParamBrowRAngle": -1, "ParamMouthForm": -0.6, "ParamAngleZ": 5 }
+    },
+    "crying": {
+      "motion": "Idle",
+      "motionIndex": 2,
+      "expression": null,
+      "params": { "ParamEyeLOpen": 0.2, "ParamEyeROpen": 0.2, "ParamBrowLY": -1, "ParamBrowRY": -1, "ParamMouthOpenY": 0.5, "ParamMouthForm": -0.7 }
+    },
+    "loving": {
+      "motion": "Idle",
+      "motionIndex": 5,
+      "expression": null,
+      "params": { "ParamCheek": 1, "ParamEyeLSmile": 1, "ParamEyeRSmile": 1, "ParamMouthForm": 0.5 }
+    },
+    "embarrassed": {
+      "motion": "Idle",
+      "motionIndex": 6,
+      "expression": null,
+      "params": { "ParamCheek": 1, "ParamAngleX": 15, "ParamEyeBallX": 10, "ParamBrowLY": -0.3 }
+    },
+    "surprised": {
+      "motion": "Idle",
+      "motionIndex": 8,
+      "expression": null,
+      "params": { "ParamEyeLOpen": 1, "ParamEyeROpen": 1, "ParamMouthOpenY": 1, "ParamBrowLY": 1, "ParamBrowRY": 1, "ParamAngleY": 10 }
+    },
+    "shocked": {
+      "motion": "TapBody",
+      "motionIndex": 0,
+      "expression": null,
+      "params": { "ParamEyeLOpen": 1, "ParamEyeROpen": 1, "ParamMouthOpenY": 1, "ParamBrowLForm": 1, "ParamBrowRForm": 1, "ParamAngleZ": -8 }
+    },
+    "thinking": {
+      "motion": "Idle",
+      "motionIndex": 0,
+      "expression": null,
+      "params": { "ParamEyeBallX": -15, "ParamEyeBallY": 10, "ParamAngleX": -10, "ParamAngleZ": 8, "ParamBrowLY": 0.3 }
+    },
+    "winking": {
+      "motion": "Idle",
+      "motionIndex": 5,
+      "expression": null,
+      "params": { "ParamEyeLOpen": 0, "ParamEyeRSmile": 1, "ParamMouthForm": 0.5, "ParamBrowLY": 0.4 }
+    },
+    "cool": {
+      "motion": "Idle",
+      "motionIndex": 1,
+      "expression": null,
+      "params": { "ParamEyeLOpen": 0.5, "ParamEyeROpen": 0.5, "ParamBrowLAngle": 0.6, "ParamBrowRAngle": 0.6, "ParamAngleX": -12, "ParamMouthForm": 0.3 }
+    },
+    "relaxed": {
+      "motion": "Idle",
+      "motionIndex": 7,
+      "expression": null,
+      "params": { "ParamEyeLOpen": 0.5, "ParamEyeROpen": 0.5, "ParamMouthForm": 0.4, "ParamBrowLY": 0.2, "ParamBrowRY": 0.2 }
+    },
+    "delicious": {
+      "motion": "Idle",
+      "motionIndex": 6,
+      "expression": null,
+      "params": { "ParamCheek": 1, "ParamMouthOpenY": 0.6, "ParamEyeLSmile": 1, "ParamEyeRSmile": 1, "ParamAngleZ": -5 }
+    },
+    "kissy": {
+      "motion": "TapBody",
+      "motionIndex": 0,
+      "expression": null,
+      "params": { "ParamMouthForm": 1, "ParamMouthOpenY": 0.2, "ParamCheek": 1, "ParamEyeLOpen": 0.4, "ParamEyeROpen": 0.4 }
+    },
+    "confident": {
+      "motion": "Idle",
+      "motionIndex": 4,
+      "expression": null,
+      "params": { "ParamBrowLAngle": 0.8, "ParamBrowRAngle": 0.8, "ParamMouthForm": 0.6, "ParamEyeLSmile": 0.5, "ParamEyeRSmile": 0.5 }
+    },
+    "sleepy": {
+      "motion": "Idle",
+      "motionIndex": 7,
+      "expression": null,
+      "params": { "ParamEyeLOpen": 0.15, "ParamEyeROpen": 0.15, "ParamBrowLY": -0.3, "ParamBrowRY": -0.3, "ParamAngleZ": 10 }
+    },
+    "silly": {
+      "motion": "Idle",
+      "motionIndex": 8,
+      "expression": null,
+      "params": { "ParamEyeBallX": 15, "ParamAngleZ": -12, "ParamMouthOpenY": 0.7, "ParamBrowLForm": -0.5, "ParamBrowRForm": 0.5 }
+    },
+    "confused": {
+      "motion": "Idle",
+      "motionIndex": 0,
+      "expression": null,
+      "params": { "ParamBrowLY": -0.6, "ParamBrowRY": 0.4, "ParamEyeBallX": 12, "ParamMouthForm": -0.3, "ParamAngleZ": -6 }
+    }
   }
 }

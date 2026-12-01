@@ -509,6 +509,32 @@ assert.deepEqual(JSON.parse(fetchPosts[0].body), { esp32: { allowDevices: ['aa:b
 const joinedBtn = collect2(tree, (n) => String(n.props.className || '').includes('fy-esp32-join'))[0]
 assert.ok(joinedBtn.props.className.includes('added') && joinedBtn.props.disabled, '已在白名单的设备显示已加入态')
 
+// 多台在线：形象推送必须带 deviceId（后端省略 id 只在恰好一台时成立）
+{
+  const devSel = () => collect2(tree, (n) => n.type === 'select' && n.props['aria-label'] === 'avatar-device')[0]
+  assert.ok(devSel(), '多台在线时应出现推送目标下拉')
+  assert.deepEqual((devSel().props.children || []).map((o) => o.props.value), ['aa:bb:cc', 'aa:bb:dd'])
+  assert.equal(devSel().props.value, 'aa:bb:cc', '默认选第一台在线设备')
+
+  const pushBtn = () => collect2(tree, (n) => n.type === 'button' && (n.children || []).includes('推送到设备'))[0]
+  assert.ok(!pushBtn().props.disabled, '有可用包时按钮可点')
+  fetchPosts.length = 0
+  await pushBtn().props.onClick()
+  await rerender()
+  const firstPost = fetchPosts.filter((p) => p.url === '/dsh-feiyu/api/esp32/avatar/push').pop()
+  assert.deepEqual(JSON.parse(firstPost.body), { packId: 'assets-0123456789abcdef', deviceId: 'aa:bb:cc' }, '多台在线必须带 deviceId')
+
+  // 切到第二台再推：body 跟着换
+  devSel().props.onChange({ target: { value: 'aa:bb:dd' } })
+  await rerender()
+  assert.equal(devSel().props.value, 'aa:bb:dd')
+  fetchPosts.length = 0
+  await pushBtn().props.onClick()
+  await rerender()
+  const secondPost = fetchPosts.filter((p) => p.url === '/dsh-feiyu/api/esp32/avatar/push').pop()
+  assert.deepEqual(JSON.parse(secondPost.body), { packId: 'assets-0123456789abcdef', deviceId: 'aa:bb:dd' })
+}
+
 // ── 连接状态（T4 → T7 迁入各通道卡）：以 test/fixtures/connections.json 四种状态为准 ─────────────
 const fs = await import('node:fs')
 const FX = JSON.parse(fs.readFileSync(path.join(root, 'test/fixtures/connections.json'), 'utf8'))

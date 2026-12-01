@@ -24,6 +24,7 @@ import WebSocket from 'ws'
 import { config } from '../lib/config.mjs'
 import { FIRMWARE_EMOTIONS } from '../../lib/esp32/contracts.js'
 import { loadMapping, resolveEmotion } from './mapping.mjs'
+import { writeFramesMode } from './fingerprint.mjs'
 import {
   DEFAULT_AVATAR_ROOT,
   VENDOR_LOCK_FILE,
@@ -107,8 +108,16 @@ export function frameCountOf(fps, durationMs) {
   return Math.max(2, Math.round((Number(fps) || 12) * (Number(durationMs) || 2500) / 1000))
 }
 
+/**
+ * 循环接缝的导入帧数：多渲 1 秒，编码时在其中挑接缝最小的窗口（seam.mjs）。
+ * 1 秒足够覆盖呼吸/待机的周期变化，又不会让渲染时间翻倍。
+ */
+export function leadFramesOf(fps) {
+  return Math.max(2, Math.round(Number(fps) || 12))
+}
+
 /** 页面里要渲染的情绪计划（纯函数，方便测试）。 */
-export function planEmotions(mapping, { only } = {}) {
+export function planEmotions(mapping, { only, lead } = {}) {
   const spec = mapping?.spec || {}
   const names = only ? [String(only).trim()] : [...FIRMWARE_EMOTIONS]
   if (only && !FIRMWARE_EMOTIONS.includes(names[0])) {
@@ -118,12 +127,18 @@ export function planEmotions(mapping, { only } = {}) {
     const { entry, fellBack } = resolveEmotion(mapping, name)
     const fps = Number.isFinite(entry?.fps) ? entry.fps : (Number.isFinite(spec.fps) ? spec.fps : 12)
     const durationMs = durationOf(entry, spec)
+    const frames = frameCountOf(fps, durationMs)
+    // lead：整段多渲的导入帧。lead=0 时就是老行为（帧数恰好等于 GIF 帧数）。
+    const leadFrames = lead === 0 ? 0 : (Number.isInteger(lead) && lead > 0 ? lead : leadFramesOf(fps))
     return {
       name,
       fps,
       durationMs,
-      frames: frameCountOf(fps, durationMs),
+      frames,
+      leadFrames,
+      renderFrames: frames + leadFrames,
       motion: typeof entry?.motion === 'string' ? entry.motion : '',
+      motionIndex: Number.isInteger(entry?.motionIndex) ? entry.motionIndex : undefined,
       expression: entry?.expression ?? null,
       params: entry?.params && typeof entry.params === 'object' ? entry.params : {},
       fellBack,
@@ -557,7 +572,7 @@ export function defaultModelEntry({ cfg = config(), cacheDir = path.join(DEFAULT
  * 渲染主入口。
  *
  * @param {{
- *   root?:string, cacheDir?:string, mappingPath?:string, only?:string,
+ *   root?:string, cacheDir?:string, mappingPath?:string, only?:string, lead?:number,
  *   chrome?:string, shape?:boolean, modelPath?:string,
  *   width?:number, height?:number, resolution?:number,
  *   zoom?:number, xOffset?:number, yOffset?:number, background?:string,
@@ -572,6 +587,7 @@ export async function render(options = {}) {
     cacheDir = path.join(root, 'cache'),
     mappingPath = DEFAULT_MAPPING,
     only,
+    lead,
     chrome,
     shape = false,
     modelPath,
@@ -584,9 +600,6 @@ export async function render(options = {}) {
   const specWidth = Number(options.width) || undefined
   const specHeight = Number(options.height) || undefined
   const resolution = Number(options.resolution) || 2
-  const zoom = Number(options.zoom) || 1
-  const xOffset = Number(options.xOffset) || 0
-  const yOffset = Number(options.yOffset) || 0
   const background = options.background || '#ffffff'
 
   const mapping = loadMapping(mappingPath)
@@ -595,8 +608,16 @@ export async function render(options = {}) {
     ...(specWidth ? { width: specWidth } : {}),
     ...(specHeight ? { height: specHeight } : {}),
   }
-  const plan = planEmotions({ ...mapping, spec }, { only })
+  // 取景：命令行/调用参数优先，其次映射文件的 spec（示例映射把镜头推到头肩）。
+  const zoomOf = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : undefined)
+  const zoom = zoomOf(options.zoom) ?? zoomOf(spec.zoom) ?? 1
+  const xOffset = Number.isFinite(Number(options.xOffset)) ? Number(options.xOffset)
+    : (Number.isFinite(spec.xOffset) ? spec.xOffset : 0)
+  const yOffset = Number.isFinite(Number(options.yOffset)) ? Number(options.yOffset)
+    : (Number.isFinite(spec.yOffset) ? spec.yOffset : 0)
+  const plan = planEmotions({ ...mapping, spec }, { only, lead })
   log(`[render] 情绪映射：${mappingPath}（${plan.length} 种情绪，${spec.width}×${spec.height} @ ${resolution}x 超采样）`)
+  for (const warning of mapping.warnings || []) log(`[render] ! ${warning}`)
 
   const lock = loadVendorLock(lockFile)
   const requiredVendors = shape
@@ -635,6 +656,11 @@ export async function render(options = {}) {
   }
 
   const framesRoot = path.join(root, 'frames')
+  // 标记这批帧是真实模型还是 --shape 占位图形：pack 用它拦住"色块包推真机"。
+  writeFramesMode(framesRoot, shape ? 'shape' : 'model', {
+    mapping: path.basename(mappingPath),
+    model: modelEntry ? path.basename(modelEntry) : null,
+  })
   const modelDir = modelEntry ? path.dirname(modelEntry) : cacheDir
   const modelUrl = modelEntry ? `/model/${encodeURIComponent(path.basename(modelEntry))}` : ''
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-avatar-chrome-'))
@@ -691,10 +717,12 @@ export async function render(options = {}) {
       const payload = {
         emotion: item.name,
         motion: item.motion,
+        motionIndex: item.motionIndex,
         expression: item.expression,
         params: item.params,
         fps: item.fps,
-        frames: item.frames,
+        // 多渲 leadFrames 帧：encode 在这整段里挑循环接缝最小的窗口。
+        frames: item.renderFrames,
       }
       const pageResult = await evalValue(
         browser,
@@ -705,16 +733,24 @@ export async function render(options = {}) {
       const files = fs.existsSync(outDir)
         ? fs.readdirSync(outDir).filter((f) => /^frame-\d{4}\.png$/.test(f))
         : []
-      if (files.length !== item.frames) {
+      if (files.length !== item.renderFrames) {
         throw new Error(
-          `情绪 "${item.name}" 帧数不符：计划 ${item.frames} 帧，实际落盘 ${files.length} 帧（页面报告 ${pageResult?.frames ?? '?'}）`,
+          `情绪 "${item.name}" 帧数不符：计划 ${item.renderFrames} 帧（${item.frames} + 导入 ${item.leadFrames}），` +
+            `实际落盘 ${files.length} 帧（页面报告 ${pageResult?.frames ?? '?'}）`,
         )
       }
+      // 记下这批量帧是「GIF 用前 N 帧、后面是导入帧」：encode 据此挑窗，人工排查也看得懂。
+      fs.writeFileSync(
+        path.join(outDir, '.render-meta.json'),
+        `${JSON.stringify({ version: 1, fps: item.fps, durationMs: item.durationMs, frames: item.frames, leadFrames: item.leadFrames, renderFrames: item.renderFrames }, null, 2)}\n`,
+      )
       const bytes = files.reduce((sum, f) => sum + fs.statSync(path.join(outDir, f)).size, 0)
       results.push({
         name: item.name,
         dir: outDir,
         frames: files.length,
+        gifFrames: item.frames,
+        leadFrames: item.leadFrames,
         bytes,
         fps: item.fps,
         durationMs: item.durationMs,
@@ -724,7 +760,8 @@ export async function render(options = {}) {
         elapsedMs: Date.now() - startedAt,
       })
       log(
-        `[render] ${item.name.padEnd(12)} ${String(files.length).padStart(3)} 帧 → ${outDir}` +
+        `[render] ${item.name.padEnd(12)} ${String(files.length).padStart(3)} 帧` +
+          `（GIF ${item.frames} + 导入 ${item.leadFrames}）→ ${outDir}` +
           (pageResult?.motion?.fallback ? `（动作回退 ${pageResult.motion.group}）` : '') +
           (pageResult?.expression?.applied === false && item.expression ? `（表情未应用：${pageResult.expression.reason}）` : ''),
       )

@@ -3,7 +3,7 @@
 本文回答一个具体问题：**能不能让设备屏幕显示 Live2D 形象？** 以及本仓库为此做了什么。
 
 一句话结论：
-**设备端实时跑 Live2D 不可行；在电脑上把模型预渲染成 21 种情绪的循环动图、再推给设备，可行且固件零改动。**
+**设备端实时跑 Live2D 不可行；在电脑上把模型预渲染成 21 种情绪的循环动图、再推给设备，可行且固件零改动。**（注意：动图是首尾相接的循环播放，不是严格意义上的无缝循环；编码时会挑接缝最小的一段，但回跳仍存在，见 §2。）
 
 ---
 
@@ -46,7 +46,11 @@
 
 ## 2. 形象长什么样
 
-- 120×120，12 fps，2–3 秒无缝循环，64 色全局调色板。
+- 120×120，12 fps，2–3 秒一循环，64 色全局调色板。
+- 循环是「播完跳回第一帧」，不可能做到严格无缝。做法是：`render` 每种情绪多渲 1 秒导入帧（12 fps 即 12 帧，可用 `--lead` 调，`--lead 0` 关掉），`encode` 把整段帧解码成灰度、在**所有**长度等于目标帧数的窗口里挑「末帧→首帧帧差」最小的那段，再用 `trim` 截出来编码。接缝倍数会打在 encode 日志和 `avatar encode` 的汇总里（如 `接缝 帧差 3.24（5.7× 相邻帧）`）。
+- 不开窗口时实测接缝是相邻帧中位数的 1.7–31.3 倍（中位 5.2 倍），动作幅度大的情绪回跳最明显；开窗口后同样的情绪能明显压下来（`thinking` 从 30.7× 降到 5.7×），但回跳不会消失。
+- 取景由映射的 `spec.zoom` / `spec.xOffset` / `spec.yOffset` 控制：`zoom` 1 是整只模型缩进 120×120，脸只有十几个像素、表情看不出来；示例映射用 `zoom: 3, yOffset: 105` 把头部顶满画面。换成自己的模型时按比例改。
+- `render` 会在每个情绪目录写一份 `.render-meta.json`（fps / durationMs / 目标帧数 / 导入帧数），方便核对「渲了多少帧、编码该取多少帧」。
 - 21 个文件，对应 `FIRMWARE_EMOTIONS` 的 21 个名字：
   `neutral happy laughing funny sad angry crying loving embarrassed surprised shocked thinking winking cool relaxed delicious kissy confident sleepy silly confused`
 - 每个 ≤ 128 KB，21 个合计 ≤ 2.7 MB，整包 ≤ 4 MB（assets 分区 8 MB，要留余量给唤醒词模型和字体）。
@@ -136,8 +140,15 @@ USB 恢复（只写 assets 分区，不动固件、不动 NVS 里的 Wi-Fi）：
 pwsh -File scripts-esp32\flash-firmware.ps1 -Port COM3 -AssetsOnly D:\path\assets-1a2b3c4d5e6f7a8b.bin
 ```
 
-不带 `-AssetsOnly` 参数时，它会去 `~/.feiyu-ai/avatar/dist/` 找最新的包。
-真实底包 `dist/stock.bin` 是打包时自动留下的，想回到出厂表情就推它。用 `--synthetic-stock` 验证流水线时只会写 `dist/stock.synthetic.bin`，面板会把合成包置灰、拒绝推送。
+不带路径、只给 `-AssetsOnlyDefault` 时，它会去 `~/.feiyu-ai/avatar/dist/` 取最新的 `assets-*.bin`；两个参数都不给就是整片烧录（按 `build/flash_args` 逐分区写，不动 NVS），需要 `-Firmware`。
+
+真实底包 `dist/stock.bin` 是打包时自动留下的。想回到出厂表情，就用同一条 USB 命令把它写回 assets 分区：
+
+```powershell
+pwsh -File scripts-esp32\flash-firmware.ps1 -Port COM3 -AssetsOnly ~/.feiyu-ai/avatar/dist/stock.bin
+```
+
+面板只列 `assets-<16 位 hex>.bin`，`stock.bin` 不在列表里，所以回滚只能走 USB。用 `--synthetic-stock` 验证流水线时只会写 `dist/stock.synthetic.bin`，面板会把合成包置灰、拒绝推送。
 
 ---
 

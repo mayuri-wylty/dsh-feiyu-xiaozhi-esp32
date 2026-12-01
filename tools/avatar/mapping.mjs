@@ -18,6 +18,11 @@ export const GIF_SPEC = Object.freeze({
   maxBytesPerGif: 131072,
   maxTotalBytes: 2831155,
   durationMs: Object.freeze([2000, 3000]),
+  // 取景：zoom=1 是整只模型缩进画布，120×120 上脸只有十几个像素，表情看不出来。
+  // 示例映射默认推到上半身（头部占满画面）；换成自己的模型时按模型比例改。
+  zoom: 1,
+  xOffset: 0,
+  yOffset: 0,
 })
 
 /** 顶层没写 name 时的形象名。 */
@@ -90,7 +95,8 @@ export function validateMapping(raw) {
  * 文件不存在 / JSON 语法错误 / 校验不通过时抛出带中文原因的错误。
  *
  * @param {string} filePath 映射 JSON 路径
- * @returns {{name:string, spec:object, emotions:Record<string, object>, source:string}} source 为绝对路径
+ * @returns {{name:string, spec:object, emotions:Record<string, object>, warnings:string[], source:string}}
+ *   source 为绝对路径；warnings 是「缺键回退 neutral」之类的提示，调用方要打印出来
  */
 export function loadMapping(filePath) {
   if (typeof filePath !== 'string' || !filePath.trim()) {
@@ -125,6 +131,7 @@ export function loadMapping(filePath) {
     name: result.mapping.name,
     spec: result.mapping.spec,
     emotions: result.mapping.emotions,
+    warnings: result.warnings,
     source: path.resolve(filePath),
   }
 }
@@ -150,7 +157,8 @@ export function resolveEmotion(mapping, name) {
 
 /**
  * 合并 spec 覆盖项并校验。
- * width / height：24 的倍数且 ≤ 240；colors：8–256 的整数；fps：6–24。
+ * width / height：24 的倍数且 ≤ 240；colors：8–256 的整数；fps：6–24；
+ * durationMs：两个 1000–5000 的数值组成的数组（写错会悄悄换成别的时长，必须拦下）。
  */
 function normalizeSpec(rawSpec, errors) {
   let override = {}
@@ -172,6 +180,23 @@ function normalizeSpec(rawSpec, errors) {
   }
   if (!isFiniteNumber(spec.fps) || spec.fps < 6 || spec.fps > 24) {
     errors.push(`spec.fps 必须是 6–24 之间的数值（当前 ${show(spec.fps)}）`)
+  }
+  const duration = spec.durationMs
+  if (!Array.isArray(duration) || duration.length !== 2 ||
+      !duration.every((v) => isFiniteNumber(v) && v >= 1000 && v <= 5000) ||
+      duration[0] > duration[1]) {
+    errors.push(
+      `spec.durationMs 必须是 [最短, 最长] 两个 1000–5000 之间的数值（当前 ${show(duration)}）；` +
+        '单种情绪想换时长请写在 emotions.<名字>.durationMs',
+    )
+  }
+  if (!isFiniteNumber(spec.zoom) || spec.zoom < 0.2 || spec.zoom > 8) {
+    errors.push(`spec.zoom 必须是 0.2–8 之间的数值（当前 ${show(spec.zoom)}）`)
+  }
+  for (const label of ['xOffset', 'yOffset']) {
+    if (!isFiniteNumber(spec[label]) || Math.abs(spec[label]) > 1000) {
+      errors.push(`spec.${label} 必须是 -1000–1000 之间的数值（当前 ${show(spec[label])}）`)
+    }
   }
 
   return spec
@@ -199,6 +224,14 @@ function normalizeEmotion(name, rawEntry, errors) {
     entry.expression = rawEntry.expression
   } else {
     errors.push(`情绪 "${name}" 的 expression 必须是字符串或 null`)
+  }
+
+  if (rawEntry.motionIndex !== undefined) {
+    if (!Number.isInteger(rawEntry.motionIndex) || rawEntry.motionIndex < 0) {
+      errors.push(`情绪 "${name}" 的 motionIndex 必须是 ≥ 0 的整数（当前 ${show(rawEntry.motionIndex)}）`)
+    } else {
+      entry.motionIndex = rawEntry.motionIndex
+    }
   }
 
   if (rawEntry.params !== undefined) {

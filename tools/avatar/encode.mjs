@@ -15,6 +15,7 @@ import { dataPath } from '../lib/paths.mjs'
 import { FIRMWARE_EMOTIONS } from '../../lib/esp32/contracts.js'
 import { GIF_SPEC, loadMapping, resolveEmotion } from './mapping.mjs'
 import { checkGif, inspectGif } from './gif-check.mjs'
+import { decodeGrayFrames, pickLoopWindow } from './seam.mjs'
 
 const DEFAULT_AVATAR_ROOT = dataPath('avatar')
 const DEFAULT_MAPPING = fileURLToPath(new URL('./emotions.example.json', import.meta.url))
@@ -85,16 +86,27 @@ export function resolveFfmpeg(cfg = config(), options = {}) {
   return { found: false, path: null, source: null, candidates: tried }
 }
 
-/** 拼 ffmpeg 参数（纯函数，方便单测）。 */
-export function buildEncodeArgs({ framesPattern, outFile, width, height, fps, colors }) {
+/**
+ * 拼 ffmpeg 参数（纯函数，方便单测）。
+ *
+ * startFrame / frameCount 给定时先 trim 出窗口再缩放：渲染会多渲一段导入帧，
+ * 编码只取接缝最小的那 `frameCount` 帧（见 seam.mjs）。trim 放在 scale 之前，
+ * palettegen 也只看窗口内的帧。
+ */
+export function buildEncodeArgs({ framesPattern, outFile, width, height, fps, colors, startFrame, frameCount }) {
   if (typeof framesPattern !== 'string' || !framesPattern) throw new TypeError('buildEncodeArgs 需要 framesPattern')
   if (typeof outFile !== 'string' || !outFile) throw new TypeError('buildEncodeArgs 需要 outFile')
   const w = Math.max(2, Math.round(Number(width) || 120))
   const h = Math.max(2, Math.round(Number(height) || 120))
   const rate = Math.max(1, Number(fps) || 12)
   const palette = Math.max(2, Math.min(256, Math.round(Number(colors) || 64)))
+  const start = Number.isInteger(startFrame) && startFrame > 0 ? startFrame : 0
+  const count = Number.isInteger(frameCount) && frameCount > 0 ? frameCount : 0
+  const trim = start > 0 && count > 0
+    ? `trim=start_frame=${start}:end_frame=${start + count},setpts=PTS-STARTPTS,`
+    : ''
   const filter =
-    `[0:v]scale=${w}:${h}:flags=lanczos,split[a][b];` +
+    `[0:v]${trim}scale=${w}:${h}:flags=lanczos,split[a][b];` +
     `[a]palettegen=max_colors=${palette}:stats_mode=full[p];` +
     `[b][p]paletteuse=dither=bayer:bayer_scale=5:alpha_threshold=128`
   return [
@@ -146,12 +158,41 @@ function runFfmpeg(bin, args, { timeoutMs = 180_000 } = {}) {
   }
 }
 
-/** 编码单种情绪：PNG 序列 → GIF，并做结构校验。 */
-export function encodeEmotion({ name, framesDir, outFile, spec, fps, ffmpeg, log = () => {}, timeoutMs }) {
+/**
+ * 编码单种情绪：PNG 序列 → GIF，并做结构校验。
+ *
+ * frames 给定时，从整段帧里挑一个长度刚好是 frames 的窗口（末帧→首帧帧差最小），
+ * 这样渲染多出来的导入帧就被丢掉，循环回跳变小。挑窗失败（ffmpeg 解码出错、
+ * 帧数不够）只记 warning，退回从头取，不阻断编码。
+ */
+export function encodeEmotion({ name, framesDir, outFile, spec, fps, frames, ffmpeg, log = () => {}, timeoutMs }) {
   const count = countFrames(framesDir)
   if (count === 0) {
     throw new Error(`没有可编码的帧：${framesDir}（先运行 avatar render）`)
   }
+  const wanted = Number.isInteger(frames) && frames > 0 ? frames : count
+  if (count < wanted) {
+    throw new Error(`情绪 "${name}" 帧数不够：需要 ${wanted} 帧，目录里只有 ${count} 帧（重新 render）`)
+  }
+
+  let window = { start: 0, seam: null, median: 0, ratio: null, trimmed: false, candidates: 1 }
+  if (count > wanted) {
+    try {
+      const decoded = decodeGrayFrames({
+        ffmpeg,
+        framesDir,
+        count,
+        width: spec.width,
+        height: spec.height,
+        fps,
+        timeoutMs,
+      })
+      window = pickLoopWindow(decoded.frames, wanted)
+    } catch (err) {
+      log(`[encode] ! ${name}：取循环接缝失败，退回从头取帧（${err?.message ?? err}）`)
+    }
+  }
+
   const framesPattern = path.join(framesDir, 'frame-%04d.png')
   const args = buildEncodeArgs({
     framesPattern,
@@ -160,9 +201,15 @@ export function encodeEmotion({ name, framesDir, outFile, spec, fps, ffmpeg, log
     height: spec.height,
     fps,
     colors: spec.colors,
+    startFrame: window.trimmed ? window.start : 0,
+    frameCount: wanted,
   })
   fs.mkdirSync(path.dirname(outFile), { recursive: true })
-  log(`[encode] ${name.padEnd(12)} ${count} 帧 @ ${fps}fps → ${outFile}`)
+  log(
+    `[encode] ${name.padEnd(12)} ${count} 帧 @ ${fps}fps` +
+      (window.trimmed ? `（取 ${window.start + 1}–${window.start + wanted} 帧，接缝 ${fmtSeam(window)}）` : '') +
+      ` → ${outFile}`,
+  )
   runFfmpeg(ffmpeg, args, { timeoutMs })
 
   if (!fs.existsSync(outFile)) {
@@ -181,6 +228,9 @@ export function encodeEmotion({ name, framesDir, outFile, spec, fps, ffmpeg, log
     )
   }
   const info = inspectGif(buffer)
+  if (info.frames !== wanted) {
+    log(`[encode] ! ${name}：GIF 实际 ${info.frames} 帧，预期 ${wanted} 帧（ffmpeg trim 丢帧）`)
+  }
   return {
     name,
     file: outFile,
@@ -190,7 +240,16 @@ export function encodeEmotion({ name, framesDir, outFile, spec, fps, ffmpeg, log
     height: info.height,
     looped: info.looped,
     sourceFrames: count,
+    window,
   }
+}
+
+/** 接缝信息压成一句：绝对帧差 + 相对相邻帧中位数的倍数。 */
+export function fmtSeam(window) {
+  if (!window || window.seam === null || window.seam === undefined) return '未测'
+  const seam = window.seam.toFixed(2)
+  if (!Number.isFinite(window.ratio)) return `帧差 ${seam}`
+  return `帧差 ${seam}（${window.ratio.toFixed(1)}× 相邻帧）`
 }
 
 /** 按情绪映射算帧率/时长（与 render.mjs 的规则一致）。 */
@@ -242,6 +301,7 @@ export async function encode(options = {}) {
   }
 
   const mapping = loadMapping(mappingPath)
+  for (const warning of mapping.warnings || []) log(`[encode] ! ${warning}`)
   const spec = {
     ...GIF_SPEC,
     ...mapping.spec,
@@ -265,10 +325,12 @@ export async function encode(options = {}) {
     if (count === 0) {
       throw new Error(`情绪 "${item.name}" 没有帧：${framesDir}\n先运行：node tools/feiyu.mjs avatar render${only ? ` --only ${only}` : ''}`)
     }
-    if (count !== item.frames) {
+    // render 会多渲一段导入帧（leadFrames），所以允许 count ≥ item.frames：
+    // 多出来的部分由 encodeEmotion 挑接缝最小的窗口。少了就不行。
+    if (count < item.frames) {
       throw new Error(
-        `情绪 "${item.name}" 帧数不符：映射要求 ${item.frames} 帧，目录里有 ${count} 帧。` +
-          '帧目录可能来自旧映射，请重新 render 这一种情绪。',
+        `情绪 "${item.name}" 帧数不够：映射要求至少 ${item.frames} 帧，目录里只有 ${count} 帧。` +
+          '帧目录可能来自旧映射或上次渲染中断，请重新 render 这一种情绪。',
       )
     }
     const outFile = path.join(gifRoot, `${item.name}.gif`)
@@ -278,6 +340,7 @@ export async function encode(options = {}) {
       outFile,
       spec,
       fps: item.fps,
+      frames: item.frames,
       ffmpeg: resolved.path,
       log,
       timeoutMs,

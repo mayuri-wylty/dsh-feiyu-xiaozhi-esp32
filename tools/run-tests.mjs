@@ -4,7 +4,9 @@
 //   node tools/run-tests.mjs            # 顺序跑全部套件，全绿退出 0
 //   node tools/run-tests.mjs memory     # 只跑文件名含 "memory" 的
 //
-// 与 package.json 的 `test` 脚本等价：同样的文件、同样的顺序、失败即停。
+// 这里是唯一的套件清单（package.json 的 `test` 只调用本文件）：
+// 含 client-* / 脑 / ESP32 通道与形象流水线全部套件，失败即停。
+// 例外：test/esp32-tts-bench.mjs 是对比基准（默认要连 9880），不算套件，手动跑。
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -82,6 +84,40 @@ const TESTS = [
   'brain-isolation-test.mjs',
   'brain-meta-test.mjs',
   'brain-claim-test.mjs',
+  // ESP32 第五通道 + 形象流水线（B1–B6）：以前漏在这里，npm test 靠第二条命令补跑；
+  // 现在统一收进来，单跑 `node tools/run-tests.mjs` 就是全量。
+  'esp32-contract-test.mjs',
+  'esp32-config-example-test.mjs',
+  'esp32-settings-test.mjs',
+  'esp32-gateway-test.mjs',
+  'esp32-session-test.mjs',
+  'esp32-host-test.mjs',
+  'esp32-mcp-client-test.mjs',
+  'esp32-selfcheck-test.mjs',
+  'esp32-assets-serve-test.mjs',
+  'esp32-providers-registry-test.mjs',
+  'esp32-providers-api-test.mjs',
+  'esp32-providers-test-test.mjs',
+  'esp32-asr-test.mjs',
+  'esp32-asr-volc-test.mjs',
+  'esp32-audio-test.mjs',
+  'esp32-vad-test.mjs',
+  'esp32-sentence-test.mjs',
+  'esp32-tts-test.mjs',
+  'esp32-tts-cloud-test.mjs',
+  'esp32-tts-stream-test.mjs',
+  'esp32-tts-volc-test.mjs',
+  'esp32-pipeline-wiring-test.mjs',
+  'esp32-pipeline-asr-test.mjs',
+  'esp32-pipeline-echo-test.mjs',
+  'esp32-pipeline-qa-test.mjs',
+  'esp32-brain-test.mjs',
+  'esp32-avatar-gifcheck-test.mjs',
+  'esp32-avatar-mapping-test.mjs',
+  'esp32-avatar-pack-test.mjs',
+  'esp32-avatar-store-test.mjs',
+  'esp32-avatar-pipeline-test.mjs',
+  'esp32-avatar-push-test.mjs',
 ]
 
 const filter = process.argv[2] || ''

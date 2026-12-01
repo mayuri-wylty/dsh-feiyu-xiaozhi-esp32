@@ -220,3 +220,65 @@ const PACK_B = 'assets-fedcba9876543210'
   assert.equal(store.isPackId(PACK_A), true)
   assert.equal(store.isPackId('assets-0123456789ABCDEF'), false, '大写不算合法 id')
 }
+
+// ⑧ 打包后重新渲染/编码过 → 包过期，面板置灰（对比 manifest 里的每个 GIF 指纹）
+{
+  const crypto = await import('node:crypto')
+  const GIF_DIR = path.join(process.env.FEIYU_DATA_DIR, 'avatar', 'gif')
+  const sha = (s) => crypto.createHash('sha256').update(s).digest('hex')
+  const writeGifs = (suffix) => {
+    fs.mkdirSync(GIF_DIR, { recursive: true })
+    for (const name of FIRMWARE_EMOTIONS) {
+      fs.writeFileSync(path.join(GIF_DIR, `${name}.gif`), `GIF89a:${name}${suffix}`)
+    }
+  }
+  const manifestWith = (suffix, extra = {}) => ({
+    version: 1,
+    packId: PACK_A,
+    name: '过期测试',
+    file: `${PACK_A}.bin`,
+    stockSource: 'file',
+    emotions: FIRMWARE_EMOTIONS.map((name) => ({ name, sha256: sha(`GIF89a:${name}${suffix}`) })),
+    ...extra,
+  })
+
+  cleanDist()
+  writePack(PACK_A, goodEntries())
+  writeGifs('')
+  fs.writeFileSync(path.join(DIST, `${PACK_A}.json`), JSON.stringify(manifestWith('')))
+  const fresh = store.resolvePack(PACK_A)
+  assert.equal(fresh.ok, true, '指纹一致时应放行')
+
+  // 重编码了一个 GIF，但没重新 pack
+  fs.writeFileSync(path.join(GIF_DIR, 'happy.gif'), 'GIF89a:happy-v2')
+  const stale = store.resolvePack(PACK_A)
+  assert.equal(stale.ok, false)
+  assert.equal(stale.code, 'E_PACK_INVALID')
+  assert.match(stale.error, /过期/)
+
+  const listed = store.listPacks().packs.find((p) => p.packId === PACK_A)
+  assert.equal(listed.ok, false)
+  assert.ok(listed.warnings.some((w) => w.includes('过期')))
+
+  // 旧清单没有 sha256：无法判断，不能误报过期
+  fs.writeFileSync(path.join(DIST, `${PACK_A}.json`), JSON.stringify({
+    version: 1, packId: PACK_A, name: '旧格式', file: `${PACK_A}.bin`, stockSource: 'file',
+  }))
+  assert.equal(store.resolvePack(PACK_A).ok, true)
+  fs.rmSync(GIF_DIR, { recursive: true, force: true })
+}
+
+// ⑨ --shape 占位帧打的包 → 置灰（设备上只有色块）
+{
+  cleanDist()
+  writePack(PACK_A, goodEntries())
+  fs.writeFileSync(path.join(DIST, `${PACK_A}.json`), JSON.stringify({
+    version: 1, packId: PACK_A, name: '占位', file: `${PACK_A}.bin`, stockSource: 'file', framesMode: 'shape',
+  }))
+  const pack = store.listPacks().packs.find((p) => p.packId === PACK_A)
+  assert.equal(pack.ok, false)
+  assert.ok(pack.warnings.some((w) => w.includes('色块')))
+  const resolved = store.resolvePack(PACK_A)
+  assert.equal(resolved.ok, false)
+  assert.match(resolved.error, /色块/)
+}

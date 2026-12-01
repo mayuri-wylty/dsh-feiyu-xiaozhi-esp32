@@ -7,14 +7,15 @@
 //   4. runPipeline 的阶段顺序与失败即停；
 //   5. pack 的合成底包全链路（GIF → assets.bin → manifest），不碰网络与浏览器。
 //
-// 真实端到端（浏览器 + ffmpeg + Cubism Core + 模型）默认不跑：
-//   · 环境自检测试会 skip 并写明缺什么；
-//   · 需要手动验证时设置 FEIYU_AVATAR_E2E=1 再跑本文件。
+// 真实端到端（浏览器 + ffmpeg + Cubism Core + 模型）：环境齐全就默认跑一个情绪
+// （产物写临时目录，不碰 ~/.feiyu-ai/avatar），缺东西则 skip 并写明缺什么；
+// 设 FEIYU_AVATAR_E2E=0 可显式关掉。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { buildEncodeArgs, resolveFfmpeg, toFfmpegPath } from '../tools/avatar/encode.mjs'
 import { sha256Buffer, verifyVendorFile, loadVendorLock } from '../tools/avatar/setup.mjs'
@@ -26,9 +27,13 @@ import {
   syntheticStock,
 } from '../tools/avatar/index.mjs'
 import { planEmotions, findChromeBinary } from '../tools/avatar/render.mjs'
+import { humanStatus } from '../tools/commands/avatar.mjs'
+import { writeFramesMode } from '../tools/avatar/fingerprint.mjs'
 import { buildAssetsBin, parseAssetsBin } from '../tools/avatar/pack.mjs'
 import { config } from '../tools/lib/config.mjs'
 import { dataPath } from '../tools/lib/paths.mjs'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
 
 const TEMP_DIRS = []
 function tempDir(prefix) {
@@ -93,6 +98,45 @@ test('buildEncodeArgs：lanczos → palettegen → paletteuse bayer → -loop 0'
   assert.equal(args[args.indexOf('-loop') + 1], '0')
   assert.equal(args[args.length - 1], 'C:/tmp/gif/neutral.gif')
   assert.equal(toFfmpegPath('D:\\a\\b.png'), 'D:/a/b.png')
+  // 不给窗口时不能出现 trim（老行为：整段编码）
+  assert.equal(filter.includes('trim='), false)
+})
+
+test('buildEncodeArgs：给了窗口先 trim 再 scale（取循环接缝最小的那一段）', () => {
+  const args = buildEncodeArgs({
+    framesPattern: 'C:\\tmp\\frames\\neutral\\frame-%04d.png',
+    outFile: 'C:\\tmp\\gif\\neutral.gif',
+    width: 120,
+    height: 120,
+    fps: 12,
+    colors: 64,
+    startFrame: 7,
+    frameCount: 30,
+  })
+  const filter = args[args.indexOf('-filter_complex') + 1]
+  assert.match(filter, /^\[0:v\]trim=start_frame=7:end_frame=37,setpts=PTS-STARTPTS,scale=120:120/)
+})
+
+test('pickLoopWindow：在整段帧里挑末帧→首帧帧差最小的窗口', async () => {
+  const { pickLoopWindow, adjacentStats, madGray } = await import('../tools/avatar/seam.mjs')
+  const loop = [0, 10, 20, 30, 40, 30, 20, 10, 0, 1, 2, 3].map((v) => Uint8Array.of(v))
+
+  // 接缝 = |frames[start+3] - frames[start]|：0→30，1→30，2→10，3→10，4→30，5→30，6→19，7→8，8→3（最优）
+  const best = pickLoopWindow(loop, 4)
+  assert.equal(best.trimmed, true)
+  assert.equal(best.candidates, 9) // 12 - 4 + 1
+  assert.equal(best.start, 8)
+  assert.equal(best.seam, 3)
+
+  // 帧数刚好等于窗口长度：不裁剪
+  const exact = pickLoopWindow(loop.slice(0, 4), 4)
+  assert.equal(exact.trimmed, false)
+  assert.equal(exact.start, 0)
+
+  const stats = adjacentStats(loop)
+  assert.equal(stats.median, 10) // 8 个 10，3 个 1 → 中位数 10
+  assert.equal(madGray(Uint8Array.of(0, 10), Uint8Array.of(0, 20)), 5)
+  assert.throws(() => madGray(Uint8Array.of(0), Uint8Array.of(0, 1)), /同尺寸/)
 })
 
 test('resolveFfmpeg：显式路径 / avatar.ffmpeg / rvc.ffmpeg 的优先级与缺失时的行为', () => {
@@ -151,9 +195,17 @@ test('planEmotions：durationMs 取区间中点，帧数 = round(fps × 时长 /
   const neutral = all.find((item) => item.name === 'neutral')
   assert.equal(neutral.durationMs, 2500)
   assert.equal(neutral.frames, 30) // 12 × 2.5
+  assert.equal(neutral.leadFrames, 12) // 多渲 1 秒导入帧，encode 挑循环接缝
+  assert.equal(neutral.renderFrames, 42)
   const happy = all.find((item) => item.name === 'happy')
   assert.equal(happy.durationMs, 1500)
   assert.equal(happy.frames, 15) // 10 × 1.5
+  assert.equal(happy.leadFrames, 10)
+  assert.equal(happy.renderFrames, 25)
+
+  // lead:0 关掉导入帧（老行为）
+  const noLead = planEmotions(mapping, { lead: 0 })
+  assert.equal(noLead.find((item) => item.name === 'neutral').renderFrames, 30)
 
   const only = planEmotions(mapping, { only: 'happy' })
   assert.equal(only.length, 1)
@@ -205,6 +257,26 @@ test('pack：合成底包 → assets bin + manifest，21 个 GIF 与关键条目
   // 旧版本留下的合成 stock.bin：内容一致就拒绝
   fs.writeFileSync(distStock, fs.readFileSync(path.join(root, 'dist', 'stock.synthetic.bin')))
   await assert.rejects(() => pack({ root, log: () => {} }), /是合成底包/)
+})
+
+test('pack：映射缺键的警告写进 manifest（面板能看到）', async () => {
+  const root = tempDir('avatar-pack-warn-')
+  const gifDir = path.join(root, 'gif')
+  fs.mkdirSync(gifDir, { recursive: true })
+  const names = planEmotions({ spec: { fps: 12, durationMs: [2000, 3000] }, emotions: {} }).map((item) => item.name)
+  for (const name of names) fs.writeFileSync(path.join(gifDir, `${name}.gif`), animatedGif())
+
+  // 只写 20 个键：silly 缺 → 应回退 neutral 并记一条警告
+  const mapping = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'tools', 'avatar', 'emotions.example.json'), 'utf8'))
+  delete mapping.emotions.silly
+  const mappingPath = path.join(root, 'emotions.json')
+  fs.writeFileSync(mappingPath, JSON.stringify(mapping))
+
+  const result = await pack({ root, stock: 'synthetic', mappingPath, log: () => {} })
+  assert.equal(result.ok, true)
+  assert.ok(result.warnings.some((w) => w.includes('silly')), '清单应带缺键警告：' + result.warnings.join('；'))
+  const manifest = JSON.parse(fs.readFileSync(result.manifestPath, 'utf8'))
+  assert.ok(manifest.warnings.some((w) => w.includes('silly')), 'manifest.warnings 应含缺键警告')
 })
 
 test('pack：底包 index.json 指向 *.png 时改写成 *.gif（真实底包场景）', async () => {
@@ -317,6 +389,89 @@ test('statusReport：缓存齐全 / 21 个 GIF 合规 / 包与清单摘要', asy
   assert.equal(broken.ready, false)
 })
 
+test('pack：--shape 占位帧不能打进真实底包；GIF 指纹写进清单，改动后 status 判过期', async () => {
+  const root = tempDir('avatar-shape-')
+  const gifDir = path.join(root, 'gif')
+  fs.mkdirSync(gifDir, { recursive: true })
+  const names = planEmotions({ spec: { fps: 12, durationMs: [2000, 3000] }, emotions: {} }).map((item) => item.name)
+  for (const name of names) fs.writeFileSync(path.join(gifDir, `${name}.gif`), animatedGif())
+
+  // 合成底包 + shape 帧：允许（只验证流水线）
+  writeFramesMode(path.join(root, 'frames'), 'shape')
+  const synthetic = await pack({ root, stock: 'synthetic', log: () => {} })
+  assert.equal(synthetic.framesMode, 'shape')
+  assert.equal(synthetic.manifest.framesMode, 'shape')
+
+  // 真实底包 + shape 帧：必须拒绝
+  const stockBuffer = buildAssetsBin(parseAssetsBin(syntheticStock()).entries.map((entry) => ({
+    name: entry.name,
+    data: Buffer.concat([entry.data, Buffer.from('real')]),
+    width: entry.width,
+    height: entry.height,
+  })))
+  const stockFile = path.join(root, 'stock.bin')
+  fs.writeFileSync(stockFile, stockBuffer)
+  await assert.rejects(() => pack({ root, stockFile, log: () => {} }), /--shape/)
+
+  // 改回真实模型帧：允许，并写进清单
+  writeFramesMode(path.join(root, 'frames'), 'model')
+  const real = await pack({ root, stockFile, log: () => {} })
+  assert.equal(real.framesMode, 'model')
+  assert.ok(real.manifest.emotions.every((item) => typeof item.sha256 === 'string' && item.sha256.length === 64))
+
+  // 重编码一个 GIF 但没重新 pack → status 判过期、ready=false
+  fs.writeFileSync(path.join(gifDir, 'happy.gif'), animatedGif(120, 121))
+  const report = statusReport({ root, cfg: {} })
+  assert.deepEqual(report.pack.stale, ['happy'])
+  assert.equal(report.pack.ok, false)
+  assert.ok(report.pack.issues.some((issue) => issue.includes('过期')))
+  assert.equal(report.ready, false)
+})
+
+test('statusReport：--mapping 生效（自定义 spec / 缺键警告），锁定表坏了也不崩', async () => {
+  const root = tempDir('avatar-status-mapping-')
+  const gifDir = path.join(root, 'gif')
+  fs.mkdirSync(gifDir, { recursive: true })
+  for (const name of planEmotions({ spec: { fps: 12, durationMs: [2000, 3000] }, emotions: {} }).map((i) => i.name)) {
+    fs.writeFileSync(path.join(gifDir, `${name}.gif`), animatedGif())
+  }
+
+  const mappingFile = path.join(root, 'emotions.json')
+  const raw = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'tools', 'avatar', 'emotions.example.json'), 'utf8'))
+  raw.spec = { ...raw.spec, maxBytesPerGif: 64 }
+  delete raw.emotions.sleepy
+  fs.writeFileSync(mappingFile, JSON.stringify(raw))
+
+  const lockFile = path.join(root, 'vendor.lock.json')
+  fs.writeFileSync(lockFile, JSON.stringify({ version: 1, vendors: {}, cubismCore: { file: 'live2dcubismcore.min.js' }, model: { name: 'Fake', dir: 'models/Fake', entry: 'Fake.model3.json' } }))
+
+  const report = statusReport({ root, lockFile, mappingPath: mappingFile, cfg: {} })
+  assert.equal(report.mapping, mappingFile, '报告里要带回实际用的映射路径')
+  assert.equal(report.spec.maxBytesPerGif, 64, 'GIF 合规检查必须用 --mapping 的 spec，不是默认值')
+  assert.ok(report.mappingWarnings.some((w) => w.includes('sleepy')), '缺键警告要出现在 status 里')
+  // 64 字节上限下所有 GIF 都不合规 —— 证明 spec 真的生效了
+  assert.equal(report.gifs.valid, 0)
+
+  // 锁定表损坏：statusReport 返回可读错误，humanStatus 不能抛 TypeError
+  fs.writeFileSync(lockFile, '{ 坏掉的 json')
+  const broken = statusReport({ root, lockFile, mappingPath: mappingFile, cfg: {} })
+  assert.equal(broken.ok, true)
+  assert.equal(broken.cache.complete, false)
+  assert.match(broken.cache.error, /vendor.lock.json|JSON|Unexpected/i)
+  assert.equal(broken.ready, false)
+
+  const lines = []
+  const originalLog = console.log
+  console.log = (...args) => lines.push(args.join(' '))
+  try {
+    humanStatus(broken)
+  } finally {
+    console.log = originalLog
+  }
+  assert.ok(lines.some((line) => line.includes('vendor.lock.json') || line.includes('JSON')), '要把锁定表坏掉的原因打给用户')
+  assert.ok(lines.some((line) => line.includes('就绪：否')))
+})
+
 test('syntheticStock：能被 parseAssetsBin 解析，且带 21 个表情 + 关键条目', () => {
   const buffer = syntheticStock()
   const parsed = parseAssetsBin(buffer)
@@ -401,9 +556,11 @@ test('端到端环境自检（缺什么就跳什么）', { skip: E2E_MISSING.len
 test(
   '真实 E2E：render（neutral）→ encode → pack',
   {
+    // 环境齐全（浏览器 / Cubism Core / 模型 / ffmpeg）就默认跑；缺东西才 skip。
+    // 不想每次跑测试都起浏览器时设 FEIYU_AVATAR_E2E=0 关掉。
     skip:
-      process.env.FEIYU_AVATAR_E2E !== '1'
-        ? '需要显式设置 FEIYU_AVATAR_E2E=1（会启动浏览器并调用 ffmpeg）'
+      process.env.FEIYU_AVATAR_E2E === '0'
+        ? 'FEIYU_AVATAR_E2E=0：已显式关闭真实渲染'
         : E2E_MISSING.length
           ? `缺少：${E2E_MISSING.join('、')}`
           : false,
@@ -412,13 +569,22 @@ test(
   async () => {
     const { render } = await import('../tools/avatar/render.mjs')
     const { encode } = await import('../tools/avatar/encode.mjs')
-    const rendered = await render({ only: 'neutral', log: () => {} })
+    // 产物写临时目录，依赖仍用真实缓存 —— 别把测试帧和 GIF 混进 ~/.feiyu-ai/avatar。
+    const root = tempDir('avatar-e2e-')
+    const cacheDir = path.join(dataPath('avatar'), 'cache')
+    const rendered = await render({ only: 'neutral', root, cacheDir, log: () => {} })
     assert.equal(rendered.emotions.length, 1)
     assert.ok(rendered.emotions[0].frames >= 2)
-    const encoded = await encode({ only: 'neutral', log: () => {} })
+    // 渲的是「GIF 帧 + 导入帧」，两者都要落盘，否则 encode 挑不了接缝
+    assert.equal(rendered.emotions[0].frames, rendered.emotions[0].gifFrames + rendered.emotions[0].leadFrames)
+    const encoded = await encode({ only: 'neutral', root, log: () => {} })
     assert.equal(encoded.gifs.length, 1)
     assert.equal(encoded.gifs[0].looped, true)
-    const packed = await pack({ stock: 'synthetic', log: () => {} })
+    // 编码必须真的在导入帧里挑过窗口，并量出接缝（没挑到就是回归）
+    assert.equal(encoded.gifs[0].window.trimmed, true)
+    assert.ok(Number.isFinite(encoded.gifs[0].window.seam))
+    assert.ok(Number.isFinite(encoded.gifs[0].window.ratio))
+    const packed = await pack({ root, stock: 'synthetic', log: () => {} })
     assert.ok(packed.sizeBytes > 0)
   },
 )
