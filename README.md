@@ -193,6 +193,12 @@ npm run test:e2e    # 无需硬件的 ESP32 端到端测试（使用模拟设备
 
 以下为本仓库相对上游 v0.4.0 的变更，按时间倒序排列。
 
+### 2026-12-01　小智固件升级到 v2.6.0
+
+- `firmware/xiaozhi-esp32` 快照从 `c435f99`（v2.5.2-121）换成上游发布标签 `v2.6.0`（commit `4de00ae`），与上游逐文件一致（blob SHA 按行尾归一化后全量比对通过），本地定制仍全部由 `scripts-esp32/build-firmware.py` 构建时注入；
+- 文档、构建脚本与 `docs/REPRODUCE.md` 的版本引用同步到 `v2.6.0`；
+- 新固件尚未在真机构建、烧录与回归，`docs/HARDWARE.md` 的「已验证」改为「待验证」，并附回归清单（开机连上宿主、唤醒词、完整对话、形象包与 21 个表情、聊天气泡后回中性表情、OTA 检查）。
+
 ### 2026-11-30　微信跟读常驻与记忆写路径加固
 
 - 微信跟读改为常驻：qq-server 启动时自动跟读（默认每 15 秒），跟完立刻写入统一记忆，不再依赖手动运行 `brain wechat-tail`；可用 `brain.wechat.autoTail`、`mode=off`、`source≠tail` 或 `brain.enabled=false` 关闭，`/health` 可查看跟读状态；

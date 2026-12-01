@@ -8,7 +8,7 @@
 # 参数也可用环境变量代替：FEIYU_IDF_PATH / FEIYU_FIRMWARE_DIR / FEIYU_OTA_URL / FEIYU_CMAKE_DIR
 param(
     [string]$IdfPath = $env:FEIYU_IDF_PATH,       # ESP-IDF 根目录（内含 export.ps1），v6.0.1
-    [string]$Firmware = $env:FEIYU_FIRMWARE_DIR,  # xiaozhi-esp32 克隆目录（commit c435f99）
+    [string]$Firmware = $env:FEIYU_FIRMWARE_DIR,  # xiaozhi-esp32 克隆目录（tag v2.6.0 / commit 4de00ae）
     [string]$OtaUrl = $env:FEIYU_OTA_URL,         # http://<本机局域网 IP>:8765/xiaozhi/ota/
     [string]$CmakeDir = $env:FEIYU_CMAKE_DIR,     # 可选：CMake 3.31.x 的 bin 目录（CMake 4.0.3 在部分机器上会崩溃）
     [switch]$DryRun

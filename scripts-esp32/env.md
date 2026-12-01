@@ -280,7 +280,7 @@ Python 虚拟环境为 `D:\Espressif\python_env\idf6.0_py3.12_env`（Python 3.12
 
 旁证：`tools/cmake/version.cmake` 为 `6.0.1`；`git describe --tags --always` 为 `v6.0.1`。
 
-固件编译（在 `D:\AI_Code\小智机器人\xiaozhi-esp32-2.5.2`）：
+固件编译（在纯 ASCII 路径下的 xiaozhi-esp32 源码副本，如 `D:\AI_Code\小智机器人\xiaozhi-esp32-2.6.0`）：
 
 ```powershell
 idf.py set-target esp32s3

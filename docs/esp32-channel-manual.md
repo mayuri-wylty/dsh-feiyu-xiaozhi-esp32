@@ -66,7 +66,7 @@ pwsh -File D:\AI_Code\小智机器人\dsh-feiyu\scripts-esp32\probe.ps1
 
 ### 4.5 构建与烧录固件
 
-前提：已安装 ESP-IDF v6.0.1；固件源码（xiaozhi-esp32，commit `c435f99`）位于纯英文路径下。接线与物料见 `docs/HARDWARE.md`。
+前提：已安装 ESP-IDF v6.0.1；固件源码（xiaozhi-esp32，标签 `v2.6.0`，commit `4de00ae`）位于纯英文路径下。接线与物料见 `docs/HARDWARE.md`。
 
 ```powershell
 pwsh -File scripts-esp32\build-firmware.ps1 -IdfPath <ESP-IDF 目录> -Firmware <固件克隆目录> -OtaUrl http://<本机局域网 IP>:8765/xiaozhi/ota/

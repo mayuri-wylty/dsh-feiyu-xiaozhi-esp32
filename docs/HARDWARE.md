@@ -4,12 +4,20 @@
 
 ## 1. 目标板卡
 
-**已验证配置：ESP32-S3 + ST7735 128×160 LCD**（bread-compact-wifi-lcd 板卡，固件 `c435f99`，已实机构建、烧录并跑通完整对话）。其他屏型或板卡未验证。
+**目标配置（待验证）：ESP32-S3 + ST7735 128×160 LCD**（bread-compact-wifi-lcd 板卡，固件 `v2.6.0`）。旧快照（v2.5.2-121）曾实机构建、烧录并跑通完整对话；升级到 `v2.6.0` 后尚未在真机上构建、烧录与回归，结果待补。其他屏型或板卡未验证。
+
+> 回归清单（真机验证 v2.6.0 时逐项确认）：
+> 1. 开机连上宿主：设备启动后完成 OTA 检查、WebSocket 握手与令牌校验，面板自检通过；
+> 2. 唤醒词：说出「大肥鱼」能稳定唤醒（MultiNet 阈值 20）；
+> 3. 完整对话：一轮「唤醒 → 说话 → 应答 → 播放」跑通；
+> 4. 形象包推送与 21 个表情：宿主推送形象包后，21 个表情逐一切换正常；
+> 5. 聊天气泡后回到中性表情：对话气泡显示结束后自动回到中性表情；
+> 6. OTA 检查：设备能按 `CONFIG_OTA_URL` 指向的宿主地址完成版本检查（不触发下载亦视为通过）。
 
 | 项 | 值 |
 | --- | --- |
 | 固件板卡标识 | `bread-compact-wifi-lcd`（menuconfig 中显示为 `Bread Compact Wi-Fi + LCD (面包板)`） |
-| 固件源码 | 已随仓库收录在 `firmware/xiaozhi-esp32/`（上游 https://github.com/78/xiaozhi-esp32 ，commit `c435f99`，原样快照，见 `firmware/README.md`） |
+| 固件源码 | 已随仓库收录在 `firmware/xiaozhi-esp32/`（上游 https://github.com/78/xiaozhi-esp32 ，标签 `v2.6.0`，commit `4de00ae`，原样快照，见 `firmware/README.md`） |
 | 板卡目录 | 固件源码内 `main/boards/bread-compact-wifi-lcd/` |
 | 主控 | ESP32-S3，16 MB Flash（qio），8 MB Octal PSRAM（80 MHz） |
 | 音频 | 无独立 Codec，I2S 单工（Simplex）：麦克风与功放各用一组引脚直连 |
