@@ -2,7 +2,7 @@
 """Build the bread-compact-wifi-lcd firmware with the feiyu ESP32 channel settings.
 
 Runs upstream ``scripts/build.py`` from a clone of the firmware tree
-(https://github.com/78/xiaozhi-esp32, commit c435f99). Keep that clone on a
+(https://github.com/78/xiaozhi-esp32, tag v2.6.0, commit 4de00ae). Keep that clone on a
 pure-ASCII path: CMake crashes with 0xC0000409 on some hosts when any path
 argument contains non-ASCII characters.
 
