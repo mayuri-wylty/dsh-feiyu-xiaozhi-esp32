@@ -152,6 +152,8 @@ export async function run(argv = []) {
   try { const n = memory.sweepEpisodes(); if (n) log(`[qq] 记忆归档：${n} 条 90 天前的旧事件移入 *.archive.jsonl`) } catch {}
   const NAPCAT = (QQ.napcat_http || 'http://127.0.0.1:3000').replace(/\/+$/, '')
   const port = Number(argv[0]) || 8080
+  // 注入脑的外部事件配置（ownerIds / wechat.mode）：/event 入口靠它认主人，漏了私聊发送者会被当成主人
+  try { brain.configure(cfg) } catch (e) { logErr('[qq] brain.configure 失败（不拦启动）：' + e.message) }
 
   const callApi = async (action, payload = {}, timeout = 20000) => {
     try {
@@ -358,6 +360,12 @@ export async function run(argv = []) {
       if (QQ.voice_enabled !== false && QQ.sing !== false && !isGroup && /唱(一首|首歌|个|段|吧|$)|唱歌|来一首|哼(一首|段)/.test(userText)) {
         try {
           log(`[qq] 🎵 唱歌请求：${userText.slice(0, 30)}`)
+          // 干跑闸门：唱歌分支在后面的统一 dryRun 检查之前就会发提示/音频，这里先拦
+          if (config().guard?.dryRun) {
+            log(`[qq][干跑] 私聊${userId} 本要唱歌：${userText.slice(0, 50)}`)
+            memory.remember('qq', chatId, userId, 'assistant', `（干跑：本要唱歌「${userText.slice(0, 30)}」，没发）`, { isGroup })
+            return
+          }
           const theme = userText.replace(/.*(唱|来)一?(首|个|段)?/, '').replace(/首歌?吧?|[吗呢？?。~～]/g, '').trim()
           // ── 专业翻唱优先（10-25）：歌单点唱 → 没学会先应一声再现场学（搜源歌→分离→换她的声音→混伴奏）
           // ── 学不会/没配好回落原创说唱（sing()），内容不丢

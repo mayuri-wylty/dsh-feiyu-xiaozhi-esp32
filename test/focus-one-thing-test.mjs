@@ -13,6 +13,16 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+// 隔离：必须在 import focus.mjs 之前把 DSH_HOME / FEIYU_DATA_DIR 指到临时目录，
+// 否则 writeFocus/clearFocus 会写真实的 ~/.dsh/feiyu-focus.json。
+const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-focus-test-'))
+process.env.DSH_HOME = path.join(tmpHome, '.dsh')
+process.env.FEIYU_DATA_DIR = path.join(tmpHome, 'data')
+fs.mkdirSync(process.env.DSH_HOME, { recursive: true })
+fs.mkdirSync(process.env.FEIYU_DATA_DIR, { recursive: true })
+const cleanupTmp = () => { try { fs.rmSync(tmpHome, { recursive: true, force: true }) } catch {} }
+process.on('exit', cleanupTmp)
+
 const REPO = path.dirname(new URL('.', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
 const focusMod = await import(pathToFileURL(path.join(REPO, 'tools', 'lib', 'focus.mjs')).href)
 const { normActivity, isLoopActivity, syncSwitches, focusSnapshot, labelOf, writeFocus, readFocus, clearFocus, LOOP_ACTIVITIES } = focusMod

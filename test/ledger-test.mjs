@@ -24,10 +24,13 @@ fs.mkdirSync(DATA, { recursive: true })
 const L = await import('../tools/lib/ledger.mjs')
 
 let passed = 0
+// 异步用例要 await：以前 fn() 的 Promise 被丢掉，后面的用例和沙箱清理在它跑完前就执行了
+// （断言在后台炸成未处理拒绝，且 fs.rmSync 把缓存文件提前删了）。异步用例前面写 await ok(...)。
 function ok(name, fn) {
-  fn()
-  passed += 1
-  console.log(`  ✓ ${name}`)
+  const r = fn()
+  const done = () => { passed += 1; console.log(`  ✓ ${name}`) }
+  if (r && typeof r.then === 'function') return r.then(done)
+  done()
 }
 
 const TODAY = (() => {
@@ -158,12 +161,12 @@ ok('brief 没数据返回空串（提示语里就整块不出现）', () => {
 })
 
 // ── ④ 查不到就老实说：绝不编余额 ────────────────────────────────────────────
-ok('没配 balanceUrl/apiKey 时余额返回 null（不是 0）', async () => {
+await ok('没配 balanceUrl/apiKey 时余额返回 null（不是 0）', async () => {
   const v = await L.balance({ ledger: {} })
   assert.equal(v, null)
 })
 
-ok('余额接口通了：多币种都留下，主数取 CNY（照 dsh-pet 的教训）', async () => {
+await ok('余额接口通了：多币种都留下，主数取 CNY（照 dsh-pet 的教训）', async () => {
   const http = await import('node:http')
   const srv = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -189,7 +192,7 @@ ok('余额接口通了：多币种都留下，主数取 CNY（照 dsh-pet 的教
   }
 })
 
-ok('余额接口挂了/字段缺 → null，不抛也不编', async () => {
+await ok('余额接口挂了/字段缺 → null，不抛也不编', async () => {
   const http = await import('node:http')
   const srv = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -212,7 +215,7 @@ ok('readBrief 没缓存时返回 null', () => {
   assert.equal(L.readBrief(), null)
 })
 
-ok('writeBrief 缓存能读回，且行内带账本口径', async () => {
+await ok('writeBrief 缓存能读回，且行内带账本口径', async () => {
   const prev = process.env.FEIYU_TEST_SKIP_LEDGER
   void prev
   // 直接用 refreshBrief 会跑 python（1.5s）；这里模拟它落盘的那份结构
@@ -231,6 +234,16 @@ ok('writeBrief 缓存能读回，且行内带账本口径', async () => {
   // 过期标记：超过 30 分钟要能标出来（她会知道数字不是刚刷的）
   fs.writeFileSync(file, JSON.stringify({ at: Date.now() - 31 * 60_000, line: '旧的', report: {} }))
   assert.equal(L.readBrief().stale, true)
+})
+
+ok('额度上限读正确的配置键：bilibili.dynamic.dailyMax / douyin.produce.dailyMax', () => {
+  const rows = L.quotas({ bilibili: { dynamic: { dailyMax: 4 } }, douyin: { produce: { dailyMax: 2 } } }, TODAY, path.join(DATA, 'no-such-dir'))
+  assert.equal(rows.find((r) => r.key === 'dyn').limit, 4)
+  assert.equal(rows.find((r) => r.key === 'douyin-produce').limit, 2)
+  // 旧的错键不再生效
+  const old = L.quotas({ bili: { dynamic: { dailyMax: 9 } }, douyin: { produceDaily: 9 } }, TODAY, path.join(DATA, 'no-such-dir'))
+  assert.equal(old.find((r) => r.key === 'dyn').limit, 0)
+  assert.equal(old.find((r) => r.key === 'douyin-produce').limit, 0)
 })
 
 // ── ⑥ 源码防线（这几条都是踩过的坑）────────────────────────────────────────
@@ -312,7 +325,7 @@ ok('配置里有账本默认值（预算/单价/工作区）', () => {
 // ── ⑥b 真拼一次唤醒提示：账本块要成行，不能被数组 join(', ') 糊成一坨 ────────
 // （踩过：ledgerLines 返回数组，忘记 spread 就把整块数组当字符串塞进去了，
 //   渲染成"…¥7.06,  这是你自己能查的账…"—— 她读起来像乱码。）
-ok('唤醒提示：账本块按行渲染，且给出她能敲的那条命令', async () => {
+await ok('唤醒提示：账本块按行渲染，且给出她能敲的那条命令', async () => {
   const file = path.join(DATA, 'cache', 'ledger-brief.json')
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, JSON.stringify({

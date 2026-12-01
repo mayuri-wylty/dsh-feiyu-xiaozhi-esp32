@@ -164,7 +164,7 @@ test('16k/960 点上行 → 一帧 24k/1440 点 Opus 下行，内容近似', () 
 })
 
 // ── 2. 多帧连续 ─────────────────────────────────────────────────────────────
-test('连续 5 帧上行 → 5 帧下行，逐帧样本数正确且能量稳定', () => {
+test('连续 5 帧上行 → 5 帧下行，逐帧样本数正确且能量稳定', async () => {
   const ctx = createFakeCtx()
   const pipeline = createEchoPipeline({ ctx })
   const inputs = []
@@ -172,6 +172,12 @@ test('连续 5 帧上行 → 5 帧下行，逐帧样本数正确且能量稳定'
     const pcm = sine(AUDIO.uplink.samplesPerFrame, { frequency: 300 + i * 100, phase: i * 0.3 })
     inputs.push(pcm)
     pipeline.onAudio(pcm, { sampleRate: UPLINK, samples: pcm.length })
+  }
+  // 下行按 60ms 帧时长节流：同一 tick 只会连发开头 2 帧，其余等 timer 逐帧发出
+  assert.ok(ctx.sentBinary.length < 5, `同一 tick 不应一口气发完，实际 ${ctx.sentBinary.length}`)
+  const deadline = Date.now() + 2000
+  while (ctx.sentBinary.length < 5 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10))
   }
   assert.equal(ctx.sentBinary.length, 5)
   const decoded = decodeAll(ctx.sentBinary)

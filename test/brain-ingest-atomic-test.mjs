@@ -70,5 +70,39 @@ const rawIds = new Set(rawlog.readDay(paths.dayName()).map((r) => r.id))
 const eps = episode.allEpisodes()
 ok('每条 ep 都有 raw 行（L1 可溯源）', eps.length > 0 && eps.every((e) => e.rawId && rawIds.has(e.rawId)), `${eps.length}`)
 
+/* ⑤ mutateJson：读失败（坏 JSON）不能拿 fallback 覆盖真文件；ENOENT 才用 fallback ------ */
+{
+  const store = await import('../tools/brain/store.mjs')
+  const f = path.join(tmp, 'mutate-strict.json')
+  const r0 = store.mutateJson(f, { n: 0 }, (cur) => ({ n: cur.n + 1 }))
+  ok('文件不存在时用 fallback', r0.n === 1 && JSON.parse(fs.readFileSync(f, 'utf8')).n === 1)
+  fs.writeFileSync(f, '{坏了')
+  let threw = false
+  try { store.mutateJson(f, { n: 0 }, () => ({ n: 99 })) } catch { threw = true }
+  ok('坏 JSON：mutateJson 抛出而不是覆盖', threw && fs.readFileSync(f, 'utf8') === '{坏了')
+  const dirAsFile = path.join(tmp, 'mutate-dir.json')
+  fs.mkdirSync(dirAsFile)
+  let threw2 = false
+  try { store.mutateJson(dirAsFile, { n: 0 }, () => ({ n: 1 })) } catch { threw2 = true }
+  ok('非 ENOENT 读错误（EISDIR）也抛出', threw2)
+
+  /* 锁：空文件的年轻锁不被立刻接管；死 pid 的锁被接管；tryExclusive 同理 */
+  const lockFile = paths.lockPath('grace-test')
+  fs.mkdirSync(path.dirname(lockFile), { recursive: true })
+  fs.writeFileSync(lockFile, '')
+  let busy = false
+  try { store.withLock('grace-test', () => 1, { timeoutMs: 200 }) } catch { busy = true }
+  ok('空的年轻锁文件在宽限期内不被接管', busy && fs.existsSync(lockFile))
+  fs.writeFileSync(lockFile, JSON.stringify({ pid: 2147483646, ts: Date.now(), name: 'grace-test' }))
+  ok('死 pid 的锁被接管', store.withLock('grace-test', () => 'got', { timeoutMs: 500 }) === 'got')
+  fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid, ts: Date.now(), name: 'grace-test' }))
+  ok('存活 pid 持有时 tryExclusive 拿不到', store.tryExclusive('grace-test') === null)
+  fs.rmSync(lockFile, { force: true })
+  const rel = store.tryExclusive('grace-test')
+  ok('无锁时 tryExclusive 拿到并可释放', typeof rel === 'function' && fs.existsSync(lockFile))
+  rel()
+  ok('释放后锁文件消失', !fs.existsSync(lockFile))
+}
+
 console.log(bad ? `\n✗ ${bad} 项没过` : '\n✓ 全部通过')
 process.exit(bad ? 1 : 0)

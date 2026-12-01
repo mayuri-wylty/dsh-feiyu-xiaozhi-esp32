@@ -126,5 +126,22 @@ const fires = () => readJsonl(paths.alarmFiresPath())
   runner.stop()
 }
 
+// ⑦ nodeBin：不回退 process.execPath（Electron 跑不了脚本）；子进程必须有 error 监听
+{
+  const src = fs.readFileSync(new URL('../tools/brain/runner.mjs', import.meta.url), 'utf8')
+  ok('runner 的 nodeBin 不回退 process.execPath', !/opts\.nodeBin\s*\|\|\s*process\.execPath/.test(src))
+  ok('spawnChild 在 nodeBin 为空时直接返回 false', /if \(!feiyuMjs \|\| !nodeBin\) return false/.test(src))
+  ok('子进程挂了 error 监听', /p\.on\('error'/.test(src))
+  const sch = fs.readFileSync(new URL('../lib/scheduler.js', import.meta.url), 'utf8')
+  ok('scheduler 只传 NODE_BIN，不回退 process.execPath', !/nodeBin:\s*NODE_BIN\s*\|\|\s*process\.execPath/.test(sch))
+
+  // 行为：没有真 node 时，夜间任务到点也不起子进程（不会留下 nightlyStarting 卡死）
+  const logs = []
+  const runner = createBrainRunner({ log: (m) => logs.push(String(m)), feiyuMjs: path.join(tmp, 'nope-feiyu.mjs'), nodeBin: '' })
+  await runner.tick().catch(() => {})
+  ok('nodeBin 为空时不起夜间子进程', !logs.some((m) => m.includes('夜间任务到点 → 起子进程')), logs.join(' | ').slice(0, 120))
+  runner.stop()
+}
+
 console.log(`\nbrain-runner-test: ${bad ? '✗ ' + bad + ' 项没过' : '✓ 全部通过'}`)
 process.exit(bad ? 1 : 0)

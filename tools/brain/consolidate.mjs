@@ -35,10 +35,13 @@ const RULES = [
   { p: 'media.like', re: /《([^》]{1,24})》/ },
 ]
 
+/** 这条 episode 是不是主人说的（规则抽取和 LLM 抽取共用同一个判定）。 */
+const isOwnerEp = (ep) => !!ep.who?.others?.some((w) => w.kind === 'owner')
+
 function ruleFacts(eps) {
   const out = []
   for (const ep of eps) {
-    if (!ep.who?.others?.some((w) => w.kind === 'owner')) continue     // 只从主人嘴里抽
+    if (!isOwnerEp(ep)) continue     // 只从主人嘴里抽
     for (const r of RULES) {
       const m = r.re.exec(ep.quote || ep.gist || '')
       if (!m) continue
@@ -90,10 +93,17 @@ export function run({ now = Date.now(), chatFn = null, dryRun = false, limit = 2
     for (const c of clusters) {
       touchLock('consolidate')
       const extracted = ruleFacts(c.eps)
-      if (!extracted.length && chatFn && out.llmCalls < maxCalls) {
-        const got = extractLLM(c, chatFn)
-        out.llmCalls++
-        extracted.push(...got)
+      // 只有含主人发言的 cluster 才值得调 LLM；纯群友/联系人的内容不能写进主人档案
+      const ownerEps = c.eps.filter(isOwnerEp)
+      let budgetSkipped = false
+      if (!extracted.length && chatFn && ownerEps.length) {
+        if (out.llmCalls < maxCalls) {
+          const got = extractLLM({ eps: ownerEps }, chatFn)
+          out.llmCalls++
+          extracted.push(...got)
+        } else {
+          budgetSkipped = true   // 预算耗尽：不标 done，留给下次接着抽
+        }
       }
       for (const f of extracted) {
         if (dryRun) continue
@@ -108,6 +118,7 @@ export function run({ now = Date.now(), chatFn = null, dryRun = false, limit = 2
         if (r.action === 'merged') out.facts.merged++
         else out.facts.added++
       }
+      if (budgetSkipped) continue
       const head = c.eps[c.eps.length - 1]
       diary.push(`- ${stamp(head.at)} ${head.gist}`)
       if (!dryRun) {

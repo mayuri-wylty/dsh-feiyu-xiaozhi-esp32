@@ -157,11 +157,11 @@ export function quotas(cfg = config(), today = dayKey(), dir = dataPath()) {
   const list = [
     { key: 'share', label: 'B站 分享', used: Math.max(sharesToday, Number(actsToday.share || 0)), limit: Number(cfg.quota?.shareDaily ?? 3) },
     { key: 'reply', label: 'B站 回评', used: repliesToday, limit: 0 },
-    { key: 'dyn', label: 'B站 动态', used: actsToday.dyn ?? 0, limit: Number(cfg.bili?.dynamic?.dailyMax ?? 0) },
+    { key: 'dyn', label: 'B站 动态', used: actsToday.dyn ?? 0, limit: Number(cfg.bilibili?.dynamic?.dailyMax ?? 0) },
     { key: 'img', label: '表情包生成', used: one('imggen.json'), limit: Number(cfg.imageGen?.dailyMax ?? 30) },
     { key: 'douyin-share', label: '抖音 分享', used: one('douyin-share.json'), limit: Number(cfg.douyin?.shareDaily ?? 0) },
     { key: 'douyin-comment', label: '抖音 评论', used: one('douyin-comment.json'), limit: Number(cfg.douyin?.commentDaily ?? 0) },
-    { key: 'douyin-produce', label: '抖音 作品', used: one('douyin-produce.json'), limit: Number(cfg.douyin?.produceDaily ?? 0) },
+    { key: 'douyin-produce', label: '抖音 作品', used: one('douyin-produce.json'), limit: Number(cfg.douyin?.produce?.dailyMax ?? 0) },
   ]
   return list.map((x) => ({
     ...x,

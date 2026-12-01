@@ -279,7 +279,7 @@ test('一轮问答：stt → llm(emotion) → tts start → sentence_start → �
 })
 
 // ── 2. 多句严格串行 ─────────────────────────────────────────────────────────
-test('多句串行：前一句的帧全部发完才发下一句的 sentence_start', async () => {
+test('多句串行：三句音频全部下发，tts stop 排在尾帧之后', async () => {
   const ctx = createFakeCtx()
   const asr = createFakeAsr()
   const tts = createFakeTts({ chunksPerSentence: 3, chunkSamples: 1440 })
@@ -296,15 +296,78 @@ test('多句串行：前一句的帧全部发完才发下一句的 sentence_star
   // 每句 3 块 × 1440 点 = 3 帧，三句共 9 帧，无残余
   assert.equal(ctx.sentBinary.length, 9, `应为 9 帧，实际 ${ctx.sentBinary.length}`)
 
-  // 检查每个 sentence_start 之前，上一句的帧已全部发完：
-  // 事件序列中，sentence_start 之间应恰好夹着 3 个 binary。
+  // 下行按帧时长节流后，帧在发送队列里排队，sentence_start 可能先于上一句的尾帧发出
+  // （领先量受 maxQueuedFrames 限制）；这里只保证：三句都发了、tts stop 在全部音频之后。
   const seq = ctx.events
-  const starts = seq.map((e, i) => (e.kind === 'tts' && e.state === 'sentence_start' ? i : -1)).filter((i) => i >= 0)
+  const starts = seq.filter((e) => e.kind === 'tts' && e.state === 'sentence_start')
   assert.equal(starts.length, 3)
-  for (let s = 1; s < starts.length; s++) {
-    const between = seq.slice(starts[s - 1], starts[s]).filter((e) => e.kind === 'binary').length
-    assert.equal(between, 3, `第 ${s} 句与第 ${s + 1} 句之间应有 3 帧，实际 ${between}`)
+  const lastBinary = seq.map((e, i) => (e.kind === 'binary' ? i : -1)).filter((i) => i >= 0).at(-1)
+  const stopIdx = seq.findIndex((e) => e.kind === 'tts' && e.state === 'stop')
+  assert.ok(stopIdx > lastBinary, 'tts stop 必须排在所有音频帧之后')
+  pipeline.onClose()
+})
+
+// ── 2b. 下行节流 ────────────────────────────────────────────────────────────
+test('下行节流：长回复的帧按帧时长逐帧发出，同一 tick 不会一口气发完', async () => {
+  const ctx = createFakeCtx()
+  const timeline = []
+  const origSend = ctx.sendBinary.bind(ctx)
+  ctx.sendBinary = (buffer) => {
+    timeline.push(performance.now())
+    return origSend(buffer)
   }
+  // 一句 12 帧（12 × 60ms = 720ms 音频），合成瞬间完成
+  const tts = createFakeTts({ chunksPerSentence: 1, chunkSamples: 1440 * 12 })
+  const brain = createFakeBrain({ sentences: ['很长的一句。'] })
+  const vad = createScriptedVad(
+    scriptOf(14, {
+      0: { type: 'speech_start', atMs: 0 },
+      13: { type: 'speech_end', atMs: 800, reason: 'silence' },
+    }),
+  )
+  const pipeline = createQaPipeline({ ctx, asr: createFakeAsr(), tts, brain, vad, config: { vad: { minSpeechMs: 250 } } })
+  await runOneTurn(pipeline)
+
+  assert.equal(ctx.sentBinary.length, 12, '12 帧应全部发出')
+  // 不节流时整个发送 < 几 ms；节流后应跨越约 10 帧时长（留抖动余量）
+  const span = timeline.at(-1) - timeline[0]
+  assert.ok(span >= 9 * 60 * 0.8, `发送跨度应接近帧时长累计，实际 ${span.toFixed(0)}ms`)
+  // 开头最多领先 2 帧连发
+  const burst = timeline.filter((t) => t - timeline[0] < 5).length
+  assert.ok(burst <= 3, `开头连发帧数应 <= 3，实际 ${burst}`)
+  // tts stop 排在最后一帧之后
+  const lastBinary = ctx.events.map((e, i) => (e.kind === 'binary' ? i : -1)).filter((i) => i >= 0).at(-1)
+  const stopIdx = ctx.events.findIndex((e) => e.kind === 'tts' && e.state === 'stop')
+  assert.ok(stopIdx > lastBinary)
+  pipeline.onClose()
+})
+
+test('下行节流：打断后发送队列被清空，不再继续下发', async () => {
+  const ctx = createFakeCtx()
+  const tts = createFakeTts({ chunksPerSentence: 1, chunkSamples: 1440 * 12 })
+  const brain = createFakeBrain({ sentences: ['很长的一句。'] })
+  const vad = createScriptedVad(
+    scriptOf(14, {
+      0: { type: 'speech_start', atMs: 0 },
+      13: { type: 'speech_end', atMs: 800, reason: 'silence' },
+    }),
+  )
+  const pipeline = createQaPipeline({ ctx, asr: createFakeAsr(), tts, brain, vad, config: { vad: { minSpeechMs: 250 } } })
+  for (let i = 0; i < 14; i++) {
+    const frame = sine(UPLINK_FRAME)
+    pipeline.onAudio(frame, { sampleRate: UPLINK, samples: frame.length })
+  }
+  // 等到开始出声（队列里还有未发的帧）后立刻打断
+  const deadline = Date.now() + 2000
+  while (ctx.sentBinary.length < 1 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 2))
+  }
+  assert.ok(ctx.sentBinary.length >= 1 && ctx.sentBinary.length < 12)
+  pipeline.onAbort()
+  const countAtAbort = ctx.events.length
+  await pipeline.drain()
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  assert.equal(ctx.events.length, countAtAbort, '打断后不得再有任何下发（含 tts stop）')
   pipeline.onClose()
 })
 

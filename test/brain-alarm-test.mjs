@@ -183,5 +183,28 @@ const after = {
 ok('层关闭零写盘（文件字节与目录不变）', snap.alarms === after.alarms && snap.fires === after.fires && snap.dir === after.dir)
 fs.writeFileSync(CONFIG, '{}')
 
+/* 时间解析：上午/下午/晚上要调整小时（旧 bug：今晚9点→09:00、下午3点→明天03:00） */
+{
+  const clock = await import('../tools/brain/clock.mjs')
+  const base = new Date(2026, 5, 10, 8, 0, 0).getTime()   // 当天 08:00
+  const hm = (r) => { const d = new Date(r.from); return `${d.getDate()}日${d.getHours()}:${d.getMinutes()}` }
+  const tonight = clock.resolveRelative('今晚9点', base)
+  ok('"今晚9点"=今天21:00', tonight && hm(tonight) === '10日21:0', tonight && hm(tonight))
+  const pm = clock.resolveRelative('下午3点', base)
+  ok('"下午3点"=今天15:00（不顺延到明天）', pm && hm(pm) === '10日15:0', pm && hm(pm))
+  const pmHalf = clock.resolveRelative('明天下午3点半', base)
+  ok('"明天下午3点半"=明天15:30', pmHalf && hm(pmHalf) === '11日15:30', pmHalf && hm(pmHalf))
+  const am = clock.resolveRelative('明早9点', base)
+  ok('"明早9点"保持 09:00', am && hm(am) === '11日9:0', am && hm(am))
+  const night = clock.resolveRelative('晚上8点', base)
+  ok('"晚上8点"=20:00', night && hm(night) === '10日20:0', night && hm(night))
+  const dawn = clock.resolveRelative('凌晨2点', base)
+  ok('"凌晨2点"保持 02:00 且已过顺延明天', dawn && hm(dawn) === '11日2:0', dawn && hm(dawn))
+  const noon = clock.resolveRelative('中午12点', base)
+  ok('"中午12点"=12:00', noon && hm(noon) === '10日12:0', noon && hm(noon))
+  const h24 = clock.resolveRelative('19:30', base)
+  ok('"19:30" 24 小时写法不被改动', h24 && hm(h24) === '10日19:30', h24 && hm(h24))
+}
+
 console.log(bad ? `\n✗ ${bad} 项没过` : '\n✓ 全部通过')
 process.exit(bad ? 1 : 0)

@@ -33,7 +33,8 @@ export function createBrainRunner(opts = {}) {
   const now = typeof opts.now === 'function' ? opts.now : Date.now
   const deliver = typeof opts.deliver === 'function' ? opts.deliver : null
   const feiyuMjs = String(opts.feiyuMjs || '')
-  const nodeBin = String(opts.nodeBin || process.execPath)
+  // 不回退 process.execPath：DSH 是 Electron，execPath 跑不了脚本；没传真 node 就不起子进程。
+  const nodeBin = String(opts.nodeBin || '')
   const runCli = typeof opts.runCli === 'function' ? opts.runCli : defaultRunCli()
 
   let alarmBusy = false
@@ -55,10 +56,16 @@ export function createBrainRunner(opts = {}) {
 
   /** 起一个不阻塞的子进程跑 feiyu.mjs（夜间任务 / 巩固），返回是否起成。 */
   function spawnChild(args) {
-    if (!feiyuMjs) return false
+    if (!feiyuMjs || !nodeBin) return false
     try {
       const p = spawn(nodeBin, [feiyuMjs, ...args],
         { detached: true, stdio: 'ignore', windowsHide: true })
+      // 启动失败（ENOENT 等）走 error 事件而不是抛异常；不监听会变成未捕获异常，且 busy 标记要清掉。
+      p.on('error', (e) => {
+        log('[脑] 子进程出错：' + (e?.message ?? e))
+        if (args[1] === 'nightly') nightlyStarting = false
+        if (args[1] === 'consolidate') consolidateStarting = false
+      })
       p.unref()
       return true
     } catch (e) {
@@ -77,7 +84,7 @@ export function createBrainRunner(opts = {}) {
       const c = cfg()
       if (c.brain?.enabled === false) return
       if (!nightly.due({ now: t }).due) return
-      if (!feiyuMjs) return
+      if (!feiyuMjs || !nodeBin) return
       nightlyStarting = true
       log('[脑] 夜间任务到点 → 起子进程')
       if (!spawnChild(['brain', 'nightly', '--catch-up'])) nightlyStarting = false
@@ -162,7 +169,7 @@ export function createBrainRunner(opts = {}) {
     try {
       const c = cfg()
       const nightlyOn = c.brain?.nightly?.enabled !== false
-      if (!nightlyOn && bt?.shouldConsolidate && !consolidateStarting) {
+      if (!nightlyOn && bt?.shouldConsolidate && !consolidateStarting && nodeBin) {
         consolidateStarting = true
         log('[脑] 🧠 该巩固了 → 起子进程（不阻塞聊天）')
         if (!spawnChild(['brain', 'consolidate'])) consolidateStarting = false

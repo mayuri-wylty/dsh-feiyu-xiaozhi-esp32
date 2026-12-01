@@ -631,6 +631,37 @@ test('打断：只记已 yield 的句子 +（被打断），不再调 LLM 后续
   assert.equal(brain.calls.onSent.length, 0, '被打断不算完整发送')
 })
 
+test('消费者提前关闭生成器（qa.js break）：已产出的句子仍记一条（被打断），且只记一次', async () => {
+  const mem = fakeMemory()
+  const brain = fakeBrain()
+  const bridge = brainBridge.createBrainBridge({
+    llmStream: () => (async function* () { yield '[[撒娇]]第一句。第二句。第三句。' })(),
+    memory: mem, brain, persona: fakePersona(), guard: fakeGuard((t) => t), emotion,
+  })
+  const it = bridge.handleUtterance({ deviceId: 'd', chatId: 'esp32:d', text: '说点什么' })
+  assert.equal((await it.next()).value.type, 'emotion')
+  assert.equal((await it.next()).value.text, '第一句。')
+  await it.return() // 等价于 for await 里 break
+  const assistant = mem.calls.filter((c) => c.role === 'assistant')
+  assert.equal(assistant.length, 1)
+  assert.equal(assistant[0].text, '第一句。（被打断）')
+  assert.equal(brain.calls.onSent.length, 0)
+})
+
+test('正常跑完生成器：assistant 记忆只写一次且不带（被打断）', async () => {
+  const mem = fakeMemory()
+  const brain = fakeBrain()
+  const bridge = brainBridge.createBrainBridge({
+    llmStream: () => (async function* () { yield '[[撒娇]]第一句。第二句。' })(),
+    memory: mem, brain, persona: fakePersona(), guard: fakeGuard((t) => t), emotion,
+  })
+  await collect(bridge.handleUtterance({ deviceId: 'd', chatId: 'esp32:d', text: '说点什么' }))
+  const assistant = mem.calls.filter((c) => c.role === 'assistant')
+  assert.equal(assistant.length, 1)
+  assert.equal(assistant[0].text, '第一句。第二句。')
+  assert.equal(brain.calls.onSent.length, 1)
+})
+
 test('打断：未 yield 任何句子时不写 assistant 记忆', async () => {
   const mem = fakeMemory()
   const brain = fakeBrain()

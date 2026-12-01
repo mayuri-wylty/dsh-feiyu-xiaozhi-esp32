@@ -70,6 +70,28 @@ ok('事实带 source', Boolean(f?.source), String(f?.source))
 // 预算：不传 chatFn 时一次 LLM 都不调
 ok('规则阶段不烧 LLM', r1.llmCalls === 0, `llmCalls=${r1.llmCalls}`)
 
+// LLM 抽取：非主人的 cluster 不调 LLM（不能把群友的事写进主人档案）；预算耗尽的 cluster 不标 done
+{
+  const later = now + 3 * 3600_000
+  event.emit({ proc: 'c', platform: 'qq', chatId: 'qq:g1', userId: '9', role: 'user', text: '小王说他明天要去北京出差', isGroup: true, isOwner: false, msgId: 'x-0' })
+  event.emit({ proc: 'c', platform: 'qq', chatId: 'qq:2', userId: '1', role: 'user', text: '随便聊聊天气怎么样', isOwner: true, msgId: 'x-1' })
+  event.emit({ proc: 'c', platform: 'qq', chatId: 'qq:3', userId: '1', role: 'user', text: '随便聊聊周末的安排', isOwner: true, msgId: 'x-2' })
+  episode.ingest({ limit: 50 })
+  const prompts = []
+  const chatFn = (msgs) => { prompts.push(String(msgs[0].content)); return '[{"p":"activity.do","o":"散步"}]' }
+  const before = new Set(fs.readFileSync(path.join(paths.consDir(), 'done.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).id))
+  const r3 = consolidate.run({ now: later, chatFn, maxCalls: 1, limit: 100 })
+  ok('非主人 cluster 不调 LLM', !prompts.some((p) => p.includes('小王')), `calls=${prompts.length}`)
+  ok('LLM 预算上限生效', r3.llmCalls === 1, `llmCalls=${r3.llmCalls}`)
+  ok('非主人事实没写进主人档案', !facts.all().some((x) => String(x.o).includes('北京')))
+  const doneAfter = new Set(fs.readFileSync(path.join(paths.consDir(), 'done.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).id))
+  const newDone = [...doneAfter].filter((id) => !before.has(id)).length
+  const pendingAfter = consolidate.status().pending
+  ok('预算跳过的 cluster 没标 done', pendingAfter >= 1, `pending=${pendingAfter} newDone=${newDone}`)
+  const r4 = consolidate.run({ now: later + 1000, chatFn, maxCalls: 6, limit: 100 })
+  ok('下次预算够时接着巩固', r4.llmCalls >= 1 && consolidate.status().pending === 0, `llmCalls=${r4.llmCalls} pending=${consolidate.status().pending}`)
+}
+
 // 状态可查
 const st = consolidate.status()
 ok('status 报得出进度', st.processed >= 6 && st.total >= 6, JSON.stringify(st))

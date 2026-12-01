@@ -102,6 +102,8 @@ export async function run(argv = []) {
     if (handled.length > 200) handled = handled.slice(-200)
     writeJson(WM_FILE, { handled })
   }
+  // 干跑专用去重集合（仅内存）：干跑不推进真实水位，但同一条消息别每轮都重复跑模型/点开卡片
+  const dryHandled = new Set()
   let failStreak = 0
 
   // 长期记忆（10-25 对齐 QQ）：每 6 轮回复把这段对话压成摘要 + 更新主人画像（不阻塞回复）。
@@ -199,7 +201,7 @@ export async function run(argv = []) {
       // ⚠️ 去重必须放在"点开视频"之前：card-open 要开一次浏览器（约 35 秒），
       // 已经回过的卡片要是每轮还跑一遍，会白白占住 tick 还把 dm-server 拖到超时。
       const key = norm(keyBase || pick.img || pick.shot)
-      if (!key || handled.includes(key)) { failStreak = 0; return }
+      if (!key || handled.includes(key) || (dry && dryHandled.has(key))) { failStreak = 0; return }
       // 分享卡片 → 真的把这条视频看一遍（10-26 升级）。
       // 之前只能截卡片的封面/标题（"只知道标题和作者"），现在点开卡片拿 modal_id，
       // 再按时间抽 4 帧交给视觉模型 —— 跟她自己刷 feed 时"看懂视频"是同一条链路。
@@ -320,7 +322,11 @@ export async function run(argv = []) {
       }
 
       if (dry) {
+        // 干跑：没真发出去，只打印；不写 assistant 记忆、不推进真实水位（否则主人消息会被当成已回）
         log(`[douyin-dm] 【干跑 ✓】本要回复：${reply.slice(0, 50)}`)
+        dryHandled.add(key)
+        failStreak = 0
+        return
       } else {
         // silent 自起无头浏览器（CDP Chrome 9222 不一定开着，别再硬走 --cdp 秒失败）；
         // 非 silent 走 CDP 共享那个带界面的 Chrome。

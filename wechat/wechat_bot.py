@@ -541,7 +541,7 @@ class Bot:
         self.lock = threading.Lock()          # pending / 统计
         self.pending = {}                     # chat_key -> {items, first_ts, last_ts, title}
         self.wake = threading.Condition(self.lock)
-        self.out_q = deque()                  # (title, text, chat_key)
+        self.out_q = deque()                  # (title, text, chat_id, batch_key, wxid)
         self.out_cv = threading.Condition()
         self.seen_in = OrderedDict()          # 入站去重
         self.sent_recent = {}                 # chat_key -> deque[(ts, text)]
@@ -703,6 +703,30 @@ class Bot:
                 if not slot["items"]:
                     self.pending.pop(chat_id, None)
 
+    def _requeue(self, chat_id, items, title, why):
+        """LLM 空回复 / 清洗后空 body：把这批消息放回该会话的 pending slot，等下一轮重试。
+        放在 slot 最前面（新消息已在后面，不覆盖不重复）；last_ts 刷新为现在，
+        让它再静默一个合并窗口才会被捡起，避免空转狂调 LLM；超过上限就放弃。"""
+        _c, wcfg, _i = self.cfg()
+        max_retry = int(wcfg.get("empty_retry_max") or 2)
+        now = time.time()
+        with self.lock:
+            slot = self.pending.get(chat_id)
+            if slot is None:
+                slot = {"items": [], "first_ts": now, "last_ts": now, "title": title, "gen": 0}
+                self.pending[chat_id] = slot
+            n = int(slot.get("retry") or 0) + 1
+            if n > max_retry:
+                slot["retry"] = 0
+                self.stats["skip"] += 1
+                log(f"[放弃] {title[:16]} · {why}，已重试 {max_retry} 次，丢弃这 {len(items)} 条")
+                return
+            slot["retry"] = n
+            slot["items"] = list(items) + slot["items"]
+            slot["last_ts"] = now
+            self.wake.notify_all()
+        log(f"[重试] {title[:16]} · {why}，{len(items)} 条放回队列（第 {n}/{max_retry} 次）")
+
     # —— 大脑线程 ——
     def brain_loop(self):
         while True:
@@ -771,6 +795,7 @@ class Bot:
         reply = llm_chat(cfg, msgs, temperature=0.85)
         dt = time.time() - t0
         if not reply:
+            self._requeue(chat_id, items, title, "LLM 空回复")
             return
         if reply.strip().upper().startswith("[SKIP]") or reply.strip() == "SKIP":
             self.stats["skip"] += 1
@@ -779,6 +804,7 @@ class Bot:
         body, tag, caption = split_sticker(reply)   # 工作消息里不该有表情标记，兜底剥掉
         reply = body or reply
         if not reply.strip():
+            self._requeue(chat_id, items, title, "清洗后回复为空")
             return
 
         # 躲事口头禅全局冷却：3 分钟内已经对别人说过"我看一下晚点回你"，就换个说法
@@ -802,14 +828,21 @@ class Bot:
                     return
             self.sent_recent.setdefault(chat_id, deque(maxlen=6)).append((time.time(), reply))
 
-        self.mem.add(wxid, "assistant", reply)
         with self.lock:
-            self.answered.setdefault(chat_id, deque(maxlen=8)).append((time.time(), batch_key, reply))
+            slot = self.pending.get(chat_id)
+            if slot is not None:
+                slot["retry"] = 0            # 这批有了有效回复，重试计数清零
+        # 记忆和 answered 等 deliver 真正发送成功后再写（见 send_loop / _after_sent）
         with self.out_cv:
-            self.out_q.append((title, reply, chat_id))
+            self.out_q.append((title, reply, chat_id, batch_key, wxid))
             self.out_cv.notify()
         log(f"[想好] {title[:16]} · {reply[:40]}（{dt:.1f}s，攒了 {len(items)} 条）")
 
+    def _after_sent(self, chat_id, title, wxid, reply, batch_key):
+        """发送成功后才记账：assistant 记忆、整批 answered、档案计数。"""
+        self.mem.add(wxid, "assistant", reply)
+        with self.lock:
+            self.answered.setdefault(chat_id, deque(maxlen=8)).append((time.time(), batch_key, reply))
         # 每 6 次更新一次这个联系人的档案（后台，不拖慢回复）
         try:
             self.mem.bump(wxid)
@@ -855,14 +888,32 @@ class Bot:
                 with self.out_cv:
                     while not self.out_q:
                         self.out_cv.wait(0.5)
-                    title, text, chat_id = self.out_q.popleft()
-                self.deliver(title, text)
+                    title, text, chat_id, batch_key, wxid = self.out_q.popleft()
+                ok = self.deliver(title, text)
+                if ok:
+                    self._after_sent(chat_id, title, wxid, text, batch_key)
+                else:
+                    # 没发出去（失败 / 干跑 / 空内容）：不记 assistant 记忆、不标 answered，
+                    # 并撤掉出口去重记录，免得对方重发时被「刚说过」误拦
+                    with self.lock:
+                        dq = self.sent_recent.get(chat_id)
+                        if dq:
+                            for it in list(dq):
+                                if it[1] == text:
+                                    dq.remove(it)
+                                    break
+                    log(f"[未记账] {title[:16]} · 回复未发出，不写记忆、不标已回")
             except Exception as e:
                 log(f"[ERR] send: {str(e)[:150]}")
                 time.sleep(0.5)
 
     def deliver(self, title, text):
-        """真正的一次发送（含每分钟限速）。拆出来是为了单测能直接调。"""
+        """真正的一次发送（含每分钟限速）。拆出来是为了单测能直接调。
+        返回 True = 确实发出去了；False = 失败 / 干跑 / 无内容（调用方据此决定记不记账）。"""
+        cfg, wcfg, _ = self.cfg()
+        if (cfg.get("guard") or {}).get("dryRun"):
+            log(f"[干跑] {title[:16]} ← {text[:60]}（guard.dryRun=true，不发送、不写记忆）")
+            return False
         body, tag, caption = split_sticker(text)
         img = pick_sticker(tag) if tag else None
         if not img and caption:
@@ -870,8 +921,7 @@ class Bot:
         if not body and not img and tag in FACE_FALLBACK:
             body = FACE_FALLBACK[tag]      # 图库空着也不能哑巴
         if not body and not img:
-            return
-        cfg, wcfg, _ = self.cfg()
+            return False
         rpm = int(wcfg.get("max_replies_per_min") or 8)
         now = time.time()
         with self.lock:
@@ -886,6 +936,7 @@ class Bot:
             time.sleep(wait)
 
         t0 = time.time()
+        sent_ok = False
         if body:
             resp = self.wx.SendMsg(body, title)
             status, msg = _resp_of(resp)
@@ -897,6 +948,7 @@ class Bot:
             with self.lock:
                 self.reply_times.append(time.time())
             if status == "成功":
+                sent_ok = True
                 self.stats["out"] += 1
                 log(f"[发出] {title[:16]} ← {body[:40]}（{cost:.1f}s）")
             else:
@@ -907,6 +959,8 @@ class Bot:
                 st, m2 = _resp_of(r)
                 with self.lock:
                     self.reply_times.append(time.time())
+                if st == "成功" and not body:
+                    sent_ok = True           # 纯表情回复：表情发出去就算送达
                 log(f"[表情] {title[:16]} ← {tag}（{st}）" if st == "成功" else f"[表情失败] {title[:16]}：{m2[:50]}")
                 if st != "成功" and tag in FACE_FALLBACK:
                     self.wx.SendMsg(FACE_FALLBACK[tag], title)
@@ -917,6 +971,7 @@ class Bot:
                         self.wx.SendMsg(FACE_FALLBACK[tag], title)
                     except Exception:
                         pass
+        return sent_ok
 
 
 HEARTBEAT = os.path.join(MEMORY_DIR, "wechat-heartbeat.json")

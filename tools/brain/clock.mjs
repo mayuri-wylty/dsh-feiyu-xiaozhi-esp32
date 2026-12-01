@@ -109,9 +109,20 @@ export function resolveRelative(text, now = Date.now()) {
     return null
   }
 
+  // 上午/下午/晚上/今晚/凌晨/中午：按 12 小时制口语调整小时（"今晚9点"=21:00，"下午3点"=15:00）
+  // 24 小时写法（19:30、13 点）或 h>=13 不动；dayOf 已处理"今晚/明晚"的日期，这里只改小时。
+  const adjustHour = (h) => {
+    if (h >= 13) return h
+    if (/下午|晚上|今晚|明晚|昨晚|傍晚|夜里|半夜/.test(s)) return h < 12 ? h + 12 : h
+    if (/中午/.test(s)) return h <= 2 ? h + 12 : h        // 中午12点/1点 → 12:00/13:00
+    if (/凌晨/.test(s)) return h === 12 ? 0 : h           // 凌晨12点=0点，凌晨1~5点保持
+    return h                                              // 上午/早上/明早等：保持
+  }
+
   let d = dayOf()
   if (clock) {
     const anchor = d || dayStart(base)
+    clock.h = adjustHour(clock.h)
     let from = at(anchor, clock.h, clock.m)
     // 没写日期又说"9 点"：过了点就算明天（selfwake 同款口径）
     if (!d && from.getTime() <= now) from = at(addDays(dayStart(base), 1), clock.h, clock.m)

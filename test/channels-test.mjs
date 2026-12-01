@@ -251,5 +251,71 @@ function fiveFakes(opts = {}) {
   ok('reset 之后立刻重试', r.running === true && chans.qq.calls.length === 2)
 }
 
+// ⑬ 读配置失败 ≠ 全关：上一轮开着，这一轮读盘抛错 → 不能 stop 任何东西
+{
+  const chans = fiveFakes()
+  let clock = 1_000_000
+  let broken = false
+  const registry = createChannelRegistry({
+    readCfg: () => { if (broken) throw new Error('配置坏了'); return { platforms: { qq: true } } },
+    writeCfg: () => {},
+    channels: chans,
+    log: () => {},
+    now: () => clock,
+  })
+  await registry.reconcile('qq', { force: true }) // wasOn = true，并拉起
+  ok('先让 wasOn=true 并拉起', chans.qq.live === true && chans.qq.calls.join(',') === 'start')
+  broken = true
+  const r = await registry.reconcile('qq')
+  ok('读配置失败 → action:read-error', r.action === 'read-error' && /配置坏了/.test(r.error || ''), JSON.stringify(r))
+  ok('读配置失败 → running 如实反映', r.running === true)
+  ok('读配置失败 → 没有 stop', !chans.qq.calls.includes('stop') && chans.qq.live === true, chans.qq.calls.join(','))
+  const all = await registry.reconcileAll()
+  ok('reconcileAll 读配置失败 → 全部没 stop', PLATFORM_KEYS.every((k) => !chans[k].calls.includes('stop')))
+  ok('reconcileAll 读配置失败 → 都是 read-error', PLATFORM_KEYS.every((k) => all[k].action === 'read-error'))
+  // 恢复读盘后，wasOn 没被污染：真正关掉时仍会跑一次 stop
+  broken = false
+  ok('恢复读盘后正常对齐', (await registry.reconcile('qq')).action === 'none')
+}
+
+// ⑭ start 返回 ok 但进程没活（秒退）→ 下一轮必须退避，而不是立刻再拉
+{
+  const chans = fiveFakes()
+  // spawn 成功但进程立刻死了：live 始终为 false
+  chans.qq.start = () => { chans.qq.calls.push('start'); return { ok: true, pid: 9 } }
+  const rig = makeRig({ platforms: { qq: true }, channels: chans })
+  const first = await rig.registry.reconcile('qq')
+  ok('spawn ok 但没活 → 首轮 action:started', first.action === 'started', JSON.stringify(first))
+  rig.clock += 60_000
+  const second = await rig.registry.reconcile('qq')
+  ok('秒退 → 下一轮 backoff', second.action === 'backoff' && chans.qq.calls.length === 1, JSON.stringify(second))
+  rig.clock += 3 * 60_000
+  const third = await rig.registry.reconcile('qq')
+  ok('退避期满才再拉', chans.qq.calls.length === 2 && third.action === 'started')
+}
+
+// ⑮ 进程真的活着后，下一轮才清零退避
+{
+  const chans = fiveFakes()
+  const rig = makeRig({ platforms: { qq: true }, channels: chans })
+  await rig.registry.reconcile('qq')             // start 成功，live=true
+  const second = await rig.registry.reconcile('qq')
+  ok('活着 → action:none', second.action === 'none' && second.running === true)
+  chans.qq.live = false                           // 之后才死
+  const third = await rig.registry.reconcile('qq')
+  ok('活过一轮后再死 → 不在退避，立刻重拉', third.action === 'started' && chans.qq.calls.length === 2, JSON.stringify(third))
+}
+
+// ⑯ start 返回 ok+skipped：不算成功、不显示 running、不清退避
+{
+  const chans = fiveFakes()
+  chans.douyin.start = () => { chans.douyin.calls.push('start'); return { ok: true, already: true, skipped: 'dm-disabled' } }
+  const rig = makeRig({ platforms: { douyin: true }, channels: chans })
+  const r = await rig.registry.reconcile('douyin')
+  ok('skipped → running:false, action:none', r.running === false && r.action === 'none' && r.enabled === true, JSON.stringify(r))
+  ok('skipped → 带回 skipped 原因', r.skipped === 'dm-disabled')
+  ok('skipped → 不清退避（下一轮 backoff）', (await rig.registry.reconcile('douyin')).action === 'backoff' && chans.douyin.calls.length === 1)
+}
+
 console.log(`\nchannels-test: ${pass} 通过, ${fail} 失败`)
 process.exit(fail ? 1 : 0)
