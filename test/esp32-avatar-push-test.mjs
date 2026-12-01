@@ -163,7 +163,7 @@ test('pushAssets：initialize → set_download_url({url}) → reboot', async () 
 
   const setCall = dev.sent.map((obj) => obj.payload)
     .find((payload) => payload?.params?.name === 'self.assets.set_download_url')
-  // 按固件 mcp_server.cc:319-326：Parameter 名是 url，不是 download_url
+  // 按固件 mcp_server.cc:333-341：Parameter 名是 url，不是 download_url
   assert.deepEqual(setCall.params.arguments, { url: PACK_URL })
 
   const rebootCall = dev.sent.map((obj) => obj.payload)

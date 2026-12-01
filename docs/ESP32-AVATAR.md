@@ -26,12 +26,12 @@
 
 | 已有能力 | 位置 |
 | --- | --- |
-| 情绪 → 表情图：`LcdDisplay::SetEmotion()` 查 `emoji_collection` | `main/display/lcd_display.cc:1178` |
+| 情绪 → 表情图：`LcdDisplay::SetEmotion()` 查 `emoji_collection` | `main/display/lcd_display.cc:1197` |
 | 表情图来自 assets 分区：`emoji_collection` 由 `index.json` + 文件组成 | `main/assets.cc:338-365` |
-| 资源只在开机时应用：`CheckAssetsVersion()` | `main/application.cc:400`（调用点 `:388`） |
+| 资源只在开机时应用：`CheckAssetsVersion()` | `main/application.cc:414`（调用点 `:402`） |
 | 下载要求 `Content-Length`，超过分区容量直接拒 | `main/assets.cc:517-536` |
-| 在线改下载地址：`self.assets.set_download_url`（只写 NVS，不重启） | `main/mcp_server.cc:319` |
-| 在线重启：`self.reboot` | `main/mcp_server.cc:132` |
+| 在线改下载地址：`self.assets.set_download_url`（只写 NVS，不重启） | `main/mcp_server.cc:333` |
+| 在线重启：`self.reboot` | `main/mcp_server.cc:146` |
 | 服务端已按情绪下发 21 个固件表情名 | `lib/esp32/contracts.js` 的 `FIRMWARE_EMOTIONS` |
 
 所以整条路是：**PC 上渲染 → GIF → 打包成 assets bin → 面板一键推到设备 → 设备重启后自动下载并生效。**

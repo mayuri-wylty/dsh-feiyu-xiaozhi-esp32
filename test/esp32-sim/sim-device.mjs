@@ -433,7 +433,7 @@ export class SimDevice {
     this._push({ kind: 'json', at, json })
     this.logger.debug('←', JSON.stringify(json))
     // 服务端 → 设备的 MCP 请求：固件会走 McpServer 并回 {type:'mcp'} 响应
-    // （protocol.cc:102-106 / mcp_server.cc:482-496）。这里按同一形状回包。
+    // （protocol.cc:113-117 / mcp_server.cc:595-601）。这里按同一形状回包。
     if (json && json.type === 'mcp' && json.payload && typeof json.payload === 'object') {
       this._handleMcp(json.payload)
     }
