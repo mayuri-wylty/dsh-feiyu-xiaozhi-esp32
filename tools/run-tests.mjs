@@ -127,6 +127,9 @@ const TESTS = [
   // 宿主路由契约（T03）：构造假 ctx 把插件 apply 一遍，钉死注册路径集合、
   // 信任栅栏与错误信封。搬迁 lib/routes/ 前后都必须绿。
   'host-routes-test.mjs',
+  // 配置服务（T04）：坏 JSON / .bak / 恢复 / 锁 / 并发不丢更新 / 脱敏。
+  // 全部走临时目录 + 真子进程，不碰真实配置。
+  'config-store-test.mjs',
 ]
 
 const filter = process.argv[2] || ''

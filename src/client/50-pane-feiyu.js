@@ -83,9 +83,13 @@ function FeiyuSection() {
 	const [busy, setBusy] = useState("");
 	const [platBusy, setPlatBusy] = useState({});   // 平台开关请求中：key → true（该开关禁用，防连点）
 	const [error, setError] = useState("");
+	// 配置文件损坏（后端 GET /config 回 200 {ok:false, code:'E_CONFIG_CORRUPT'}）：
+	// 存下来渲染「从备份恢复」入口，而不是落进 catch 显示一句「载入失败」。
+	const [corrupt, setCorrupt] = useState(null);
 	const [notice, setNotice] = useState(null);
 	const [report, setReport] = useState("");
 	const timer = useRef(0);
+	const cfgRef = useRef(null);   // 最近一次成功落盘的配置（保存失败时草稿回滚到它）
 	const cx = useConnections();
 
 	const flash = useCallback((msg, isErr) => {
@@ -122,8 +126,22 @@ function FeiyuSection() {
 		setLoading(true);
 		setError("");
 		try {
-			const j = await api("/config");
+			// allowNotOk：坏配置时后端回 200 {ok:false, code:'E_CONFIG_CORRUPT', bakAvailable}。
+			// 不放行的话 api() 会直接 throw，面板就只剩一句「载入失败」，渲染不出修复入口（T04）。
+			const j = await api("/config", undefined, { allowNotOk: true });
+			if (j && j.ok === false) {
+				setCorrupt({
+					code: j.code || "E_CONFIG_CORRUPT",
+					error: j.error || "配置文件损坏",
+					configPath: j.configPath || "",
+					bakAvailable: !!j.bakAvailable,
+				});
+				setLoading(false);
+				return;
+			}
+			setCorrupt(null);
 			const c = j.config || {};
+			cfgRef.current = c;
 			setCfg(c);
 			setDraft(toDraft(c));
 			setVoices(j.voices || []);
@@ -143,17 +161,46 @@ function FeiyuSection() {
 
 	useEffect(() => { load(); }, [load]);
 
+	// 一键修复：从 .bak 恢复 → 重新载入。失败（没有备份 / 备份也坏）如实显示，不假装成功。
+	const repairConfig = useCallback(async () => {
+		setBusy("repair");
+		try {
+			await api("/config/repair", { method: "POST" });
+			flash("已从备份恢复配置");
+			setCorrupt(null);
+			await load();
+		} catch (e) {
+			flash("恢复失败：" + ((e && e.message) || e), true);
+		} finally { setBusy(""); }
+	}, [flash, load]);
+
 	const save = useCallback(async (patch, msg) => {
 		try {
 			await api("/config", { method: "POST", body: JSON.stringify(patch) });
 			setCfg((prev) => {
 				const next = Object.assign({}, prev || {});
 				for (const k of Object.keys(patch)) next[k] = section(prev && prev[k], patch[k]);
+				cfgRef.current = next;
 				return next;
 			});
 			flash(msg || "已保存");
 			return true;
 		} catch (e) {
+			// 保存失败要把草稿退回盘上的值：草稿留着没落盘的错值，主人会以为已经生效了。
+			// 只回滚这份 patch 真正影响的字段（把 patch 合进 cfg 后 toDraft 变了的那些），
+			// 不碰别的字段 —— 否则会把主人正在输入的内容一起抹掉。
+			try {
+				const before = toDraft(cfgRef.current || {});
+				const after = toDraft(section(cfgRef.current || {}, patch));
+				const keys = Object.keys(before).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+				if (keys.length) {
+					setDraft((prev) => {
+						const next = Object.assign({}, prev || {});
+						for (const k of keys) next[k] = before[k];
+						return next;
+					});
+				}
+			} catch {}
 			flash("保存失败：" + ((e && e.message) || e), true);
 			return false;
 		}
@@ -172,6 +219,7 @@ function FeiyuSection() {
 			setCfg((prev) => {
 				const next = Object.assign({}, prev || {});
 				next.llm = Object.assign({}, (prev && prev.llm) || {}, { hasKey: true });
+				cfgRef.current = next;
 				return next;
 			});
 			setDraft((prev) => Object.assign({}, prev, { llmKey: "" }));
@@ -253,24 +301,36 @@ function FeiyuSection() {
 		const label = (PLATFORMS.find((p) => p[0] === key) || [key, key])[1];
 		const prevOn = !(cfg && cfg.platforms && cfg.platforms[key] === false);
 		setPlatBusy((m) => Object.assign({}, m, { [key]: true }));
-		setCfg((prev) => Object.assign({}, prev || {}, {
-			platforms: Object.assign({}, (prev && prev.platforms) || {}, { [key]: on }),
-		}));
+		setCfg((prev) => {
+			const next = Object.assign({}, prev || {}, {
+				platforms: Object.assign({}, (prev && prev.platforms) || {}, { [key]: on }),
+			});
+			cfgRef.current = next;
+			return next;
+		});
 		try {
 			const r = await api("/platforms", { method: "POST", body: JSON.stringify({ key: key, on: on }) });
 			if (r && r.platforms && typeof r.platforms === "object") {
-				setCfg((prev) => Object.assign({}, prev || {}, {
-					platforms: Object.assign({}, (prev && prev.platforms) || {}, r.platforms),
-				}));
+				setCfg((prev) => {
+					const next = Object.assign({}, prev || {}, {
+						platforms: Object.assign({}, (prev && prev.platforms) || {}, r.platforms),
+					});
+					cfgRef.current = next;
+					return next;
+				});
 			}
 			if (r && r.services && typeof r.services === "object") setSvc(r.services);
 			// ok:true 但拉起失败时原因在 errors（开关本身仍算成功，看门狗会退避重试）
 			const errs = r && Array.isArray(r.errors) ? r.errors.filter(Boolean) : [];
 			flash((on ? "已开启：" : "已关闭：") + label + (errs.length ? "（" + errs.join("；") + "）" : ""), errs.length > 0);
 		} catch (e) {
-			setCfg((prev) => Object.assign({}, prev || {}, {
-				platforms: Object.assign({}, (prev && prev.platforms) || {}, { [key]: prevOn }),
-			}));
+			setCfg((prev) => {
+				const next = Object.assign({}, prev || {}, {
+					platforms: Object.assign({}, (prev && prev.platforms) || {}, { [key]: prevOn }),
+				});
+				cfgRef.current = next;
+				return next;
+			});
 			flash((on ? "开启失败：" : "关闭失败：") + label + "：" + ((e && e.message) || e), true);
 		} finally {
 			setPlatBusy((m) => { const n = Object.assign({}, m); delete n[key]; return n; });
@@ -334,6 +394,25 @@ function FeiyuSection() {
 
 	if (loading && !cfg) {
 		return h("div", { className: "fy-panel" }, h("div", { className: "fy-notice" }, "读取大肥鱼配置…"));
+	}
+
+	// 坏配置：不是「载入失败」（请求是成功的），而是盘上的配置坏了。
+	// 有 .bak 就给一键恢复；没有就如实说清楚要手动修哪个文件 —— 绝不显示一份空配置让人误以为全丢了。
+	if (corrupt && !cfg) {
+		// 坏 JSON 与「读盘失败」（权限等）分开说：修复方式不一样，混成一句会让主人白点恢复。
+		const isBroken = corrupt.code === "E_CONFIG_CORRUPT";
+		return h("div", { className: "fy-panel", "data-corrupt": corrupt.code },
+			h("div", { className: "fy-notice err" }, (isBroken ? "配置文件损坏：" : "配置读不出来：") + corrupt.error),
+			h("div", { className: "fy-notice" },
+				"文件：" + (corrupt.configPath || "~/.dsh/feiyu.config.json") +
+				(corrupt.bakAvailable ? "。有上一份合法备份可以恢复。" : "。没有可用的备份，需要手动修好这个文件。")),
+			h("div", { className: "fy-row" },
+				h("button", {
+					className: "fy-btn primary",
+					disabled: !!busy || !corrupt.bakAvailable,
+					onClick: repairConfig,
+				}, busy === "repair" ? "恢复中…" : "从备份恢复"),
+				h("button", { className: "fy-btn", onClick: load }, "重新读取")));
 	}
 
 	if (error && !cfg) {

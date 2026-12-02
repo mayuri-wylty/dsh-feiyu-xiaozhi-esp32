@@ -326,8 +326,10 @@ await ok('辅助服务：探活靠端口 /health，不是靠手里有没有 chil
   assert.ok(/backoffMs/.test(chan), '拉起失败要有退避，别 crash-loop')
   assert.ok(/probe/.test(chan), '端口上已有活实例就不抢')
   // 开关即持久：退出 DSH 只能复位自由刷/web 漫游这类临时开关，不能碰 platforms.*
+  // T04 起复位改走 store.update()（锁内读-改-写），不再有 writeCfgFile 那行；
+  // 判据仍是「复位函数体存在、且不碰 platforms」。
   const from = idx.indexOf('const resetOnExitToggles')
-  const to = idx.indexOf('if (changed) writeCfgFile(cfg)', from)
+  const to = idx.indexOf('services.startWatchdogs()', from)
   const resetBody = from >= 0 && to > from ? idx.slice(from, to) : ''
   assert.ok(resetBody.length > 0, '找不到 resetOnExitToggles 函数体')
   assert.ok(!/cfg\.platforms/.test(resetBody), '退出 DSH 不得复位平台开关（开关即持久）')

@@ -970,4 +970,81 @@ assert.equal(CT.deriveConnections(null).length, 5, '空输入不抛错')
   assert.ok(!/\.fy-field\{flex-wrap:nowrap\}/.test(css), '.fy-field 允许换行')
 }
 
-console.log('client-render ✓  渲染通过：状态条 + 5 通道卡（卡头平台开关/动作）· 通用区 · 自由度区 · 大脑（LLM）卡片 · ESP32 卡片（正常态 + 空状态 + 形象行推送）· 连接状态（4 夹具 + 降级 + 登录状态机）· 请求', fetchCalls.length, '次')
+// ── 坏配置（T04）：GET /config 回 200 {ok:false,code} 时渲染修复入口，而不是「载入失败」──
+{
+  const origST = globalThis.setTimeout
+  const origFetch = globalThis.fetch
+  const settle = () => new Promise((r) => origST(r, 25))
+  const savedCfg = RESPONSES['/dsh-feiyu/api/config']
+  const resetAll = async () => {
+    state.length = 0; effects.length = 0; fetchCalls = []; fetchPosts = []
+    await rerender(); await settle(); await rerender()
+  }
+  const CORRUPT = {
+    ok: false, code: 'E_CONFIG_CORRUPT',
+    error: '配置文件不是合法 JSON：C:/Users/x/.dsh/feiyu.config.json（Unexpected token）',
+    configPath: 'C:/Users/x/.dsh/feiyu.config.json',
+    bakAvailable: true,
+  }
+  try {
+    // ① 有备份：渲染「从备份恢复」，且不落进「载入失败」分支
+    RESPONSES['/dsh-feiyu/api/config'] = CORRUPT
+    await resetAll()
+    const t = allText(tree)
+    assert.ok(t.includes('配置文件损坏'), '坏配置应显示「配置文件损坏」：' + t.slice(0, 200))
+    assert.ok(!t.includes('载入失败'), '坏配置不是请求失败，不该显示「载入失败」')
+    assert.ok(t.includes('feiyu.config.json'), '应告诉主人是哪个文件坏了')
+    assert.ok(t.includes('备份'), '有 .bak 时应提示可以恢复')
+    const btn = collect(tree, (n) => n.type === 'button' && (n.children || []).includes('从备份恢复'))[0]
+    assert.ok(btn, '应有「从备份恢复」按钮')
+    assert.ok(!btn.props.disabled, '有备份时按钮可用')
+
+    // ② 点恢复 → POST /config/repair → 重新载入
+    fetchPosts.length = 0
+    await btn.props.onClick()
+    await settle(); await rerender()
+    assert.ok(fetchPosts.some((p) => p.url === '/dsh-feiyu/api/config/repair'), '恢复应 POST /config/repair')
+
+    // ③ 恢复成功后回到正常面板
+    RESPONSES['/dsh-feiyu/api/config'] = savedCfg
+    await resetAll()
+    assert.ok(!allText(tree).includes('配置文件损坏'), '恢复正常后不再显示损坏提示')
+    assert.ok(allText(tree).includes('大肥鱼'), '恢复正常后渲染正常面板')
+
+    // ④ 没有备份：按钮禁用，文案说清楚要手动修
+    RESPONSES['/dsh-feiyu/api/config'] = Object.assign({}, CORRUPT, { bakAvailable: false })
+    await resetAll()
+    const t2 = allText(tree)
+    assert.ok(t2.includes('没有可用的备份'), '无备份时如实说明：' + t2.slice(0, 200))
+    const btn2 = collect(tree, (n) => n.type === 'button' && (n.children || []).includes('从备份恢复'))[0]
+    assert.ok(btn2 && btn2.props.disabled, '无备份时「从备份恢复」禁用（点了也恢复不出来）')
+    assert.ok(collect(tree, (n) => n.type === 'button' && (n.children || []).includes('重新读取')).length === 1, '仍有「重新读取」入口')
+
+    // ⑤ 保存失败回滚草稿：草稿留着没落盘的错值，主人会以为已经生效（T04 完成标准）
+    RESPONSES['/dsh-feiyu/api/config'] = savedCfg
+    await resetAll()
+    const baseInput = () => inputsOf(tree).find((n) => n.props.value === 'https://api.deepseek.com/v1' || n.props.placeholder === 'https://api.deepseek.com/v1')
+    const before = baseInput()
+    assert.ok(before && before.props.onBlur, '接口地址输入框应有失焦保存')
+    globalThis.fetch = async (url, init) => {
+      if (url === '/dsh-feiyu/api/config' && init && init.method === 'POST') {
+        return { ok: false, status: 500, text: async () => JSON.stringify({ ok: false, error: 'disk full' }) }
+      }
+      return origFetch(url, init)
+    }
+    before.props.onChange({ target: { value: 'https://bad.example/v1' } })
+    await rerender()
+    assert.equal(baseInput().props.value, 'https://bad.example/v1', '输入后草稿是用户输入的值')
+    await baseInput().props.onBlur({ target: { value: 'https://bad.example/v1' } })
+    await settle(); await rerender()
+    globalThis.fetch = origFetch
+    assert.equal(baseInput().props.value, 'https://api.deepseek.com/v1', '保存失败后草稿回滚到盘上的值')
+    assert.ok(allText(tree).includes('保存失败'), '保存失败仍要如实提示')
+  } finally {
+    RESPONSES['/dsh-feiyu/api/config'] = savedCfg
+    globalThis.fetch = origFetch
+    globalThis.setTimeout = origST
+  }
+}
+
+console.log('client-render ✓  渲染通过：状态条 + 5 通道卡（卡头平台开关/动作）· 通用区 · 自由度区 · 大脑（LLM）卡片 · ESP32 卡片（正常态 + 空状态 + 形象行推送）· 连接状态（4 夹具 + 降级 + 登录状态机）· 坏配置修复入口 · 请求', fetchCalls.length, '次')

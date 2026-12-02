@@ -15,6 +15,7 @@ import {
 } from '../../lib/esp32/providers/http.js'
 import { writePcmWav } from '../../lib/esp32/audio/wav.js'
 import { config as readToolConfig } from '../../tools/lib/config.mjs'
+import { createConfigStore } from '../../lib/config-store.js'
 
 // 假密钥（非真实凭据）：只验证请求头透传与「不回显」，端点全指向本地 mock。
 export const FAKE_VOLC_KEY = 'mock-volc-key-0000-not-a-real-secret'
@@ -227,12 +228,10 @@ export function createVolcScenarios({ withGateway, mock, sinePcm, AUDIO }) {
         createAsr: ({ id, config }) => createAsrProviderFromConfig({ primary: id, fallback: '', openai: config, volcengine: config }),
         createTts: ({ id, config }) => createTtsProviderFromConfig({ provider: id, fallback: '', cloud: config, volcengine: config }),
       })
+      // 与 lib/routes/esp32.js 的接线一致：读-改-写走 config-store（锁 + 写前 .bak + 原子写）
+      const store = createConfigStore({ configPath: CFG_PATH })
       const persist = ({ esp32 }) => {
-        const raw = fs.readFileSync(CFG_PATH, 'utf8')
-        fs.writeFileSync(CFG_PATH + '.esp32-providers.bak', raw)
-        const cfg = JSON.parse(raw)
-        cfg.esp32 = deepMerge(cfg.esp32 ?? {}, esp32)
-        fs.writeFileSync(CFG_PATH, JSON.stringify(cfg))
+        store.update((cfg) => { cfg.esp32 = deepMerge(cfg.esp32 ?? {}, esp32) })
       }
       const call = (body) => handleProvidersTest({ body, getStored: () => readToolConfig().esp32, test: tester, persist })
 
@@ -258,7 +257,7 @@ export function createVolcScenarios({ withGateway, mock, sinePcm, AUDIO }) {
       assert.equal(saved.asr.primary, 'volcengine')
       assert.equal(saved.asr.fallback, 'sensevoice')
       assert.equal(saved.asr.volcengine.endpoint, mock.origin)
-      assert.ok(fs.existsSync(CFG_PATH + '.esp32-providers.bak'), '写前应留快照')
+      assert.ok(fs.existsSync(CFG_PATH + '.bak'), '写前应留快照（config-store 的统一 .bak）')
 
       // 3) TTS 通过 + persist → provider=volcengine，fallback=原本地主 sovits-stream
       const tts = await call({ kind: 'tts', id: 'volcengine', persist: true, values: { apiKey: FAKE_VOLC_KEY, speaker: 'mock_speaker', endpoint: mock.origin } })

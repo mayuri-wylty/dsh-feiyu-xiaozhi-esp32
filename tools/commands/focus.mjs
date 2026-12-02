@@ -10,7 +10,7 @@
 //   node feiyu.mjs focus douyin   --min 15
 //   node feiyu.mjs focus rest     --min 40 --note "吃饱了犯困"   # 歇着也是正经事
 //   node feiyu.mjs focus off                          # 收工，回到没安排的自由时间
-import fs from 'node:fs'
+import { createConfigStore } from '../../lib/config-store.js'
 import { configPath } from '../lib/config.mjs'
 import {
   FOCUS_PATH, LOOP_ACTIVITIES, focusSnapshot, isLoopActivity,
@@ -22,13 +22,14 @@ const arg = (argv, name) => {
   return i >= 0 ? argv[i + 1] : undefined
 }
 
+// 走 lib/config-store.js：锁内读-改-写 + 原子写 + 写前 .bak。
+// 以前是裸 readFileSync + writeFileSync，与宿主/面板并发时会整份覆盖、丢更新。
+// 别用 config() —— 那是 DEFAULTS 合并后的结果，写回去会把默认值全平铺进配置文件。
+const store = createConfigStore({ configPath })
+
 function writeCfg(activity) {
-  // 读原始文件再写回（别用 config() —— 那是 DEFAULTS 合并后的结果，写回去会把默认值全平铺进配置文件）
   try {
-    const j = JSON.parse(fs.readFileSync(configPath, 'utf8'))
-    if (syncSwitches(j, isLoopActivity(activity) ? activity : '')) {
-      fs.writeFileSync(configPath, JSON.stringify(j, null, 2) + '\n')
-    }
+    store.update((j) => (syncSwitches(j, isLoopActivity(activity) ? activity : '') ? j : false))
     return true
   } catch { return false }
 }

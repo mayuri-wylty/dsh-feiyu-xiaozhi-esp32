@@ -4,10 +4,10 @@
 //
 // 查找顺序：$FEIYU_CONFIG → ~/.dsh/feiyu.config.json → 内置默认值
 import fs from 'node:fs'
-import path from 'node:path'
 import { configPath } from './paths.mjs'
 // ESP32 通道的默认配置只有一份：lib/esp32/contracts.js。这里克隆它，禁止手抄第二份。
 import { DEFAULT_ESP32_CONFIG } from '../../lib/esp32/contracts.js'
+import { createConfigStore } from '../../lib/config-store.js'
 
 export { configPath } from './paths.mjs'
 
@@ -403,41 +403,20 @@ export function config() {
   return cfg
 }
 
-/** 读用户配置文件原文（不合并默认值）。空文件 = {}；坏 JSON 直接报错，避免保存时把用户配置吞掉。 */
-function readUserConfig() {
-  let raw
-  try {
-    raw = fs.readFileSync(configPath, 'utf8')
-  } catch (e) {
-    if (e.code === 'ENOENT') return {}
-    throw e
-  }
-  raw = raw.replace(/^\uFEFF/, '').trim()
-  if (!raw) return {}
-  try {
-    return JSON.parse(raw)
-  } catch (e) {
-    throw new Error(`配置文件不是合法 JSON：${configPath}（${e.message}）`)
-  }
-}
-
 /**
- * 保存 ESP32 配置：深合并进用户配置文件（不把 DEFAULTS 抄进文件），原子写（临时文件 + rename）。
+ * 保存 ESP32 配置：深合并进用户配置文件（不把 DEFAULTS 抄进文件）。
+ * 读-改-写整段走 lib/config-store.js：短临界区锁 + 原子写 + 写前 .bak。
+ * 以前这里是「严格读 → 深合并 → temp+rename」但没有锁，与面板保存并发时后写者覆盖前写者。
  * @param {Record<string, unknown>} patch 允许写 esp32 之外的区段（如 llm），保持通用
  * @returns {Record<string, unknown>} 合并默认值后的完整新配置
  */
 export async function saveEsp32Config(patch = {}) {
-  const user = readUserConfig()
-  const next = merge(user, patch && typeof patch === 'object' ? patch : {})
-  const dir = path.dirname(configPath)
-  fs.mkdirSync(dir, { recursive: true })
-  const tmp = path.join(dir, `.${path.basename(configPath)}.${process.pid}.${Date.now()}.tmp`)
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', 'utf8')
-    fs.renameSync(tmp, configPath)
-  } catch (e) {
-    try { fs.unlinkSync(tmp) } catch { /* 清理失败不掩盖原错误 */ }
-    throw e
-  }
+  const p = patch && typeof patch === 'object' ? patch : {}
+  createConfigStore({ configPath }).update((user) => {
+    const next = merge(user, p)
+    // 就地替换顶层（update 会写 mutator 返回的对象）
+    for (const k of Object.keys(user)) delete user[k]
+    Object.assign(user, next)
+  })
   return config()
 }

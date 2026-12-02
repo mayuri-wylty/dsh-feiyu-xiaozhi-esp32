@@ -14,6 +14,11 @@ import { config } from '../lib/config.mjs'
 import { synth } from '../lib/tts.mjs'
 import { compactRef } from '../lib/refclean.mjs'
 import { dataPath, configPath } from '../lib/paths.mjs'
+import { createConfigStore } from '../../lib/config-store.js'
+
+// 读-改-写走 lib/config-store.js：锁内读-改-写 + 原子写 + 写前 .bak。
+// 以前这里裸 readFileSync + writeFileSync，和宿主/面板同时写会整份覆盖、丢更新（T04）。
+const store = createConfigStore({ configPath })
 
 const MODELS_DIR = 'D:/AI_Code/小智机器人/GPT-SoVITS/models'
 const INTRO = '主人，这是我现在的声音，好听吗？我是大肥鱼，这条声音你觉得适合我就换上吧。'
@@ -141,13 +146,12 @@ export async function run(argv = []) {
     // 直接改配置文件（config() 是只读视图）；路径统一走 paths.mjs，
     // 认 $FEIYU_CONFIG / $DSH_HOME —— 以前读 config().configPath（不存在的字段）再硬编码 USERPROFILE。
     // configPath 在 paths.mjs 里导出的是**字符串常量**，当成函数调用必然 TypeError —— 10-26 修
-    const cfgFile = configPath
-    const j = JSON.parse(fs.readFileSync(cfgFile, 'utf8'))
     // 参考文本语言要跟音频一致（英文参考配 zh 会文本-音频错位，克隆质量崩）——粗判 ASCII 占比
     const asciiRatio = (useText.match(/[\x20-\x7E]/g) || []).length / Math.max(1, useText.length)
     const lang = arg(argv, '--lang') || (asciiRatio > 0.7 ? 'en' : 'zh')
-    j.voice = { ...(j.voice || {}), ref_audio_path: useWav, prompt_text: useText, prompt_lang: lang }
-    fs.writeFileSync(cfgFile, JSON.stringify(j, null, 2) + '\n')
+    store.update((j) => {
+      j.voice = { ...(j.voice || {}), ref_audio_path: useWav, prompt_text: useText, prompt_lang: lang }
+    })
     console.log(`✓ 默认音色已切换为「${v.name}」${useWav !== v.wav ? '（用清洗版参考段）' : ''}（prompt_lang=${lang}，即时生效，不用重启）`)
     return
   }
@@ -163,11 +167,10 @@ export async function run(argv = []) {
     console.log(`清洗结果：${r.file}（${r.dur.toFixed(2)}s${r.padded ? '，不够 3 秒所以补了尾部静音' : ''}）`)
     console.log(`参考文本：${r.text || '(无)'}${r.text ? `（${(r.text.match(/[\u4e00-\u9fa5A-Za-z0-9]/g) || []).length} 字）` : ''}`)
     if (argv.includes('--use')) {
-      const cfgFile = configPath
-      const j = JSON.parse(fs.readFileSync(cfgFile, 'utf8'))
-      j.voice = { ...(j.voice || {}), ref_audio_path: r.file }
-      if (r.text) j.voice.prompt_text = r.text
-      fs.writeFileSync(cfgFile, JSON.stringify(j, null, 2) + '\n')
+      store.update((j) => {
+        j.voice = { ...(j.voice || {}), ref_audio_path: r.file }
+        if (r.text) j.voice.prompt_text = r.text
+      })
       console.log('✓ 已把默认音色的参考段换成清洗版（即时生效）')
     } else {
       console.log('（加 --use 就把它设成默认参考段）')

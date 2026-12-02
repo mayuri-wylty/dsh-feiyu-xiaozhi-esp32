@@ -4,14 +4,14 @@
 // import 这个文件。T03 要把 24 个 route() 调用点搬进 lib/routes/，而「路径 / 方法 /
 // 鉴权 / 错误形状完全不变」这句话没有网就无法验证。所以先在这里把契约钉死：
 //
-//   ① 注册顺序与 (kind, path) 集合逐条相等（29 条）
+//   ① 注册顺序与 (kind, path) 集合逐条相等（30 条）
 //   ② 每一条都真的经过信任栅栏（非回环 → 403；栅栏返回码 → 原样透传；栅栏缺失 → 503）
 //   ③ 处理函数抛错时的错误信封形状（500 {ok:false,error}）
 //   ④ GET /api/config 的脱敏（esp32.token / llm.api_key 不进响应）
 //
-// 为什么是 29 而不是 24：24 个 route() 调用点里有一个循环展开成 voice-tryall / sing
+// 为什么是 30 而不是 24：24 个 route() 调用点里有一个循环展开成 voice-tryall / sing
 // 两条；另外 registerConnectionRoutes() 自己还注册了 4 条（connections、connections/check、
-// qq/qrcode、douyin/login）。24 + 1 + 4 = 29。
+// qq/qrcode、douyin/login）；T04 又加了 /api/config/repair。24 + 1 + 4 + 1 = 30。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -120,6 +120,7 @@ const EXPECTED = [
   '/dsh-feiyu/api/selftest',
   '/dsh-feiyu/',
   '/dsh-feiyu/api/config',
+  '/dsh-feiyu/api/config/repair',
   '/dsh-feiyu/api/report',
   '/dsh-feiyu/api/watch',
   '/dsh-feiyu/api/review',
@@ -137,11 +138,11 @@ const EXPECTED = [
 
 const { default: plugin } = await import('../lib/index.js')
 
-test('apply：注册 29 条 exact 路由，顺序与路径逐条相等', () => {
+test('apply：注册 30 条 exact 路由，顺序与路径逐条相等', () => {
   plugin.apply(ctx)
   assert.deepEqual(registered.map((r) => r.kind), EXPECTED.map(() => 'exact'))
   assert.deepEqual(registered.map((r) => r.path), EXPECTED)
-  assert.equal(registered.length, 29)
+  assert.equal(registered.length, 30)
   for (const r of registered) {
     assert.equal(typeof r.handler, 'function', r.path + ' 缺 handler')
     byPath.set(r.path, r)
@@ -208,6 +209,50 @@ test('GET /api/config：esp32.token 与 llm.api_key 不进响应，其余段保�
   assert.equal(b.config.llm.hasKey, true)
   assert.equal(b.config.llm.model, 'test-model')
   assert.equal(b.configPath, process.env.FEIYU_CONFIG)
+})
+
+test('坏配置：GET 回 200 {ok:false,code} 供面板渲染修复入口，POST 拒绝 409，repair 从 .bak 恢复', async () => {
+  const CFG = process.env.FEIYU_CONFIG
+  const good = fs.readFileSync(CFG, 'utf8')
+  const broken = '{ "llm": { "api_key": "sk-corrupt-should-not-echo" ,, }'
+  try {
+    fs.writeFileSync(CFG + '.bak', good)
+    fs.writeFileSync(CFG, broken)
+
+    // 200 而不是 500：请求本身成功了，坏的是盘上的配置。
+    const get = await call('/dsh-feiyu/api/config', { method: 'GET' })
+    assert.equal(get.statusCode, 200)
+    const g = bodyOf(get)
+    assert.equal(g.ok, false)
+    assert.equal(g.code, 'E_CONFIG_CORRUPT')
+    assert.equal(g.configPath, CFG)
+    assert.equal(g.bakAvailable, true, '有 .bak 时要告诉面板可以一键修复')
+    assert.ok(!String(get.body).includes('sk-corrupt-should-not-echo'), '坏文件里的密钥也不能回显')
+
+    // 坏配置上写回必须拒绝：宽松读 + 写回 = 清空主人的全部配置。
+    const post = await call('/dsh-feiyu/api/config', { method: 'POST', body: JSON.stringify({ llm: { model: 'x' } }) })
+    assert.equal(post.statusCode, 409)
+    assert.equal(bodyOf(post).code, 'E_CONFIG_CORRUPT')
+    assert.equal(fs.readFileSync(CFG, 'utf8'), broken, '拒绝后坏文件原样（没被 {} 覆盖）')
+
+    // 一键修复：从 .bak 恢复，恢复后 GET 恢复正常。
+    const rep = await call('/dsh-feiyu/api/config/repair', { method: 'POST' })
+    assert.equal(rep.statusCode, 200)
+    assert.equal(bodyOf(rep).ok, true)
+    const after = bodyOf(await call('/dsh-feiyu/api/config', { method: 'GET' }))
+    assert.equal(after.ok, true, '恢复后 GET 应正常')
+    assert.equal(after.config.esp32.tokenSet, true, '恢复回来的配置要包含原来的 token')
+
+    // 没有备份时如实报错，不假装成功。
+    fs.rmSync(CFG + '.bak', { force: true })
+    fs.writeFileSync(CFG, 'still broken')
+    const rep2 = await call('/dsh-feiyu/api/config/repair', { method: 'POST' })
+    assert.equal(rep2.statusCode, 409)
+    assert.equal(bodyOf(rep2).code, 'E_CONFIG_READ')
+  } finally {
+    fs.writeFileSync(CFG, good)
+    try { fs.rmSync(CFG + '.bak', { force: true }) } catch {}
+  }
 })
 
 test('静态页 /dsh-feiyu/ 仍回 200 HTML（旧书签不 404）', async () => {
