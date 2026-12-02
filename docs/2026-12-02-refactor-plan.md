@@ -24,11 +24,12 @@
 | 第四批 | T05 诊断注册表 | ✅ 已完成 | `4f58f1e` |
 | 第四批 | T06 CLI + 文档 | ✅ 已完成 | `907535d` |
 | 第四批 | T07 首屏待处理 | ✅ 已完成（已合入） | `3632c2e` → `6846ae0` |
+| 第四批 | T09 卡片去噪 | ✅ 已完成（已合入） | `b81591d` → `fae0a66` |
 | 第四批 | T11 ESP32 宿主侧 | ✅ 已完成（已合入） | `fdad04a` → `4a97827` |
-| 第四批 | T08 / T09 / T10 | T09 泳道运行中；T08 已解锁（T07 合入）；T10 等 T09 | — |
+| 第四批 | T08 / T10 | T08 泳道运行中；T10 已解锁（T09 合入） | — |
 | 收尾 | T12 CI / T13 固件文档 | 未开工（T13 可随时做） | — |
 
-当前验证基线（T07 + T11 合入后）：**109 套 / 通过 104 / skip 5 / fail 0**；`node scripts/build-client.mjs --check` ✓（19 片段 / 3289 行）；`npm run test:e2e` 13/13。
+当前验证基线（T09 合入后）：**109 套 / 通过 104 / skip 5 / fail 0**；`node scripts/build-client.mjs --check` ✓（19 片段 / 3383 行）；`npm run test:e2e` 13/13。
 
 ## 已对齐的需求（采访结论，不再重议）
 
@@ -150,7 +151,7 @@
 | T06 | `feiyu doctor`/`setup` + 依赖探测 + 文档 ✅ | T05 | `tools/commands/doctor.mjs`、`setup.mjs`、`tools/feiyu.mjs`、`DEPLOY.md`、`README.md`、`docs/REPRODUCE.md`、`docs/esp32-channel-manual.md` | `feiyu doctor --json` 可被面板消费 | 本机按新文档走一遍最小安装 |
 | T07 | 面板壳 + 待处理面板 ✅ | T01,T02,**T05** | `src/client/00-shell.js`、`src/client/32-statusbar.js`、`src/client/36-pending.js`（新建） | 首屏「待处理 + 状态总览」；卡片仍挂载 | 渲染测试覆盖三态 |
 | T08 | 向导与修复面板 | T01,T02,T05 | `src/client/62-pane-wizard.js`、`src/client/64-wizard/*.js` | 修复 → 重探 → 清除 | UI 测试覆盖三种失败路径 |
-| T09 | 卡片去噪与 tooltip | T01,T02 | `src/client/3*-cards-*.js`、`src/client/4*-card-*.js`、`src/client/20-primitives.js` | 删除冗余文案；tooltip 键盘可达 | 行为断言不变 |
+| T09 | 卡片去噪与 tooltip ✅ | T01,T02 | `src/client/3*-cards-*.js`、`src/client/4*-card-*.js`、`src/client/20-primitives.js` | ✅ 删除冗余文案；tooltip 键盘可达 | 行为断言不变 |
 | T10 | 实验区 + selfUpgrade 统一 | T04,T09 | `tools/lib/config.mjs`、`tools/lib/persona.mjs`、`tools/commands/web.mjs`、`src/client/66-pane-experimental.js` | 单一 `selfUpgradeAllowed()`；默认关闭 | 两条权限测试 |
 | T11 | ESP32 宿主侧 ✅ | T03,T05 | `lib/esp32/host.js`、`gateway.js`、`lib/routes/esp32-token.js`、`lib/doctor/probes/esp32-network.js` | 令牌轮换（含网关重启与设备断电提示）；网络变化告警 | `npm run test:e2e`；轮换后旧 token 401 |
 | T12 | CI 收口 + 基线重冻结 | T02,T06,T07–T11 | `tools/run-tests.mjs`、`test/ui-shots/before/**` | 单一清单；未登记文件检测；Windows CI | 截图人工复核 |
@@ -234,6 +235,14 @@
 - **`lib/doctor/probes/esp32-network.js`**：`esp32.network.changed`（warn，manual 处方）。设备与电脑是两台机器，`board.ip` 与 `publicHost` 不可能相等，所以比的是 **`/24` 网段**；回环 / 169.254 / 非法 IP 跳过，交给现有 `esp32.publicHost` 探针。`DEFAULT_PROBES` 8 → 9，`doctor-test` 的数量断言同步改。
 - **模拟器三个新场景**（`test/esp32-sim/run.mjs`）：轮换后旧 token 401 且连接不建立；重启后新 token 可连并完成 hello；`board.ip` 换网段触发告警（同网段不报）。`npm run test:e2e` 10 → 13。
 - **合并冲突只有一处**：`tools/run-tests.mjs` 的串行 append（T06 的 `cli-doctor-test` 与 T11 的 `esp32-token-test`），按计划保留顺序、两条都留；`client.js` 合并后重新构建（`--check` ✓ 19 片段 / 3289 行）。全量 **109 套 / 通过 104 / skip 5 / fail 0**。
+
+**T09** ✅ 已完成（2026-12-02，`b81591d`，合入 `fae0a66`），实际做法记录如下：
+- **删掉的冗余文案**：大脑卡 API Key 的「已配置/未配置」、云端 ASR/TTS 密钥的「已保存/未配置」、ESP32 Token 分项的「已配置」后缀、在线设备的英文状态词（listening/idle）、「已加入」按钮（加入后消失，白名单 chip 即成员列表）、QQ 的「进程在跑/进程没跑」、DangerZone 的「已开 N 项」计数、形象推送目标的「（空闲）」后缀。真实状态信息没删，只是换成更省的表达（placeholder、状态点、chip）。
+- **键盘可达 tooltip**：新增 `Tip` 原语与 `StatusDot` 的 `tip` 模式；触发元素是真实 `<button>`（「?」）或 `tabIndex=0` 的状态点，带 `aria-describedby` 指向常驻 DOM 的 `role="tooltip"` 气泡，`:hover` / `:focus-within` 显隐，失焦即收；原生 `title` 只作鼠标兜底。覆盖卡头状态原因、自检 detail、Token 配置态、设备状态、白名单读写失败、ASR 不可用、形象包详情、推送重启说明、QQ 网关 UAC、LLM 环境变量、云端字段 hint、测试连接副作用。
+- **顺带补的可访问性基础**：`Field` 支持 `htmlFor`（数字框/配额行自动生成稳定 id），折叠组/DangerZone 补 `aria-controls`，动态提示补 `role="status"`/`role="alert"`，白名单保存失败加 `aria-invalid` + sr-only alert，英文 aria-label 换成可读中文。
+- **测试改的是断言形式，不是放宽**：`title` 断言 → `aria-describedby` 指向 `role=tooltip` 且文本匹配；「已加入」→ 按钮消失 + 白名单 chip 存在；「已开 4/8」→ 组头无 summary 元素 + `.on` 开关计数；`client-primitives` 新增 `Field`/`StatusDot`/`Tip` 结构测试。
+- **合并冲突（T09 从 `56d8108` 切出，不含 T07/T11）**：`src/client/18-css.js` 两边都在 CSS 末尾追加（T07 待处理清单、T09 tooltip），两段都保留；`docs/frontend-manual.md` 保留 T07 的五块布局与第 4 章标题、并入 T09 的 3.5.2 提示气泡，自由度区按 T09 去掉「已开项数」；`client.js` 一律由构建重建，不手合。
+- **验证**：全量 **109 套 / 通过 104 / skip 5 / fail 0**；`--check` ✓（19 片段 / 3383 行）。未做真实 DSH 界面目检，验证来自 DOM 级测试。
 
 **T06** 先读 `tools/feiyu.mjs`、`scripts/setup-deps.ps1`、`DEPLOY.md`、`docs/REPRODUCE.md`、`docs/esp32-channel-manual.md`。CLI 与面板共用 `lib/doctor`；文档不写死本机路径与 IP。
 
