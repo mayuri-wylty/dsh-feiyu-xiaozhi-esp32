@@ -23,10 +23,12 @@
 | 第三批 | T04 配置服务 | ✅ 已完成 | `f809c36` |
 | 第四批 | T05 诊断注册表 | ✅ 已完成 | `4f58f1e` |
 | 第四批 | T06 CLI + 文档 | ✅ 已完成 | `907535d` |
-| 第四批 | T07–T11 | 未开工（T07/T08 的前置 T05 已就绪，三个泳道在各自 worktree 并行） | — |
+| 第四批 | T07 首屏待处理 | ✅ 已完成（已合入） | `3632c2e` → `6846ae0` |
+| 第四批 | T11 ESP32 宿主侧 | ✅ 已完成（已合入） | `fdad04a` → `4a97827` |
+| 第四批 | T08 / T09 / T10 | T09 泳道运行中；T08 已解锁（T07 合入）；T10 等 T09 | — |
 | 收尾 | T12 CI / T13 固件文档 | 未开工（T13 可随时做） | — |
 
-当前验证基线：**108 套 / 通过 103 / skip 5 / fail 0**；`node scripts/build-client.mjs --check` ✓（18 片段 / 3039 行）；`npm run test:e2e` 10/10。
+当前验证基线（T07 + T11 合入后）：**109 套 / 通过 104 / skip 5 / fail 0**；`node scripts/build-client.mjs --check` ✓（19 片段 / 3289 行）；`npm run test:e2e` 13/13。
 
 ## 已对齐的需求（采访结论，不再重议）
 
@@ -146,11 +148,11 @@
 | T04 | 配置服务 ✅ | T01,T03 | `lib/config-store.js`、`lib/routes/settings.js`、`lib/routes/esp32.js`、`lib/index.js`、`lib/services.js`、`tools/commands/focus.mjs`、`tools/commands/voice.mjs`、`tools/lib/config.mjs`、`src/client/50-pane-feiyu.js`、`test/config-store-test.mjs` | ✅ 损坏 JSON 有结构化返回**且前端能渲染修复入口**；并发写不丢更新；保存失败回滚草稿 | ✅ 新增 `config-store-test`（72 条）+ 坏配置全流程 + 5 个前端子用例 |
 | T05 | 诊断注册表 + `/api/doctor(/fix)` ✅ | T03,T04 | `lib/doctor/**`、`lib/routes/doctor.js`、`lib/index.js`（仅装配 + 两行 import）、`test/host-routes-test.mjs`、`tools/run-tests.mjs` | ✅ 8 个探针只翻译现有结果；修复白名单 18 条（auto 7 / elevated 2 / manual 9）；成功只认 verify-by-reprobe | ✅ 新增 `test/doctor-test.mjs`（99 条，含「apply 撒谎」「apply 抛错但探针翻转」两个反例）+ 路由快照 30→32 + 真实 apply 上下文里的坏配置一键修复 |
 | T06 | `feiyu doctor`/`setup` + 依赖探测 + 文档 ✅ | T05 | `tools/commands/doctor.mjs`、`setup.mjs`、`tools/feiyu.mjs`、`DEPLOY.md`、`README.md`、`docs/REPRODUCE.md`、`docs/esp32-channel-manual.md` | `feiyu doctor --json` 可被面板消费 | 本机按新文档走一遍最小安装 |
-| T07 | 面板壳 + 待处理面板 | T01,T02,**T05** | `src/client/00-shell.js`、`src/client/32-statusbar.js`、`src/client/36-pending.js`（新建） | 首屏「待处理 + 状态总览」；卡片仍挂载 | 渲染测试覆盖三态 |
+| T07 | 面板壳 + 待处理面板 ✅ | T01,T02,**T05** | `src/client/00-shell.js`、`src/client/32-statusbar.js`、`src/client/36-pending.js`（新建） | 首屏「待处理 + 状态总览」；卡片仍挂载 | 渲染测试覆盖三态 |
 | T08 | 向导与修复面板 | T01,T02,T05 | `src/client/62-pane-wizard.js`、`src/client/64-wizard/*.js` | 修复 → 重探 → 清除 | UI 测试覆盖三种失败路径 |
 | T09 | 卡片去噪与 tooltip | T01,T02 | `src/client/3*-cards-*.js`、`src/client/4*-card-*.js`、`src/client/20-primitives.js` | 删除冗余文案；tooltip 键盘可达 | 行为断言不变 |
 | T10 | 实验区 + selfUpgrade 统一 | T04,T09 | `tools/lib/config.mjs`、`tools/lib/persona.mjs`、`tools/commands/web.mjs`、`src/client/66-pane-experimental.js` | 单一 `selfUpgradeAllowed()`；默认关闭 | 两条权限测试 |
-| T11 | ESP32 宿主侧 | T03,T05 | `lib/esp32/host.js`、`gateway.js`、`lib/routes/esp32-token.js`、`lib/doctor/probes/esp32-network.js` | 令牌轮换（含网关重启与设备断电提示）；网络变化告警 | `npm run test:e2e`；轮换后旧 token 401 |
+| T11 | ESP32 宿主侧 ✅ | T03,T05 | `lib/esp32/host.js`、`gateway.js`、`lib/routes/esp32-token.js`、`lib/doctor/probes/esp32-network.js` | 令牌轮换（含网关重启与设备断电提示）；网络变化告警 | `npm run test:e2e`；轮换后旧 token 401 |
 | T12 | CI 收口 + 基线重冻结 | T02,T06,T07–T11 | `tools/run-tests.mjs`、`test/ui-shots/before/**` | 单一清单；未登记文件检测；Windows CI | 截图人工复核 |
 | T13 | 固件设计与验证清单（仅文档） | — | `docs/firmware-*.md` | 说明 token/网络/重烧边界 | — |
 
@@ -220,6 +222,19 @@
 - **文档**：`DEPLOY.md` 新增「〇、先跑这两条命令」，第十一节从「10 步手工」改成「一条命令 + 面板向导」，顺手改掉过时的 NapCat 修复方式（`schtasks` → 面板待处理清单）与写死的 `D:\...` 路径（GPT-SoVITS/RVC/ffmpeg/微信/抖音都改成 `<仓库>` 或配置键）；`README.md` §4.1.1 补 setup/doctor、§七 改测试命令；`docs/REPRODUCE.md` 安装顺序重排（setup 与 doctor 进流程，自检两条并跑）；`docs/esp32-channel-manual.md` 去掉写死的本机路径与「当前登录号」这类一次性事实，并说明命令行 doctor 不查网关。
 - **验证**：新增 `test/cli-doctor-test.mjs`（23 条）—— `--json` 形状与面板一致（字段、severity 白名单、排序、`fixable`）、`notProbed` 必须含三项且**不得**出现编造的 `esp32.*` / `channel.*` 条目、只读（不建目录不改配置）、人读模式说同一件事、`setup --dry-run` 不装、帮助里有两条命令、平台全关也不被闸门拦。全量 **108 套 / 通过 103 / skip 5 / fail 0**；`--check` ✓（18 片段 / 3039 行）。
 
+**T07** ✅ 已完成（2026-12-02，`3632c2e`，合入 `6846ae0`），实际做法记录如下：
+- **`src/client/36-pending.js`**（新建）：`PendingPanel` 挂在状态条之前，首屏就是「待处理清单 + 状态总览」；条目按 `/api/doctor` 的 `severity` 渲染（阻断/注意/提示），只有 `fixable` 里的 id 挂「一键修复」按钮，其余显示「需手动：」。`stale` 条目带「落盘报告」标记。空清单显示「一切正常」。
+- **三态 + 四种修复结果**（`test/client-render.mjs`）：有 blocker / 只有 warn·info / 全部正常；修复按钮 200 verified（重拉清单、条目消失）、202 pending（提示等 UAC、条目保留）、400（显示前置条件原因）、409（用响应里的 `entry` 更新说明）。doctor 404 时降级、不拖垮整页。
+- **卡片全部保持挂载**，只改顺序与可见性；状态点仍来自真实探针，修复成功后 `onFixed: loadLive` 刷新。
+- **一个前端坑写进交付记录**：`/api/doctor` 有 blocker 时回 `200 {ok:false}`，前端必须 `allowNotOk` 放行 —— 与 `/config` 坏配置、`/selftest` 红项同一个坑（`api()` 见到 `ok:false` 直接 throw，会把「有待处理项」误判成请求失败）。
+- **验证**：`--check` ✓（19 片段 / 3289 行）；`--measure` 在 360/420/768/1100 无横向溢出；`docs/frontend-manual.md` 3.5 页面布局改五块、第 4 章改「首屏：待处理清单与状态条」。
+
+**T11** ✅ 已完成（2026-12-02，`fdad04a`，合入 `4a97827`），实际做法记录如下：
+- **`POST /dsh-feiyu/api/esp32/token`**（`lib/routes/esp32-token.js`）：写新 token → 重启网关 → 返回 `nextStep` 提示「设备断电重启才会读新 token」。写配置失败回 `500 E_TOKEN_WRITE_FAILED` 且**不重启**；重启失败回 `500 E_RESTART_FAILED` 且带 `tokenSet:true`；平台关着回 `200` 带 `restarted:false`。**任何响应都不含新旧 token 明文**（测试从 store 反查验证）。
+- **`lib/doctor/probes/esp32-network.js`**：`esp32.network.changed`（warn，manual 处方）。设备与电脑是两台机器，`board.ip` 与 `publicHost` 不可能相等，所以比的是 **`/24` 网段**；回环 / 169.254 / 非法 IP 跳过，交给现有 `esp32.publicHost` 探针。`DEFAULT_PROBES` 8 → 9，`doctor-test` 的数量断言同步改。
+- **模拟器三个新场景**（`test/esp32-sim/run.mjs`）：轮换后旧 token 401 且连接不建立；重启后新 token 可连并完成 hello；`board.ip` 换网段触发告警（同网段不报）。`npm run test:e2e` 10 → 13。
+- **合并冲突只有一处**：`tools/run-tests.mjs` 的串行 append（T06 的 `cli-doctor-test` 与 T11 的 `esp32-token-test`），按计划保留顺序、两条都留；`client.js` 合并后重新构建（`--check` ✓ 19 片段 / 3289 行）。全量 **109 套 / 通过 104 / skip 5 / fail 0**。
+
 **T06** 先读 `tools/feiyu.mjs`、`scripts/setup-deps.ps1`、`DEPLOY.md`、`docs/REPRODUCE.md`、`docs/esp32-channel-manual.md`。CLI 与面板共用 `lib/doctor`；文档不写死本机路径与 IP。
 
 **T07** 先读 `client.js:1338-1387,2452-2875`、T05 产出的 `/api/doctor` 响应形状、`docs/frontend-manual.md` 首屏相关章节。`00-shell.js`/`05-statusbar.js`/`40-panes/10-pending.js` 是**你要新建**的文件，不在现有代码里。状态点仍来自真实探针；待处理项来自 `/api/doctor`；无待处理时显示「一切正常」；卡片保持挂载、只改顺序与可见性。
@@ -238,9 +253,9 @@
 
 ## 验证
 
-1. **静态**：先过 T00 的门槛——`node tools/run-tests.mjs` 输出 **`fail 0`**（T00–T06 已完成：当前 **108 套 / 通过 103 / skip 5 / fail 0**；开工前是 6/101 挂且 ui-shots 跑不起来，见「验证基座」）；`node scripts/build-client.mjs --check`。
+1. **静态**：先过 T00 的门槛——`node tools/run-tests.mjs` 输出 **`fail 0`**（T00–T07、T11 已完成并合入：当前 **109 套 / 通过 104 / skip 5 / fail 0**；开工前是 6/101 挂且 ui-shots 跑不起来，见「验证基座」）；`node scripts/build-client.mjs --check`。
 2. **面板**：`node test/ui-shots/render-html.mjs --out after` + 基线比对；`node test/ui-shots/shoot.mjs --measure` 检查 360/420/768/1100 无横向溢出；人工过一遍首屏、向导、实验区。
-3. **模拟设备**：`npm run test:e2e`。现有 `test/esp32-sim/run.mjs` 只覆盖 hello / 401 / listen→stt / 下行时序 / 打断；令牌轮换、网络变化、网关重启三组场景由 T11 新增后再作为 T11 的验收。
+3. **模拟设备**：`npm run test:e2e`（T11 已补齐令牌轮换 / 网关重启 / 网络变化三组，当前 13/13）。
 4. **本机安装**：`dsh plugin --profile desktop add "link:<本仓库路径>"` 装进 DSH，`node tools/feiyu.mjs setup` 备环境，`node tools/feiyu.mjs doctor` 看清单，按面板向导走一遍最小配置（只开大脑 + 一个通道），确认面板状态真实。
 5. **真机清单**（交给主人在有 ESP-IDF 的机器执行）：烧录 v2.6.0 → 配网 → 网关在线 → 令牌轮换后设备断电重启并自动重连 → 形象包推送 → 21 个表情。
 
