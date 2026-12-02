@@ -28,9 +28,10 @@
 | 第四批 | T11 ESP32 宿主侧 | ✅ 已完成（已合入） | `fdad04a` → `4a97827` |
 | 第四批 | T08 向导与修复面板 | ✅ 已完成（已合入） | `26092a6` → `0dad74a` |
 | 第四批 | T10 实验区 | ✅ 已完成（已合入） | `0c014ba` → `93c62f1` |
-| 收尾 | T12 CI / T13 固件文档 | 未开工（T13 可随时做） | — |
+| 收尾 | T12 CI 收口 | ✅ 已完成 | `8d7aa51` |
+| 收尾 | T13 固件文档 | 未开工（可随时做） | — |
 
-当前验证基线（T08 + T10 合入后）：**110 套 / 通过 105 / skip 5 / fail 0**；`node scripts/build-client.mjs --check` ✓（27 片段 / 4334 行）；`npm run test:e2e` 13/13；`--measure` 360/420/768/1100 无横向溢出（`eff4fd1` 修了 tooltip 隐藏态撑宽）。
+当前验证基线（T12 收口后）：**110 套 / 通过 105 / skip 5 / fail 0**；`node scripts/build-client.mjs --check` ✓（27 片段 / 4341 行）；`npm run test:e2e` 13/13；`--measure` 360/420/768/1100 无横向溢出；ui-shots 基线已按 T07–T10 全部合入后的面板重冻，`--compare` 逐字节相等。
 
 ## 已对齐的需求（采访结论，不再重议）
 
@@ -155,7 +156,7 @@
 | T09 | 卡片去噪与 tooltip ✅ | T01,T02 | `src/client/3*-cards-*.js`、`src/client/4*-card-*.js`、`src/client/20-primitives.js` | ✅ 删除冗余文案；tooltip 键盘可达 | 行为断言不变 |
 | T10 | 实验区 + selfUpgrade 统一 ✅ | T04,T09 | `tools/lib/config.mjs`、`tools/lib/persona.mjs`、`tools/commands/web.mjs`、`src/client/66-pane-experimental.js` | ✅ 单一 `selfUpgradeAllowed()`；默认关闭 | 两条权限测试 |
 | T11 | ESP32 宿主侧 ✅ | T03,T05 | `lib/esp32/host.js`、`gateway.js`、`lib/routes/esp32-token.js`、`lib/doctor/probes/esp32-network.js` | 令牌轮换（含网关重启与设备断电提示）；网络变化告警 | `npm run test:e2e`；轮换后旧 token 401 |
-| T12 | CI 收口 + 基线重冻结 | T02,T06,T07–T11 | `tools/run-tests.mjs`、`test/ui-shots/before/**` | 单一清单；未登记文件检测；Windows CI | 截图人工复核 |
+| T12 | CI 收口 + 基线重冻结 ✅ | T02,T06,T07–T11 | `tools/run-tests.mjs`、`test/ui-shots/before/**`、`.github/workflows/ci.yml` | ✅ 单一清单；未登记文件检测；Windows CI | 截图人工复核 |
 | T13 | 固件设计与验证清单（仅文档） | — | `docs/firmware-*.md` | 说明 token/网络/重烧边界 | — |
 
 **争用文件裁决**：`client.js` 只由构建生成，合并后重建；`package.json` 先归 T00（加 `devDependencies` 里的 react/react-dom，仅供 ui-shots）、再归 T01（`files`/`exports`/构建脚本入口）；`lib/index.js` 归 T03，其余任务只在 `lib/routes/` 加文件；`tools/run-tests.mjs` 按 **T00 → T02 → T03（只追加一行 `host-routes-test`）→ T05/T11（各追加自己的一行）→ T12** 的顺序串行改，谁在自己分支里要登记新套件，就等前一个合入后再 append，不重排清单；`tools/lib/config.mjs` 先 T04 后 T10；`tools/feiyu.mjs` 归 T06；`ui-shots/before/**` 先由 T00 重冻一次（修好 React 与陈旧基线），T12 在所有面板泳道合入后再冻一次。
@@ -274,6 +275,12 @@
 **T11** 先读 `lib/esp32/gateway.js:196,214-226`、`host.js:382-425,490-577`、`main/ota.cc:59-67,203-222`、`main/application.cc:481-528`。轮换流程必须包含：写新 token → 重启网关 → 提示设备断电重启；IP 变化只做检测与处方。**`test/esp32-sim/run.mjs` 现有场景只有 hello / 401 / listen→stt / 下行时序 / 打断，没有令牌轮换、网络变化、网关重启**——T11 必须自己把这三条加进模拟器（轮换后旧 token 得 401、重启后新 token 可连、`board.ip` 变化触发告警），否则计划里那句「`npm run test:e2e` 覆盖轮换/网络/重启」是空话。
 
 **T12** 运行时校验「磁盘测试文件 vs 已登记文件」；CI 只跑无硬件套件；基线只在所有面板泳道合入后重冻结一次，附截图。
+
+**T12** ✅ 已完成（2026-12-02，`8d7aa51`），实际做法记录如下：
+- **未登记检测**：`tools/run-tests.mjs` 启动时扫 `test/` 下的 `*-test.mjs` 与 `client-*.mjs`（`esp32-tts-bench.mjs` 不算套件），凡是不在 `TESTS` 里就逐个列名并计入失败 —— 以前三套 client 测试就是这样长期没跑。计数里单列「未登记 N」，不混进「失败」。
+- **Windows CI**（`.github/workflows/ci.yml`）：`windows-latest` + Node 24，`npm ci` 后三道门 —— `build-client --check`、全量套件（缺 `social-auto-upload` / ffmpeg 的套件按 `REQUIRES` 自动 SKIP，不算失败）、`npm run test:e2e`（模拟设备，不需要硬件）。
+- **基线重冻结**：在所有面板泳道（T07 待处理、T08 向导、T09 tooltip、T10 实验区）合入后的树上重新渲染，CRLF→LF 后落盘 `before/baseline.html`，`desktop.png` / `narrow.png` 一并重截。`--compare` 逐字节相等，`--measure` 360/420/768/1100 无溢出。
+- **不在 CI 里做的**：截图与像素级基线比对（需要本机 Edge/Chrome 与固定字体渲染）、`--measure` 溢出检查 —— 都留在本机命令，README 已写明。
 
 **T13** 只写文档：token 在 NVS 的刷新时机、OTA URL 的编译期约束、无 mDNS、换网络必须重烧。
 
