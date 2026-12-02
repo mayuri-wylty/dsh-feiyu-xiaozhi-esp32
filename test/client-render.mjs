@@ -46,6 +46,11 @@ const RESPONSES = {
     dryRun: false, selftestPassed: true, ownerSet: true, configPath: 'C:/Users/x/.dsh/feiyu.config.json',
   },
   '/dsh-feiyu/api/services': { ok: true, services: { qq: { running: true, pid: 1234 }, wechat: { running: false, pid: null } } },
+  // 首屏待处理清单（T05 诊断注册表）：默认无待处理项
+  '/dsh-feiyu/api/doctor': {
+    ok: true, checkedAt: 1733100000000,
+    counts: { blocker: 0, warn: 0, info: 0 }, entries: [], fixable: [],
+  },
   '/dsh-feiyu/api/esp32/status': {
     ok: true, enabled: true, running: true,
     address: { address: '192.168.1.20', family: 'IPv4', port: 8765 },
@@ -1047,4 +1052,176 @@ assert.equal(CT.deriveConnections(null).length, 5, '空输入不抛错')
   }
 }
 
-console.log('client-render ✓  渲染通过：状态条 + 5 通道卡（卡头平台开关/动作）· 通用区 · 自由度区 · 大脑（LLM）卡片 · ESP32 卡片（正常态 + 空状态 + 形象行推送）· 连接状态（4 夹具 + 降级 + 登录状态机）· 坏配置修复入口 · 请求', fetchCalls.length, '次')
+// ── T07：首屏待处理清单（/api/doctor）三态 + 修复按钮的四种结果 ─────────────
+{
+  const origFetch = globalThis.fetch
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+  const fixture = (entries, fixable, extra) => Object.assign({
+    ok: entries.every((e) => e.severity !== 'blocker'),
+    checkedAt: 1733100000000,
+    counts: {
+      blocker: entries.filter((e) => e.severity === 'blocker').length,
+      warn: entries.filter((e) => e.severity === 'warn').length,
+      info: entries.filter((e) => e.severity === 'info').length,
+    },
+    entries,
+    fixable: fixable || [],
+  }, extra || {})
+  const E = (id, severity, title, extra) => Object.assign({
+    id, source: 'test', severity, title, detail: title + '的说明', checkedAt: 1733100000000, stale: false,
+  }, extra || {})
+  const AUTO = (label, why) => ({ kind: 'auto', label, why: why || label })
+  const ELEV = (label, why) => ({ kind: 'elevated', label, why: why || label })
+  const MANUAL = (label, why) => ({ kind: 'manual', label, why: why || label })
+
+  // 重新挂载整页（清空 hooks 状态），让待处理面板重新读一次 /api/doctor
+  const mount = async (doc) => {
+    RESPONSES['/dsh-feiyu/api/doctor'] = doc
+    state.length = 0
+    effects.length = 0
+    await rerender()
+    await settle()
+    await rerender()
+  }
+  const panel = () => byCls(tree, 'fy-pending')[0]
+  const panelText = () => allText(panel())
+  const fixBtns = () => collect(panel(), (n) => n.type === 'button' && hasCls(n, 'fy-pending-fix'))
+  const fixBtn = (label) => fixBtns().find((n) => (n.children || []).join('') === label)
+
+  const blocker = E('config.corrupt', 'blocker', '配置文件不是合法 JSON', {
+    fix: AUTO('从备份恢复配置', '把 .bak 写回'), detail: '文件：C:/Users/x/.dsh/feiyu.config.json（有 .bak）',
+  })
+  const warn = E('channel.qq.down', 'warn', 'QQ 通道没在跑', { fix: AUTO('重启 QQ 通道') })
+  const info = E('selftest.never', 'info', '还没跑过完整体检', { fix: MANUAL('跑一次体检', '面板「体检」按钮'), stale: true })
+
+  // ① 有 blocker：清单置顶、计数、修复按钮、手动项、落盘标记
+  await mount(fixture([blocker, warn, info], ['config.corrupt', 'channel.qq.down']))
+  assert.equal(panel().props['data-doctor'], 'issues', '待处理面板应进入 issues 态：' + panelText())
+  {
+    const t = panelText()
+    for (const must of ['待处理', '阻断 1', '注意 1', '提示 1', '配置文件不是合法 JSON', 'QQ 通道没在跑', '还没跑过完整体检', '落盘报告', '需手动：跑一次体检']) {
+      assert.ok(t.includes(must), '待处理(blocker)缺少：' + must)
+    }
+    const topKids = flatKids(tree.children || [])
+    assert.ok(topKids.findIndex((n) => hasCls(n, 'fy-pending')) < topKids.findIndex((n) => hasCls(n, 'fy-statusbar')), '待处理面板在状态条之前（首屏）')
+    assert.equal(fixBtns().length, 2, '只有 auto/elevated 条目显示修复按钮')
+    assert.ok(fixBtn('从备份恢复配置') && fixBtn('重启 QQ 通道'), '修复按钮用条目自己的 label')
+  }
+
+  // ② 200 verified：POST 只带 id → 重拉清单 → 条目消失、显示「一切正常」
+  {
+    RESPONSES['/dsh-feiyu/api/doctor'] = fixture([], [])   // 模拟后端重探后条目消失
+    const posts = []
+    globalThis.fetch = async (url, init) => {
+      if (url === '/dsh-feiyu/api/doctor/fix' && init && init.method === 'POST') {
+        posts.push(JSON.parse(init.body))
+        return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, id: 'config.corrupt', verified: true, verifiedAt: 1733100001000, entry: null }) }
+      }
+      return origFetch(url, init)
+    }
+    try {
+      await fixBtn('从备份恢复配置').props.onClick()
+      await rerender()
+    } finally { globalThis.fetch = origFetch }
+    assert.deepEqual(posts, [{ id: 'config.corrupt' }], '修复 POST 只带 id')
+    assert.equal(panel().props['data-doctor'], 'clear')
+    assert.ok(panelText().includes('一切正常'), 'verified 后重拉清单 → 一切正常')
+    assert.ok(!panelText().includes('配置文件不是合法 JSON'), 'verified 后条目消失')
+  }
+
+  // ③ 202 pending：等 UAC，条目保留并如实提示
+  {
+    const fw = E('esp32.firewall.missing', 'blocker', '防火墙没有放行 ESP32 网关', { fix: ELEV('添加防火墙规则', '会弹出管理员授权') })
+    await mount(fixture([fw], ['esp32.firewall.missing']))
+    globalThis.fetch = async (url, init) => {
+      if (url === '/dsh-feiyu/api/doctor/fix' && init && init.method === 'POST') {
+        return { ok: false, status: 202, text: async () => JSON.stringify({ ok: false, code: 'E_APPLY_FAILED', id: 'esp32.firewall.missing', verified: false, pending: true, error: '已请求提权，请在 UAC 窗口点「是」', entry: fw }) }
+      }
+      return origFetch(url, init)
+    }
+    try {
+      await fixBtn('添加防火墙规则').props.onClick()
+      await rerender()
+    } finally { globalThis.fetch = origFetch }
+    assert.ok(panelText().includes('UAC'), '202 应提示在等 UAC')
+    assert.ok(panelText().includes('防火墙没有放行 ESP32 网关'), '202 后条目保留')
+    assert.equal(panel().props['data-doctor'], 'issues')
+  }
+
+  // ④ 400 未知 id / 前置条件不满足：如实显示原因，条目保留
+  {
+    await mount(fixture([blocker], ['config.corrupt']))
+    globalThis.fetch = async (url, init) => {
+      if (url === '/dsh-feiyu/api/doctor/fix' && init && init.method === 'POST') {
+        return { ok: false, status: 400, text: async () => JSON.stringify({ ok: false, code: 'E_PRECONDITION', id: 'config.corrupt', error: '没有可用的备份（.bak 不存在），只能手工修配置文件' }) }
+      }
+      return origFetch(url, init)
+    }
+    try {
+      await fixBtn('从备份恢复配置').props.onClick()
+      await rerender()
+    } finally { globalThis.fetch = origFetch }
+    assert.ok(panelText().includes('无法修复：没有可用的备份'), '400 显示前置条件原因')
+    assert.ok(panelText().includes('配置文件不是合法 JSON'), '400 后条目保留')
+  }
+
+  // ⑤ 409 执行了但没修好：条目保留，并用响应里的 entry 换掉旧说明
+  {
+    const after = E('channel.qq.down', 'warn', 'QQ 通道没在跑', { fix: AUTO('重启 QQ 通道'), detail: '端口 3001 仍被占用，进程没起来' })
+    await mount(fixture([warn], ['channel.qq.down']))
+    globalThis.fetch = async (url, init) => {
+      if (url === '/dsh-feiyu/api/doctor/fix' && init && init.method === 'POST') {
+        return { ok: false, status: 409, text: async () => JSON.stringify({ ok: false, code: 'E_APPLY_FAILED', id: 'channel.qq.down', verified: false, error: '修复已执行，但重探后问题仍在', entry: after }) }
+      }
+      return origFetch(url, init)
+    }
+    try {
+      await fixBtn('重启 QQ 通道').props.onClick()
+      await rerender()
+    } finally { globalThis.fetch = origFetch }
+    assert.ok(panelText().includes('修复已执行，但重探后问题仍在'), '409 显示原因')
+    assert.ok(panelText().includes('端口 3001 仍被占用'), '409 用响应里的 entry 更新说明')
+    assert.ok(panelText().includes('QQ 通道没在跑'), '409 后条目保留')
+  }
+
+  // ⑥ 只有 warn/info：没有阻断项，清单照常显示
+  await mount(fixture([warn, info], ['channel.qq.down']))
+  {
+    const t = panelText()
+    for (const must of ['阻断 0', '注意 1', '提示 1', 'QQ 通道没在跑', '还没跑过完整体检']) assert.ok(t.includes(must), '待处理(warn/info)缺少：' + must)
+    assert.equal(byCls(panel(), 'sev-blocker').length, 0, '没有阻断项时不出现阻断标签')
+    assert.ok(!t.includes('一切正常'), '有待处理项时不显示「一切正常」')
+    assert.equal(fixBtns().length, 1, '只有可自动修复的 warn 项有按钮')
+  }
+
+  // ⑦ 全部正常：显示「一切正常」，不渲染条目
+  await mount(fixture([], []))
+  assert.equal(panel().props['data-doctor'], 'clear')
+  assert.ok(panelText().includes('一切正常'), '空清单显示「一切正常」')
+  assert.equal(collect(panel(), (n) => hasCls(n, 'fy-pending-item')).length, 0, '空清单不渲染条目')
+
+  // ⑧ 接口读不到：降级成一行错误，不拖垮整页
+  {
+    const saved = RESPONSES['/dsh-feiyu/api/doctor']
+    delete RESPONSES['/dsh-feiyu/api/doctor']
+    state.length = 0
+    effects.length = 0
+    await rerender()
+    await settle()
+    await rerender()
+    assert.equal(panel().props['data-doctor'], 'error')
+    assert.ok(panelText().includes('待处理清单读取失败'), 'doctor 读不到时降级提示')
+    assert.ok(allText(tree).includes('大肥鱼'), 'doctor 读不到不影响其余面板')
+    RESPONSES['/dsh-feiyu/api/doctor'] = saved
+  }
+
+  // ⑨ fixReceipt 纯函数：四种 HTTP 结果与未知 severity
+  assert.equal(CT.fixReceipt(200, { verified: true }).kind, 'ok')
+  assert.equal(CT.fixReceipt(202, { pending: true, error: '等 UAC' }).kind, 'pending')
+  assert.equal(CT.fixReceipt(400, { error: '前置条件' }).kind, 'err')
+  assert.equal(CT.fixReceipt(409, { error: '还在' }).kind, 'err')
+  assert.ok(CT.fixReceipt(200, { manual: true, fix: { why: '手动做' } }).text.includes('需要手动处理'), 'manual 200 → 需要手动处理')
+  assert.equal(CT.sevOf({ severity: 'nope' }), 'warn', '未知 severity 折成 warn')
+}
+
+console.log('client-render ✓  渲染通过：状态条 + 5 通道卡（卡头平台开关/动作）· 通用区 · 自由度区 · 大脑（LLM）卡片 · ESP32 卡片（正常态 + 空状态 + 形象行推送）· 连接状态（4 夹具 + 降级 + 登录状态机）· 坏配置修复入口 · 待处理三态与修复回执 · 请求', fetchCalls.length, '次')
