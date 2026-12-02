@@ -385,19 +385,26 @@ span.fy-mp-id{cursor:default}
 .fy-tip-btn{width:16px;height:16px;padding:0;border-radius:50%;border:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 22%,transparent));
   background:transparent;color:var(--dsw-alias-label-tertiary,#98a2b3);font:inherit;font-size:10px;line-height:1;cursor:help;flex:none}
 .fy-tip-btn:hover,.fy-tip-btn:focus-visible{color:var(--dsw-alias-brand-primary,#3b6cf6);border-color:var(--dsw-alias-brand-primary,#3b6cf6);outline:none}
+/* 隐藏态用 display:none 而不是 visibility:hidden —— 后者虽然看不见，绝对定位的气泡仍计入
+   scrollWidth，卡在右边缘的「?」会把 360px 的页面撑到 500+。display:none 的节点不参与布局，
+   aria-describedby 仍能取到它的文本（ARIA 规定被引用的隐藏节点参与描述计算）。
+   窄屏下气泡改为右对齐，避免展开时把页面推出视口。 */
 .fy-tip-pop{position:absolute;z-index:30;left:0;top:calc(100% + 6px);min-width:180px;max-width:320px;padding:7px 10px;border-radius:8px;
   border:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 18%,transparent));background:var(--dsw-alias-bg-l1,#fff);
   box-shadow:0 8px 24px rgba(0,0,0,.18);font-size:12px;font-weight:400;line-height:1.5;color:var(--dsw-alias-label-primary,inherit);
-  white-space:pre-line;text-align:left;opacity:0;visibility:hidden;transition:opacity .12s}
-.fy-tip:hover>.fy-tip-pop,.fy-tip:focus-within>.fy-tip-pop{opacity:1;visibility:visible}
+  white-space:pre-line;text-align:left;display:none}
+.fy-tip:hover>.fy-tip-pop,.fy-tip:focus-within>.fy-tip-pop{display:block;animation:fy-tip-in .12s ease-out}
+@keyframes fy-tip-in{from{opacity:0}to{opacity:1}}
+@media (max-width:640px){.fy-tip-pop{left:auto;right:0;max-width:calc(100vw - 24px)}}
 .fy-dot-ok,.fy-dot-warn,.fy-dot-off,.fy-dot-idle{position:relative}
 .fy-dot-ok[tabindex],.fy-dot-warn[tabindex],.fy-dot-off[tabindex],.fy-dot-idle[tabindex]{cursor:help}
 .fy-dot-ok[tabindex]:focus-visible,.fy-dot-warn[tabindex]:focus-visible,.fy-dot-off[tabindex]:focus-visible,.fy-dot-idle[tabindex]:focus-visible{
   outline:2px solid var(--dsw-alias-brand-primary,#3b6cf6);outline-offset:2px;border-radius:2px}
 .fy-dot-ok:hover>.fy-tip-pop,.fy-dot-warn:hover>.fy-tip-pop,.fy-dot-off:hover>.fy-tip-pop,.fy-dot-idle:hover>.fy-tip-pop,
 .fy-dot-ok:focus-within>.fy-tip-pop,.fy-dot-warn:focus-within>.fy-tip-pop,.fy-dot-off:focus-within>.fy-tip-pop,.fy-dot-idle:focus-within>.fy-tip-pop{
-  opacity:1;visibility:visible}
+  display:block;animation:fy-tip-in .12s ease-out}
 .fy-dot-ok>.fy-tip-pop,.fy-dot-warn>.fy-tip-pop,.fy-dot-off>.fy-tip-pop,.fy-dot-idle>.fy-tip-pop{left:-8px;top:12px}
+@media (max-width:640px){.fy-dot-ok>.fy-tip-pop,.fy-dot-warn>.fy-tip-pop,.fy-dot-off>.fy-tip-pop,.fy-dot-idle>.fy-tip-pop{left:auto;right:-8px}}
 .fy-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 
 /* ── T08：配置向导（选平台 → 填必填 → 测试 → 启用）── */
