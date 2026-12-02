@@ -225,6 +225,29 @@ test('方法约束：只收 POST 的路由对 GET 回 405 {ok:false}', async () 
   }
 })
 
+test('响应形状：只读路由的顶层键与搬迁前一致', async () => {
+  const cases = [
+    ['/dsh-feiyu/api/status', ['ok', 'today', 'scheduler', 'plan', 'sharesToday', 'sharesMax',
+      'commentsToday', 'mood', 'dryRun', 'selftestPassed', 'ownerSet', 'qqChannel', 'wxBeat',
+      'napcatQr', 'rvcVoice', 'configPath']],
+    ['/dsh-feiyu/api/memory', ['ok', 'deprecated', 'note', 'stats', 'recent']],
+    ['/dsh-feiyu/api/brain', ['ok', 'mode', 'episodes', 'facts', 'intents', 'consolidation', 'derived', 'tasks', 'today']],
+    ['/dsh-feiyu/api/persona', ['ok', 'text']],
+    ['/dsh-feiyu/api/services', ['ok', 'services']],
+    ['/dsh-feiyu/api/esp32/avatar', ['ok', 'packs', 'ffmpeg']],
+  ]
+  for (const [p, keys] of cases) {
+    const res = await call(p)
+    assert.equal(res.statusCode, 200, p)
+    const b = bodyOf(res)
+    assert.deepEqual(Object.keys(b).sort(), keys.slice().sort(), p + ' 顶层键漂移')
+  }
+  // 嵌套形状也钉住：services 的六个进程槽 + esp32
+  const svc = bodyOf(await call('/dsh-feiyu/api/services'))
+  assert.deepEqual(Object.keys(svc.services).sort(),
+    ['douyinDm', 'esp32', 'freeRoam', 'freeRoamBili', 'freeRoamDouyin', 'qq', 'wechat', 'webRoam'].sort())
+})
+
 test('卸载：effect disposer 可调用，重复调用不抛', () => {
   assert.equal(effects.length, 1, '插件应只注册一个 effect')
   const dispose = effects[0]()
