@@ -82,3 +82,7 @@ function WechatCard(props) {
 				},
 			})));
 }
+
+// 测试注册表（见 00-shell.js）。
+__test.QqCard = QqCard;
+__test.WechatCard = WechatCard;

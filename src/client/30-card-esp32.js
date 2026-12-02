@@ -503,3 +503,11 @@ function Esp32Card(props) {
 		// 最近错误（后端已脱敏）
 		lastError ? h("div", { className: "fy-notice err", style: { marginTop: 10 } }, "最近错误：" + lastError) : null);
 }
+
+// 测试注册表（见 00-shell.js）：云端 ASR/TTS 配置块的纯函数。
+__test.provInitForm = provInitForm;
+__test.buildProviderTestBody = buildProviderTestBody;
+__test.describeTestResult = describeTestResult;
+__test.describePipeline = describePipeline;
+__test.provPick = provPick;
+__test.Esp32Providers = Esp32Providers;

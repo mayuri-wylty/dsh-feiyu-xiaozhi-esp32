@@ -123,7 +123,7 @@
 |---|---|---|---|---|---|
 | T00 | **验证基座修复** ✅ | — | `tools/brain/record.mjs`、`tools/brain/legacy-projector.mjs`、`tools/lib/memory.mjs`、`tools/lib/owner-facts.mjs`、`test/recall-push-test.mjs`、`test/voice-emotion-test.mjs`、`test/ui-shots/**`、`tools/run-tests.mjs`、`package.json` | **0 fail**（5 个环境依赖套件显式 `SKIP` 并打印原因与安装方式，不是删）；`ui-shots` 能跑通且基线可复现 | `node tools/run-tests.mjs`（`fail 0`）`&& node test/ui-shots/render-html.mjs --out base2 --compare test/ui-shots/before/baseline.html`（逐字节相等） |
 | T01 | 面板拆分 + 确定性构建 + 面板注册表 | T00 | `client.js`(生成物)、`src/client/**`、`scripts/build-client.mjs`、`package.json` | ✅ `--check` 通过（换行已归一化）；现有套件 + `ui-shots` 基线通过 | `node scripts/build-client.mjs --check && node tools/run-tests.mjs client` |
-| T02 | 测试接缝迁移 + 登记孤儿套件 | T01 | `test/client-*.mjs`、`test/esp32-settings-test.mjs`、`test/ui-shots/render-html.mjs`、`tools/run-tests.mjs` | 不再有标记/缩进切片；三套孤儿测试已登记 | `node tools/run-tests.mjs` |
+| T02 | 测试接缝迁移 + 登记孤儿套件 | T01 | `test/client-*.mjs`、`test/esp32-settings-test.mjs`、`test/ui-shots/render-html.mjs`、`tools/run-tests.mjs` | ✅ 不再有标记/缩进切片；三套孤儿测试已登记 | `node tools/run-tests.mjs` |
 | T03 | 宿主路由模块化 | T00 | `lib/routes/**`、`lib/index.js`、`test/host-routes-test.mjs` | 先产出路由契约快照测试（24 个调用点 → 25 条路径），搬迁后快照不变 | `node test/host-routes-test.mjs && node tools/run-tests.mjs` |
 | T04 | 配置服务 | T01,T03 | `lib/config-store.js`、`lib/routes/config.js`、`tools/commands/focus.mjs`、`tools/lib/config.mjs`、`src/client/10-api.js` | 损坏 JSON 有结构化返回**且前端能渲染修复入口**；并发写不丢更新 | 新增损坏/并发/前端契约测试 |
 | T05 | 诊断注册表 + `/api/doctor(/fix)` | T03,T04 | `lib/doctor/**`、`lib/routes/doctor.js` | 修复白名单；verify-by-reprobe | 新增 `test/doctor-test.mjs` |
@@ -159,7 +159,14 @@
 - `package.json`：`files` 补 `feiyu.config.example.json`/`docs`/`scripts`，新增 `build:client`/`check:client`；`exports["./client"]` 仍指向根 `client.js`。`src/client/README.md` 记录了拼接规则与「新代码怎么注册 `__test`」。
 - 验证：`--check` ✓；`node tools/run-tests.mjs` → 101 套 / 通过 96 / skip 5 / fail 0；`ui-shots --compare` 与基线逐字节相等；七套 client 测试（含三套未登记的）全绿。
 
-**T02** 先读 `test/esp32-settings-test.mjs:12-27`、`client-general.mjs:23-70`、`client-qq-wechat.mjs:15-28`、`client-bili-douyin.mjs:146-175`、`client-memory.mjs:454-458`、`client-render.mjs:940-942`。断言意图不能降级：`39 个开关` 改成遍历计数，`toDraft` 键数改成集合断言。把三套孤儿测试登记进 `tools/run-tests.mjs`。注意 T01 刻意保留了原行序就是为了让这三套还能跑——T02 把它们改成读 `__test` 之后，`src/client/` 的文件顺序才可以自由重排。
+**T02** ✅ 已完成（2026-12-02），实际做法记录如下：
+
+- **接缝全部迁到 `__test`，不再切产物文本**。七套 client 测试现在都只 `require('client.js')` 后取 `exports.__test`，没有一处按 `// ===== Xxx =====` 标记或两 tab 缩进切函数。`src/client/` 的文件顺序因此只剩可读性意义（T01 刻意保留的原行序不再是约束）。
+- **字段保真改成行为比对**：`client-general.mjs`、`client-qq-wechat.mjs` 把旧版（`git show 171d079:client.js`）在内存里补一行 `exports.__old = {...}` 后 `vm.runInThisContext` 真跑，新旧两侧用同一套极小 hooks 运行时与同一个驱动（开关/单选/输入/下拉/按钮各触发一遍），逐集合比较「渲染期读到的 draft 键 / `setDraft` 写入键 / `save` 叶子路径 / 服务回调 / api 路径」。`client-bili-douyin.mjs` 沿用冻结副本 `test/fixtures/client-old-cards.txt` 的同一驱动。断言强度用故意改坏验证过（漏掉 `owner.qq`、`genReview`、`wechat.rhythm`、翻转 `isZeroNum('0')` 都会红）。
+- **断言意图没有降级**：`client-render.mjs` 的 `31 + 8 + 1 - 1`（39 个开关）改成遍历计数——按「具名设置项（`data-key`）25 个 + NumberField 的「不限」开关（个数由 `.fy-unl` 容器数推出）9 个 + 卡头平台开关 5 个」三类分别断言，并断言三类之和等于总数、每个卡头恰有一个平台开关；`toDraft` 键数改成 59 键集合比对（`client-general` 与 `client-bili-douyin` 各一份）。`client-primitives.mjs` 的 FreeBrowse 段把旧夹具切片换成了旧侧契约常量（读/写/路径/回调/文案），并注明冻结副本的真跑比对归 `client-bili-douyin.mjs`。
+- **CSS 断言改读注入的 `<style>`**：`client-memory.mjs`、`client-render.mjs` 的窄屏规则正则改为对 `styleTags[0].textContent` 断言，不再读源码文件。
+- **三套孤儿套件已登记**：`tools/run-tests.mjs` 在 `client-primitives.mjs` 之后追加 `client-general.mjs`、`client-qq-wechat.mjs`、`client-bili-douyin.mjs`（只追加，不重排）。
+- 验证：`node tools/run-tests.mjs` → **104 套 / 通过 99 / skip 5 / fail 0**；`node scripts/build-client.mjs --check` ✓；`node test/ui-shots/render-html.mjs --out base2 --compare test/ui-shots/before/baseline.html` → 与基线逐字节相等。
 
 **T03** 先读 `lib/index.js:150-207`、`196-215`（`route()` 与 `rejected()` 包装）、全部 24 个 `route(` 调用点（`grep -n '^\s*route(' lib/index.js`）。**先写 `test/host-routes-test.mjs` 再动手搬**：构造假 ctx（`{ get, webServer: { register }, effect, connection: { requestRejection } }`）把插件 `apply` 一遍，断言注册到的 `(method, path)` 集合（**25 条**：23 条静态 + 循环展开的 `voice-tryall`/`sing`）、每条是否经过信任栅栏、非法请求的错误形状，与搬迁前逐条相等；这张快照是搬迁的入场券与出场判据。然后把路由按域抽到 `lib/routes/`，保持路径、方法、鉴权、错误形状完全不变；`rejected()` 与 `route()` 包装原样复用。
 

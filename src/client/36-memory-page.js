@@ -545,3 +545,6 @@ function MemoryPage() {
 			onOpen: openTrace, onJump: jump,
 		}) : null);
 }
+
+// 测试注册表（见 00-shell.js）。
+__test.MemoryPage = MemoryPage;

@@ -264,7 +264,33 @@ for (const [id, label, on] of [['fy-ch-bili', 'B站', true], ['fy-ch-douyin', '�
 assert.equal(headSwitch('fy-esp32').length, 1, 'ESP32 卡头也有平台开关')
 assert.equal(headSwitch('fy-esp32')[0].props['aria-label'], '小智 ESP32')
 const allSwitches = collect(tree, (n) => String(n.props.className || '').includes('fy-switch'))
-assert.equal(allSwitches.length, 31 + 8 + 1 - 1, '全页开关 39 个（旧 40：31 + 8 个「不限」+ QQ 日上限「不限」；干跑开关换成 演练|真发 Segmented 少 1）')
+// 开关总数不写死魔数：按「具名设置项 + 不限开关 + 卡头平台开关」三类遍历计数。
+// 具名 = 设置项（data-key）；不限 = NumberField 的附属 Toggle（个数由 .fy-unl 容器数推出）；
+// 匿名 = 每个通道卡头恰好一个平台启用开关（aria-label = 卡名）。
+{
+  const uniq = [...new Set(allSwitches)]
+  assert.equal(uniq.length, allSwitches.length, '开关元素不应重复计入')
+  const named = uniq.filter((n) => n.props['data-key']).map((n) => n.props['data-key']).sort()
+  assert.deepEqual(named, [
+    'aiSticker', 'biliFreeRoam', 'biliUnlimited', 'douyinAt', 'douyinAutoComment', 'douyinDm',
+    'douyinFreeRoam', 'douyinShare', 'douyinSilent', 'douyinUnlimited', 'dykCoin', 'dykDanmaku',
+    'dykDyn', 'dykFish', 'dykFollow', 'dykImg', 'dykLike', 'dykReplies', 'evoOn', 'freedomOn',
+    'qqProactive', 'share', 'smart_skip', 'webRoam', 'webSelfUp',
+  ], '具名设置项开关集合')
+  const unlBoxes = byCls(tree, 'fy-unl')
+  const unlSwitches = new Set(unlBoxes.flatMap((b) => byCls(b, 'fy-switch')))
+  assert.equal(unlSwitches.size, unlBoxes.length, '每个带「不限」的数值框都应有且仅有一个不限开关')
+  assert.equal(byCls(tree, 'fy-unl-label').length, unlBoxes.length, '每个不限开关都应有「不限」标签')
+  const headSwitches = uniq.filter((n) => !n.props['data-key'] && !unlSwitches.has(n))
+  assert.deepEqual(headSwitches.map((n) => n.props['aria-label']).sort(),
+    ['B站', 'QQ', '微信', '小智 ESP32', '抖音'].sort(), '匿名开关应只剩 5 个卡头平台开关')
+  for (const c of byCls(tree, 'fy-channel')) {
+    const head = byCls(byCls(c, 'fy-card-head')[0], 'fy-switch')
+    assert.equal(head.length, 1, c.props.id + ' 卡头应恰有 1 个平台开关')
+  }
+  assert.equal(uniq.length, named.length + unlSwitches.size + headSwitches.length,
+    '全页开关数 = 具名设置项 + 不限开关 + 卡头平台开关')
+}
 
 assert.ok(fetchCalls.includes('/dsh-feiyu/api/config'), '没有请求 /config')
 assert.ok(styleTags.length >= 1, '样式没注入')
@@ -937,7 +963,9 @@ assert.equal(CT.deriveConnections(null).length, 5, '空输入不抛错')
   assert.ok(sws.filter((n) => /不限/.test(n.props['aria-label'])).every((n) => n.props['aria-label'] !== '不限'), '「不限」开关带所属标签')
   const dots = collect(tree, (n) => /^fy-dot-(ok|warn|off|idle)$/.test(String(n.props.className || '')))
   assert.ok(dots.length > 0 && dots.every((n) => n.props.title && n.props['aria-label'] && n.props.role === 'img'), '每个 StatusDot 都有 title + aria-label')
-  const css = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+  // 断言注入到 <style> 的那份 CSS（useStyles 的产物），不读源码文本
+  const css = String((styleTags[0] && styleTags[0].textContent) || '')
+  assert.ok(css.length > 1000, '注入的 CSS 不应为空')
   assert.ok(/select\.fy-input\{[^}]*min-width:0[^}]*max-width:100%/.test(css), '下拉框窄屏 min-width:0;max-width:100%')
   assert.ok(!/\.fy-field\{flex-wrap:nowrap\}/.test(css), '.fy-field 允许换行')
 }

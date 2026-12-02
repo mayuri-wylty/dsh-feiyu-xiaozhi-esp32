@@ -26,3 +26,7 @@ function QuotaRow(props) {
 			h(Toggle, { on: zero, label: (props.label ? props.label + " " : "") + "不限", onChange: (v) => props.onCommit(v ? 0 : props.dflt) }),
 			h("span", { className: "fy-unl-label" }, "不限")));
 }
+
+// 测试注册表（见 00-shell.js）。
+__test.QuotaRow = QuotaRow;
+__test.isZeroNum = isZeroNum;

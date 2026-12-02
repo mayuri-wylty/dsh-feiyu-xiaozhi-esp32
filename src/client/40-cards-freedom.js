@@ -112,3 +112,6 @@ function FreedomZone(props) {
 					onChange: (e) => setDraft(Object.assign({}, draft, { evoDays: e.target.value })),
 				}, commitProps("personality.evolve.days", "进化间隔已保存", { className: "fy-input fy-w-xs", parse: (v) => Math.max(1, Number(v) || 2) }))))));
 }
+
+// 测试注册表（见 00-shell.js）。
+__test.FreedomZone = FreedomZone;

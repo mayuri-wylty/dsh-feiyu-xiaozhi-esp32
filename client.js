@@ -1356,6 +1356,14 @@ span.fy-mp-id{cursor:default}
 				lastError ? h("div", { className: "fy-notice err", style: { marginTop: 10 } }, "最近错误：" + lastError) : null);
 		}
 
+		// 测试注册表（见 00-shell.js）：云端 ASR/TTS 配置块的纯函数。
+		__test.provInitForm = provInitForm;
+		__test.buildProviderTestBody = buildProviderTestBody;
+		__test.describeTestResult = describeTestResult;
+		__test.describePipeline = describePipeline;
+		__test.provPick = provPick;
+		__test.Esp32Providers = Esp32Providers;
+
 		// ===== StatusBar =====
 		// 单行状态条（置顶）：5 个通道状态点（取自 deriveConnections，点击滚到对应通道卡）｜ 右端：干跑总闸 演练|真发 + 体检。
 		// 体检明细（fy-check）紧贴状态条下方。原「运行状态」卡的其余统计压成状态条的 title 提示。
@@ -1544,6 +1552,9 @@ span.fy-mp-id{cursor:default}
 							},
 						}))));
 		}
+
+		// 测试注册表（见 00-shell.js）。
+		__test.GeneralCards = GeneralCards;
 
 		// ===== MemoryPage =====
 		// 八层记忆只读页：页内顶部 tab（设置 / 记忆）。数据每个 tab 首次进入才拉；
@@ -2093,6 +2104,9 @@ span.fy-mp-id{cursor:default}
 				}) : null);
 		}
 
+		// 测试注册表（见 00-shell.js）。
+		__test.MemoryPage = MemoryPage;
+
 		// ===== QqCard =====
 		// 通道卡：卡头 = 名称 + 状态点 + 启用开关槽(toggle) + 动作槽(action)；top = 卡体顶部槽（连接状态行等，由 FeiyuSection 传入）；QQ 主动搭话并入本卡
 		function QqCard(props) {
@@ -2177,6 +2191,10 @@ span.fy-mp-id{cursor:default}
 						},
 					})));
 		}
+
+		// 测试注册表（见 00-shell.js）。
+		__test.QqCard = QqCard;
+		__test.WechatCard = WechatCard;
 
 		// ===== FreedomZone =====
 		// part: "schedule"（作息，在「平台」分组）| "freedom"（完全自由 + 自由上网 / 自我升级 / 人格进化，整体放进红色 DangerZone）。
@@ -2293,6 +2311,9 @@ span.fy-mp-id{cursor:default}
 						}, commitProps("personality.evolve.days", "进化间隔已保存", { className: "fy-input fy-w-xs", parse: (v) => Math.max(1, Number(v) || 2) }))))));
 		}
 
+		// 测试注册表（见 00-shell.js）。
+		__test.FreedomZone = FreedomZone;
+
 		// ===== QuotaRow / isZeroNum（B站·抖音卡共用）=====
 		// 数值是否为"显式 0"（=不限）：空串不算（空串落到默认值）
 		function isZeroNum(v) { return v !== null && v !== undefined && String(v).trim() !== "" && Number(v) === 0; }
@@ -2321,6 +2342,10 @@ span.fy-mp-id{cursor:default}
 					h(Toggle, { on: zero, label: (props.label ? props.label + " " : "") + "不限", onChange: (v) => props.onCommit(v ? 0 : props.dflt) }),
 					h("span", { className: "fy-unl-label" }, "不限")));
 		}
+
+		// 测试注册表（见 00-shell.js）。
+		__test.QuotaRow = QuotaRow;
+		__test.isZeroNum = isZeroNum;
 
 		// ===== DouyinCard =====
 		function DouyinCard(props) {
@@ -2478,44 +2503,18 @@ span.fy-mp-id{cursor:default}
 
 		// ===== FeiyuSection =====
 		// ── 主面板 ────────────────────────────────────────────────────────────
-		function FeiyuSection() {
-			useStyles();
-
-			const [cfg, setCfg] = useState(null);
-			const [draft, setDraft] = useState(null);
-			const [voices, setVoices] = useState([]);
-			const [cfgPath, setCfgPath] = useState("");
-			const [persona, setPersona] = useState("");
-			const [status, setStatus] = useState(null);
-			const [svc, setSvc] = useState(null);
-			const [selftest, setSelftest] = useState(null);
-			const [softErr, setSoftErr] = useState({});   // /status、/services 读失败的原因（状态条上的红点 + title），不再弹带「点刷新」的 toast
-			const [loading, setLoading] = useState(true);
-			const [busy, setBusy] = useState("");
-			const [platBusy, setPlatBusy] = useState({});   // 平台开关请求中：key → true（该开关禁用，防连点）
-			const [error, setError] = useState("");
-			const [notice, setNotice] = useState(null);
-			const [report, setReport] = useState("");
-			const timer = useRef(0);
-			const cx = useConnections();
-
-			const flash = useCallback((msg, isErr) => {
-				setNotice({ msg: msg, err: !!isErr });
-				clearTimeout(timer.current);
-				timer.current = setTimeout(() => setNotice(null), 2600);
-			}, []);
-
-			const toDraft = (c) => {
-				const n = (c.night && c.night.windows && c.night.windows[0]) || {};
-				return {
-					ownerQQ: (c.owner && c.owner.qq) || "",
-					ownerMid: (c.owner && c.owner.mid) || "",
-					ownerName: (c.owner && c.owner.name) || "",
-					ownerWechat: (c.owner && c.owner.wechat) || "",
+		// 配置 → 草稿（纯函数，模块级：面板初始化与测试共用同一份映射）
+		const toDraft = (c) => {
+			const n = (c.night && c.night.windows && c.night.windows[0]) || {};
+			return {
+				ownerQQ: (c.owner && c.owner.qq) || "",
+				ownerMid: (c.owner && c.owner.mid) || "",
+				ownerName: (c.owner && c.owner.name) || "",
+				ownerWechat: (c.owner && c.owner.wechat) || "",
 				douyinOwner: (c.douyin && c.douyin.owner && c.douyin.owner.name) || "",
-					nightStart: n.start || "20:00",
-					nightEnd: n.end || "24:00",
-					nightWakes: (n.wakes != null) ? n.wakes : 1,
+				nightStart: n.start || "20:00",
+				nightEnd: n.end || "24:00",
+				nightWakes: (n.wakes != null) ? n.wakes : 1,
 				shareDaily: (c.quota && c.quota.shareDaily != null) ? c.quota.shareDaily : 3,
 				shareOn: !!(c.share && c.share.enabled),
 				shareMinScore: (c.share && c.share.minScore != null) ? c.share.minScore : 13,
@@ -2547,7 +2546,7 @@ span.fy-mp-id{cursor:default}
 				dykRepliesMax: (c.bilibili && c.bilibili.replies && c.bilibili.replies.dailyMax != null) ? c.bilibili.replies.dailyMax : 10,
 				dykFish: !!(c.bilibili && c.bilibili.fishCircle && c.bilibili.fishCircle.enabled),
 				dykFollow: !!(c.bilibili && c.bilibili.follow && c.bilibili.follow.enabled),
-					voiceChance: (c.qq && c.qq.voice_chance != null) ? c.qq.voice_chance : 0.15,   // 跟 config.mjs 默认值一致（以前显示 0）
+				voiceChance: (c.qq && c.qq.voice_chance != null) ? c.qq.voice_chance : 0.15,   // 跟 config.mjs 默认值一致（以前显示 0）
 				stickerChance: (c.qq && c.qq.stickerChance != null) ? c.qq.stickerChance : 0.5,
 				qqProactive: !!(c.qq && c.qq.proactive && c.qq.proactive.enabled),
 				qqProactiveMax: (c.qq && c.qq.proactive && c.qq.proactive.dailyMax != null) ? c.qq.proactive.dailyMax : 3,
@@ -2559,17 +2558,44 @@ span.fy-mp-id{cursor:default}
 				evoOn: !!(c.personality && c.personality.evolve && c.personality.evolve.enabled),
 				evoDays: (c.personality && c.personality.evolve && c.personality.evolve.days != null) ? c.personality.evolve.days : 2,
 				freedomOn: !!(c.freedom && c.freedom.enabled),
-					voicePath: (c.voice && c.voice.ref_audio_path) || "",
-					// 大脑：后端 /config 对 llm 段脱敏（删 api_key、加 hasKey），明文永不回显
-					llmBaseUrl: (c.llm && c.llm.base_url) || "",
-					llmModel: (c.llm && c.llm.model) || "",
-					llmKey: "",
-					wxRhythm: (c.wechat && c.wechat.rhythm) || "fast",
-					wxMerge: (c.wechat && c.wechat.merge_window_sec != null) ? c.wechat.merge_window_sec : 3,
-					wxContext: (c.wechat && c.wechat.context_n != null) ? c.wechat.context_n : 12,
-					wxSkip: !(c.wechat && c.wechat.smart_skip === false),
-				};
+				voicePath: (c.voice && c.voice.ref_audio_path) || "",
+				// 大脑：后端 /config 对 llm 段脱敏（删 api_key、加 hasKey），明文永不回显
+				llmBaseUrl: (c.llm && c.llm.base_url) || "",
+				llmModel: (c.llm && c.llm.model) || "",
+				llmKey: "",
+				wxRhythm: (c.wechat && c.wechat.rhythm) || "fast",
+				wxMerge: (c.wechat && c.wechat.merge_window_sec != null) ? c.wechat.merge_window_sec : 3,
+				wxContext: (c.wechat && c.wechat.context_n != null) ? c.wechat.context_n : 12,
+				wxSkip: !(c.wechat && c.wechat.smart_skip === false),
 			};
+		};
+
+		function FeiyuSection() {
+			useStyles();
+
+			const [cfg, setCfg] = useState(null);
+			const [draft, setDraft] = useState(null);
+			const [voices, setVoices] = useState([]);
+			const [cfgPath, setCfgPath] = useState("");
+			const [persona, setPersona] = useState("");
+			const [status, setStatus] = useState(null);
+			const [svc, setSvc] = useState(null);
+			const [selftest, setSelftest] = useState(null);
+			const [softErr, setSoftErr] = useState({});   // /status、/services 读失败的原因（状态条上的红点 + title），不再弹带「点刷新」的 toast
+			const [loading, setLoading] = useState(true);
+			const [busy, setBusy] = useState("");
+			const [platBusy, setPlatBusy] = useState({});   // 平台开关请求中：key → true（该开关禁用，防连点）
+			const [error, setError] = useState("");
+			const [notice, setNotice] = useState(null);
+			const [report, setReport] = useState("");
+			const timer = useRef(0);
+			const cx = useConnections();
+
+			const flash = useCallback((msg, isErr) => {
+				setNotice({ msg: msg, err: !!isErr });
+				clearTimeout(timer.current);
+				timer.current = setTimeout(() => setNotice(null), 2600);
+			}, []);
 
 			// proactive 保存：宿主侧 /api/config 是**深合并**（lib/index.js deepMerge），
 			// 只发自己那一个字段就够了。以前这里维护"完整 proactive 镜像"全量发，
@@ -2821,7 +2847,6 @@ span.fy-mp-id{cursor:default}
 					h("div", { className: "fy-row" }, h("button", { className: "fy-btn primary", onClick: load }, "重试")));
 			}
 
-
 			const platforms = (cfg && cfg.platforms) || {};
 			// 平台开关：放进各通道卡头；开关即持久，点一下只发一次 POST /platforms（请求中该开关禁用）
 			const platToggle = (key) => {
@@ -2900,6 +2925,9 @@ span.fy-mp-id{cursor:default}
 					genReport: genReport, genReview: genReview, report: report,
 				})));
 		}
+
+		// 测试注册表（见 00-shell.js）。
+		__test.toDraft = toDraft;
 
 		// ── 客户端插件入口 ────────────────────────────────────────────────────
 		// 记忆页独立成一个设置页（只读八层），与设置页共享同一套样式。

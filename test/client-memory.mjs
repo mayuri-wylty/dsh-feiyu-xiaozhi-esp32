@@ -13,7 +13,6 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import fs from 'node:fs'
 import assert from 'node:assert/strict'
 
 const require = createRequire(import.meta.url)
@@ -451,10 +450,12 @@ await render()
 assert.ok(callsMatching((c) => c.view === 'journal' && c.params.month === '2026-10') === 1, '改月份后按新 month 拉一次')
 
 // ── 窄屏/样式：tab 横向滚动、单列、drawer 行内 ───────────────────────────────
-const css = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+// 断言注入到 <style> 的那份 CSS（useStyles 的产物），不读源码文本。
+assert.ok(styleTags.length >= 1, '样式应注入')
+const css = String(styleTags[0].textContent || '')
+assert.ok(css.length > 1000, '注入的 CSS 不应为空')
 assert.ok(/@media \(max-width:640px\)\{[\s\S]*\.fy-mp-tabs\{[^}]*flex-wrap:nowrap[^}]*overflow-x:auto/.test(css), '窄屏 tab 横向滚动')
 assert.ok(/@media \(max-width:640px\)\{[\s\S]*\.fy-mp-drawer\{[^}]*position:static/.test(css), '窄屏 drawer 行内展开')
 assert.ok(/@media \(max-width:640px\)\{[\s\S]*\.fy-mp-item\{[^}]*flex-wrap:wrap/.test(css), '窄屏条目单列换行')
-assert.ok(styleTags.length >= 1, '样式应注入')
 
 console.log('client-memory ✓  8 tab 懒加载 · 概览/旧库 · 空态/错误/重试 · 骨架 · 溯源链（' + traceRows.length + ' 层）· drawer 跳 id · 窄屏 CSS')

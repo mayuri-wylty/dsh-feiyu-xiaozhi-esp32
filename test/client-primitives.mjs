@@ -8,7 +8,6 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import fs from 'node:fs'
 import assert from 'node:assert/strict'
 
 const require = createRequire(import.meta.url)
@@ -288,41 +287,42 @@ const texts = (node, acc = []) => {
 }
 
 // ── FreeBrowse 与旧两处（DouyinCard / BiliCard 内的自由刷代码）字段集合一致 ────
+// T02 起不再切源码文本：旧侧期望是「重排前（171d079）冻结副本真跑一遍」得到的集合，
+// 冻结在下面的 OLD_CONTRACT 里；新侧用同一个驱动真渲染 FreeBrowse，收集读/写/保存路径/回调/文案。
+// 旧副本（test/fixtures/client-old-cards.txt）由 client-bili-douyin.mjs 负责真跑比对。
 {
-  // 旧代码来自 T4 重排前的冻结副本（test/fixtures/client-old-cards.txt = 171d079 的 DouyinCard + BiliCard）
-  const src = fs.readFileSync(path.join(root, 'test', 'fixtures', 'client-old-cards.txt'), 'utf8')
-  const fnBody = (name) => {
-    const a = src.indexOf('function ' + name + '(')
-    assert.ok(a >= 0, '找不到旧组件 ' + name)
-    const b = src.indexOf('// ===== ', a)
-    return src.slice(a, b < 0 ? src.length : b)
+  const OLD_CONTRACT = {
+    douyin: {
+      read: ['douyinFreeRoam', 'douyinMaxMinutes', 'douyinMaxVideos', 'douyinUnlimited'],
+      write: ['douyinFreeRoam', 'douyinMaxMinutes', 'douyinMaxVideos', 'douyinUnlimited'],
+      paths: ['douyin.freeRoam.enabled', 'douyin.freeRoam.maxMinutes', 'douyin.freeRoam.maxVideos', 'douyin.freeRoam.unlimited'],
+      toggle: ['douyin'],
+      // 旧版渲染出的中文文案（含即将被删的说明句），用于断言「只删了说明、没删功能文案」
+      text: [
+        '0 = 不限（关掉「不限量」才按这个数）', '不限量', '分钟，0 = 不限', '已关闭抖音自由刷', '已开启抖音自由刷',
+        '开着就一直刷，看到有意思的抖音私信发你', '抖音自由刷时长已保存', '抖音自由刷条数已保存',
+        '按下面限度刷', '最大条数', '最长时长', '自由刷', '自由选项（默认开）', '自由：不限条数/时长',
+      ],
+    },
+    bili: {
+      read: ['biliFreeRoam', 'biliMaxMinutes', 'biliMaxVideos', 'biliUnlimited'],
+      write: ['biliFreeRoam', 'biliMaxMinutes', 'biliMaxVideos', 'biliUnlimited'],
+      paths: ['bilibili.freeRoam.enabled', 'bilibili.freeRoam.maxMinutes', 'bilibili.freeRoam.maxVideos', 'bilibili.freeRoam.unlimited'],
+      toggle: ['bilibili'],
+      text: [
+        '0 = 不限（关掉「不限量」才按这个数）', '不限量', '分钟，0 = 不限', '已关闭 B站自由刷', '已开启 B站自由刷',
+        '开着就一直刷，评论区 @ 你', 'B站自由刷时长已保存', 'B站自由刷条数已保存',
+        '按下面限度刷', '最大条数', '最长时长', '自由刷', '自由选项（默认开）', '自由：不限条数/时长',
+      ],
+    },
   }
-  const HEAD = '自由刷 · 大肥鱼自己逛'
-  const oldSection = (name, endMark) => {
-    const body = fnBody(name)
-    const a = body.indexOf(HEAD)
-    assert.ok(a >= 0, name + ' 里找不到自由刷段')
-    const b = endMark ? body.indexOf(endMark, a + 1) : body.length
-    return body.slice(a + HEAD.length + 1, b < 0 ? body.length : b)
-  }
-  const OLD = {
-    douyin: oldSection('DouyinCard', null),
-    bili: oldSection('BiliCard', 'title: "活人感'),
-  }
-  const CJK = /[一-鿿]/
-  const literals = (s) => [...s.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]).filter((x) => CJK.test(x))
   const uniq = (a) => [...new Set(a)].sort()
+  const CJK = /[一-鿿]/
 
   for (const platform of ['douyin', 'bili']) {
     const pre = platform
     const keys = ['FreeRoam', 'Unlimited', 'MaxVideos', 'MaxMinutes'].map((k) => pre + k)
-    const old = OLD[platform]
-    const oldRead = uniq([...old.matchAll(/draft\.(\w+)/g)].map((m) => m[1]))
-    const oldWrite = uniq([...old.matchAll(/setDraft\(Object\.assign\(\{\}, draft, \{ (\w+):/g)].map((m) => m[1]))
-    const oldPaths = uniq([...old.matchAll(/save\(\{ (\w+): \{ freeRoam: \{ (\w+):/g)].map((m) => m[1] + '.freeRoam.' + m[2]))
-    const oldToggle = uniq([...old.matchAll(/toggleFreeRoam\("(\w+)", v\)/g)].map((m) => m[1]))
-    const oldText = uniq(literals(old))
-    assert.equal(oldRead.length, 4, '旧代码应读 4 个 draft 键：' + oldRead)
+    const expected = OLD_CONTRACT[platform]
 
     // 新：Proxy 记录渲染期读取的 draft 键
     const reads = new Set()
@@ -363,14 +363,14 @@ const texts = (node, acc = []) => {
     const rows = collect(t, (n) => classes(n).includes('fy-row'))
     assert.equal(rows.length, 4, 'FreeBrowse 渲染 4 行')
 
-    assert.deepEqual(renderReads, oldRead, platform + '：读取的 draft 键集合应等于旧代码')
-    assert.deepEqual(uniq([...writes]), oldWrite, platform + '：setDraft 写入的键集合应等于旧代码')
-    assert.deepEqual(uniq(savedPaths), oldPaths, platform + '：save 路径集合应等于旧代码')
-    assert.deepEqual(uniq(toggles), oldToggle, platform + '：toggleFreeRoam 平台参数应等于旧代码')
-    // T4 重排：删掉所有灰字说明与旧"自由刷"行标签（改名"启用"），新增单位后缀「条」「分钟」；其余文案（保存提示语等）与旧代码一致
+    assert.deepEqual(renderReads, expected.read, platform + '：读取的 draft 键集合应等于重排前')
+    assert.deepEqual(uniq([...writes]), expected.write, platform + '：setDraft 写入的键集合应等于重排前')
+    assert.deepEqual(uniq(savedPaths), expected.paths, platform + '：save 路径集合应等于重排前')
+    assert.deepEqual(uniq(toggles), expected.toggle, platform + '：toggleFreeRoam 平台参数应等于重排前')
+    // T4 重排：删掉所有灰字说明与旧「自由刷」行标签（改名「启用」），新增单位后缀「条」「分钟」；其余文案（保存提示语等）与旧代码一致
     const newAll = uniq([...newText, ...msgs.filter((m) => CJK.test(String(m)))])
-    const removed = oldText.filter((x) => !newAll.includes(x))
-    const added = newAll.filter((x) => !oldText.includes(x))
+    const removed = expected.text.filter((x) => !newAll.includes(x))
+    const added = newAll.filter((x) => !expected.text.includes(x))
     assert.deepEqual(added, ['分钟', '启用', '条'], platform + '：新增文案只应是「启用」与单位后缀')
     const hintRe = /开着就一直刷|自由选项|0 = 不限/
     assert.deepEqual(removed.filter((x) => !hintRe.test(x)), ['自由刷'], platform + '：删掉的只应是说明句与旧行标签「自由刷」，实际：' + removed)

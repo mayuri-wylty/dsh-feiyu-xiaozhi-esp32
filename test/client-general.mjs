@@ -1,74 +1,216 @@
 /**
  * T6 字段保真：GeneralCards / FreedomZone 重排前后，读写的 draft 键、save 路径、api 路径集合必须一致。
- * 旧版取自 git 提交 171d079:client.js（ui/panel-refactor 基线），新版取工作区 client.js。
+ *
+ * 做法（T02 起）：不再切源码文本。旧版（171d079:client.js）在内存里补一行导出后真跑一遍，
+ * 新版取构建产物 client.js 的 exports.__test；两边用同一套极小 hooks 运行时 + 同一驱动，
+ * 逐个触发开关 / 输入 / 下拉 / 按钮，收集「渲染期读到的 draft 键 / setDraft 写入键 / save 叶子路径 / 回调」，
+ * 再逐集合比较。记忆库卡片从通用区移到了记忆页，所以旧版多出的 /memory 请求单独扣除。
+ *
  * 跑法：node test/client-general.mjs
  */
+import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import assert from 'node:assert/strict'
+import vm from 'node:vm'
 
+const require = createRequire(import.meta.url)
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const BASE = '171d079'
-const oldSrc = execFileSync('git', ['show', `${BASE}:client.js`], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26 })
-const newSrc = readFileSync(path.join(root, 'client.js'), 'utf8')
 
-const slice = (src, from, to) => {
-  const a = src.indexOf(from)
-  const b = src.indexOf(to, a)
-  assert.ok(a >= 0 && b > a, `找不到区段 ${from} → ${to}`)
-  return src.slice(a, b)
+// ── 极小 hooks 运行时（同 client-bili-douyin.mjs）──────────────────────────
+const Fragment = Symbol.for('fragment')
+function createElement(type, props, ...children) {
+  const flat = children.flat(Infinity)
+  const merged = Object.assign({}, props || {})
+  if (flat.length) merged.children = flat.length === 1 ? flat[0] : flat
+  if (typeof type === 'function') return type(merged)
+  return { type, props: merged, children: flat }
 }
-const parts = (src) => ({
-  general: slice(src, '// ===== GeneralCards =====', '// ===== QqCard ====='),
-  freedom: slice(src, '// ===== FreedomZone =====', '// ===== DouyinCard ====='),
-})
+const state = []
+let hookIndex = 0
+const reactStub = {
+  createElement, Fragment,
+  useState(init) {
+    const i = hookIndex++
+    if (!(i in state)) state[i] = typeof init === 'function' ? init() : init
+    return [state[i], (v) => { state[i] = typeof v === 'function' ? v(state[i]) : v }]
+  },
+  useEffect() { hookIndex++ },
+  useCallback(fn) { hookIndex++; return fn },
+  useRef(v) { const i = hookIndex++; if (!(i in state)) state[i] = { current: v }; return state[i] },
+}
+const resetHooks = () => { state.length = 0; hookIndex = 0 }
+const render = (fn) => { hookIndex = 0; return fn() }
 
-const uniq = (arr) => [...new Set(arr)].sort()
-// save({ a: { b: { c: ...  → "a.b.c"（取到第一个非嵌套对象的值为止）；commitProps("a.b.c", ...) → 同形
-const savePaths = (code) => {
-  const out = []
-  for (const m of code.matchAll(/\bsave\(\s*((?:\{\s*\w+\s*:\s*)+)/g)) {
-    out.push([...m[1].matchAll(/(\w+)\s*:/g)].map((x) => x[1]).join('.'))
+// ── 环境桩 + 装载新旧两份 client ──────────────────────────────────────────
+globalThis.window = { __ModuleLoader__: { load(spec) { globalThis.__spec = spec } } }
+globalThis.document = { head: { appendChild() {} }, getElementById: () => null, createElement: () => ({ dataset: {}, textContent: '', remove() {} }) }
+const fetched = []
+globalThis.fetch = async (url) => { fetched.push(String(url)); return { ok: true, status: 200, text: async () => '{}' } }
+const requireReact = (n) => { if (n === 'react') return reactStub; throw new Error('未预期的 require：' + n) }
+
+const loadNew = () => {
+  require(path.join(root, 'client.js'))
+  return globalThis.__spec.factory(requireReact).__test
+}
+// 旧版只有 exports.__test 里那几件原语；这里补一行导出，把四个卡片放出来再求值。
+const loadOld = () => {
+  const src = execFileSync('git', ['show', `${BASE}:client.js`], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26 })
+  const patched = src.replace('exports.name = name;',
+    'exports.__old = { GeneralCards, FreedomZone, QqCard, WechatCard };\n\t\texports.name = name;')
+  assert.notEqual(patched, src, '旧版导出注入口没找到')
+  vm.runInThisContext(patched, { filename: 'old-client.js' })
+  return globalThis.__spec.factory(requireReact).__old
+}
+
+const N = loadNew()
+const O = loadOld()
+assert.equal(typeof N.GeneralCards, 'function', 'exports.__test 应暴露 GeneralCards')
+assert.equal(typeof N.FreedomZone, 'function', 'exports.__test 应暴露 FreedomZone')
+assert.equal(typeof N.toDraft, 'function', 'exports.__test 应暴露 toDraft')
+
+// ── 树工具 ────────────────────────────────────────────────────────────────
+const classes = (n) => String((n && n.props && n.props.className) || '').split(/\s+/).filter(Boolean)
+const collect = (node, pred, acc = []) => {
+  if (!node || typeof node !== 'object') return acc
+  if (node.props && pred(node)) acc.push(node)
+  for (const k of node.children || []) collect(k, pred, acc)
+  return acc
+}
+const leaves = (o, pre = []) => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? leaves(v, [...pre, k]) : [[...pre, k].join('.')]))
+const uniq = (a) => [...new Set(a)].sort()
+const firstOption = (n) => {
+  const os = collect(n, (x) => x.type === 'option')
+  return os.length ? String(os[0].props.value) : '7'
+}
+
+// ── 驱动：渲染 + 触发全部开关 / 输入 / 下拉 / 按钮，记录读写集合 ────────────
+async function drive(Comp, baseProps, fill) {
+  const reads = new Set(), setKeys = new Set(), paths = [], calls = []
+  const store = {}
+  let recording = false
+  const draft = new Proxy(store, {
+    get(t, k) { if (typeof k !== 'string') return undefined; if (recording) reads.add(k); return k in t ? t[k] : fill },
+  })
+  const props = Object.assign({
+    draft,
+    setDraft: (d) => { for (const k of Object.keys(d)) { setKeys.add(k); store[k] = d[k] } },
+    save: async (patch) => { paths.push(...leaves(patch)); return true },
+    setBusy: (v) => calls.push('busy:' + v),
+    setPersona: () => calls.push('setPersona'),
+    savePersona: () => calls.push('savePersona'),
+    flash: (m, bad) => calls.push('flash:' + (bad ? 'err' : 'ok')),
+    saveLlmKey: () => calls.push('saveLlmKey'),
+    testVoice: () => calls.push('testVoice'),
+    setSvc: () => calls.push('setSvc'),
+    setMem: () => calls.push('setMem'),
+    commitNight: () => calls.push('commitNight'),
+    genReport: () => calls.push('genReport'),
+    genReview: () => calls.push('genReview'),
+  }, baseProps)
+  const r = () => { recording = true; try { return render(() => createElement(Comp, props)) } finally { recording = false } }
+  resetHooks()
+  const first = r()
+  const switches = () => collect(r(), (n) => n.type === 'button' && n.props.role === 'switch')
+  const inputs = () => collect(r(), (n) => n.type === 'input')
+  const others = () => collect(r(), (n) => n.type === 'select' || n.type === 'textarea')
+  const buttons = () => collect(r(), (n) => n.type === 'button' && n.props.role !== 'switch')
+  const nSw = switches().length, nIn = inputs().length, nOth = others().length, nBtn = buttons().length
+  for (let i = 0; i < nSw; i++) await switches()[i].props.onClick()
+  for (let i = 0; i < nIn; i++) {
+    if (inputs()[i].props.onChange) inputs()[i].props.onChange({ target: { value: '7' } })
+    const el = inputs()[i]   // 重渲染后的闭包：受控输入先写本地缓冲，再失焦提交
+    if (el.props.onBlur) await el.props.onBlur({ target: { value: '7' } })
   }
-  for (const m of code.matchAll(/commitProps\(\s*"([\w.]+)"/g)) out.push(m[1])
-  // textProps("draftKey", draft.draftKey, "a.b.c", ...) 内部转 commitProps(path)
-  for (const m of code.matchAll(/textProps\(\s*"\w+"\s*,\s*draft\.\w+\s*,\s*"([\w.]+)"/g)) out.push(m[1])
-  return uniq(out)
-}
-const draftReads = (code) => uniq([...code.matchAll(/\bdraft\.(\w+)/g)].map((m) => m[1]))
-const draftWrites = (code) => uniq([
-  ...[...code.matchAll(/setDraft\(Object\.assign\(\{\}, draft, \{ (\w+):/g)].map((m) => m[1]),
-  ...[...code.matchAll(/textProps\(\s*"(\w+)"/g)].map((m) => m[1]),
-])
-const apiPaths = (code) => uniq([...code.matchAll(/\bapi\(\s*"([^"]+)"/g)].map((m) => m[1]))
-const toDraftKeys = (src) => {
-  const body = slice(src, 'const toDraft', 'proactive 保存')
-  return uniq([...body.matchAll(/^\s*(\w+):/gm)].map((m) => m[1]))
+  for (let i = 0; i < nOth; i++) {
+    const el = others()[i]
+    if (el.props.onChange) el.props.onChange({ target: { value: firstOption(el) } })
+  }
+  for (let i = 0; i < nBtn; i++) await buttons()[i].props.onClick()
+  return { reads: [...reads], setKeys: [...setKeys], paths, calls, tree: first }
 }
 
-const O = parts(oldSrc)
-const N = parts(newSrc)
-for (const name of ['general', 'freedom']) {
-  assert.deepEqual(savePaths(N[name]), savePaths(O[name]), `${name}: save 路径集合变了`)
-  assert.deepEqual(draftReads(N[name]), draftReads(O[name]), `${name}: draft 读取键集合变了`)
-  assert.deepEqual(draftWrites(N[name]), draftWrites(O[name]), `${name}: setDraft 写入键集合变了`)
-  assert.deepEqual(apiPaths(N[name]), apiPaths(O[name]), `${name}: api 路径集合变了`)
-  // 设计规则：这两块里不再有灰字说明 / 卡片 hint
-  for (const bad of ['fy-hint', 'fy-sw-desc', 'fy-sub', 'hint:']) {
-    assert.ok(!N[name].includes(bad), `${name}: 不应再出现 ${bad}`)
+// fill=3 全开、fill=0 全关（覆盖「不限」两个方向）、fill='' 空串（覆盖空值不保存的分支）
+const runAll = async (Comp, baseProps) => {
+  const passes = []
+  for (const fill of [3, 0, '']) passes.push(await drive(Comp, baseProps, fill))
+  const norm = (key) => uniq(passes.flatMap((p) => p[key]))
+  return { reads: norm('reads'), setKeys: norm('setKeys'), paths: norm('paths'), calls: norm('calls'), tree: passes[0].tree }
+}
+
+// ── 逐块比对 ──────────────────────────────────────────────────────────────
+const CFG = { llm: { hasKey: true }, voice: { prompt_text: 'p' }, imageGen: { dailyMax: 30 } }
+const VOICES = [{ ref_audio_path: '/a.wav', name: 'A', prompt_text: 't' }]
+
+for (const part of ['base', 'persona']) {
+  const base = { part, cfg: CFG, voices: VOICES, busy: '', persona: 'p' }
+  const o = await runAll(O.GeneralCards, base)
+  const n = await runAll(N.GeneralCards, base)
+  const tag = 'GeneralCards/' + part
+  assert.deepEqual(n.reads, o.reads, tag + '：渲染期读取的 draft 键集合变了')
+  assert.deepEqual(n.setKeys, o.setKeys, tag + '：setDraft 写入键集合变了')
+  assert.deepEqual(n.paths, o.paths, tag + '：save 路径集合变了')
+  for (const bad of ['fy-hint', 'fy-sub', 'fy-sw-desc']) {
+    assert.equal(collect(n.tree, (x) => classes(x).includes(bad)).length, 0, tag + '：不应再有 ' + bad)
+  }
+  assert.equal(collect(n.tree, (x) => 'hint' in (x.props || {})).length, 0, tag + '：不应再传卡片级 hint')
+}
+
+for (const part of ['freedom', 'schedule']) {
+  const base = { part, busy: '', report: '' }
+  const o = await runAll(O.FreedomZone, base)
+  const n = await runAll(N.FreedomZone, base)
+  const tag = 'FreedomZone/' + part
+  assert.deepEqual(n.reads, o.reads, tag + '：渲染期读取的 draft 键集合变了')
+  assert.deepEqual(n.setKeys, o.setKeys, tag + '：setDraft 写入键集合变了')
+  assert.deepEqual(n.paths, o.paths, tag + '：save 路径集合变了')
+  assert.deepEqual(n.calls, o.calls, tag + '：回调集合变了')
+  for (const bad of ['fy-hint', 'fy-sub', 'fy-sw-desc']) {
+    assert.equal(collect(n.tree, (x) => classes(x).includes(bad)).length, 0, tag + '：不应再有 ' + bad)
   }
 }
-// 11-30 平台开关：`startWithDsh` 并入 platforms.<key> 后退役，
-// 对应的 draft 键 —— 只能减不能多。
+
+// ── api 路径：记忆库卡片搬去记忆页后，通用区不该再拉 /memory ───────────────
+fetched.length = 0
+await runAll(N.GeneralCards, { part: 'persona', cfg: CFG, voices: VOICES, busy: '', persona: 'p' })
+await runAll(N.GeneralCards, { part: 'base', cfg: CFG, voices: VOICES, busy: '', persona: 'p' })
+const newApis = uniq(fetched.map((u) => u.replace('/dsh-feiyu/api', '')))
+fetched.length = 0
+await runAll(O.GeneralCards, { part: 'persona', cfg: CFG, voices: VOICES, busy: '', persona: 'p' })
+await runAll(O.GeneralCards, { part: 'base', cfg: CFG, voices: VOICES, busy: '', persona: 'p' })
+const oldApis = uniq(fetched.map((u) => u.replace('/dsh-feiyu/api', '')))
+assert.deepEqual(newApis, oldApis.filter((p) => p !== '/memory'), '通用区 api 路径变了（只允许退役 /memory）')
+assert.ok(!newApis.includes('/memory'), '通用区不该再自己拉 /memory（已归记忆页）')
+
+// ── toDraft 键集合：旧 60 减去退役的 douyinDmStartWithDsh = 59，按集合比对 ──
 const RETIRED = new Set(['douyinDmStartWithDsh'])
-const live = (arr) => arr.filter((k) => !RETIRED.has(k))
-const a = live(toDraftKeys(oldSrc))
-const b = toDraftKeys(newSrc)
-assert.equal(b.length, 59, 'toDraft 键数应为 59（旧 60 减去退役的 startWithDsh），实际 ' + b.length)
-assert.deepEqual(b, a, 'toDraft 键集合变了')
-assert.ok(!b.some((k) => /startWithDsh/i.test(k)), '不该再有 startWithDsh 字段')
+const OLD_TO_DRAFT = [
+  'ownerQQ', 'ownerMid', 'ownerName', 'ownerWechat', 'douyinOwner', 'nightStart', 'nightEnd', 'nightWakes',
+  'shareDaily', 'shareOn', 'shareMinScore', 'douyinCount', 'douyinShareDaily', 'douyinAt', 'douyinShare',
+  'douyinAutoComment', 'douyinDm', 'douyinDmStartWithDsh', 'douyinSilent', 'douyinFreeRoam', 'douyinUnlimited',
+  'douyinMaxVideos', 'douyinMaxMinutes', 'biliFreeRoam', 'biliUnlimited', 'biliMaxVideos', 'biliMaxMinutes',
+  'dykDanmaku', 'dykDanmakuMax', 'dykDyn', 'dykDynMax', 'dykLike', 'dykCoin', 'dykCoinMax', 'dykImg', 'dykImgMax',
+  'dykReplies', 'dykRepliesMax', 'dykFish', 'dykFollow', 'voiceChance', 'stickerChance', 'qqProactive',
+  'qqProactiveMax', 'qqProactiveGap', 'aiSticker', 'webRoam', 'webRestMin', 'webSelfUp', 'evoOn', 'evoDays',
+  'freedomOn', 'voicePath', 'llmBaseUrl', 'llmModel', 'llmKey', 'wxRhythm', 'wxMerge', 'wxContext', 'wxSkip',
+]
+const expectedDraft = OLD_TO_DRAFT.filter((k) => !RETIRED.has(k)).sort()
+const draft = N.toDraft({
+  night: { windows: [{ start: '20:00', end: '24:00', wakes: 2 }] },
+  owner: { qq: '1', name: 'n', mid: '2', wechat: 'w' },
+  douyin: { owner: { name: 'd' } }, share: {}, quota: {}, bilibili: {}, qq: {}, imageGen: {},
+  web: {}, personality: {}, freedom: {}, voice: {}, llm: {}, wechat: {},
+})
+assert.deepEqual(Object.keys(draft).sort(), expectedDraft, 'toDraft 键集合变了（应为旧 60 键减去退役的 douyinDmStartWithDsh）')
+assert.ok(!Object.keys(draft).some((k) => /startWithDsh/i.test(k)), '不该再有 startWithDsh 字段')
+// 值映射也抽查几处，避免 toDraft 退化成「只有键名对」
+assert.equal(draft.nightStart, '20:00')
+assert.equal(draft.nightWakes, 2)
+assert.equal(draft.ownerQQ, '1')
+assert.equal(draft.douyinOwner, 'd')
+assert.equal(draft.wxSkip, true, 'wechat.smart_skip 缺省应视为开')
 
-console.log('client-general ✓  save 路径 ' + savePaths(N.general).length + '+' + savePaths(N.freedom).length +
-  ' · draft 读取 ' + draftReads(N.general).length + '+' + draftReads(N.freedom).length + ' · toDraft ' + b.length + ' 键 · 无灰字说明')
+console.log('client-general ✓  GeneralCards/FreedomZone 读写键·save 路径·回调与 171d079 一致 · toDraft ' +
+  expectedDraft.length + ' 键（集合）· 通用区不再拉 /memory · 无灰字说明')

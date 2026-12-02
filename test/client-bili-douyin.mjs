@@ -18,7 +18,6 @@ import assert from 'node:assert/strict'
 const require = createRequire(import.meta.url)
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const clientPath = path.join(root, 'client.js')
-const src = fs.readFileSync(clientPath, 'utf8')
 
 // ── 极小 React（同 client-primitives.mjs）────────────────────────────────
 const Fragment = Symbol.for('fragment')
@@ -142,15 +141,25 @@ for (const name of ['DouyinCard', 'BiliCard']) {
 }
 
 // ── 新版结构断言 ──────────────────────────────────────────────────────────
+// 行为断言（上面 drive 出来的树）已经覆盖「不再有灰字说明」：旧版 Card 会把 props.hint 渲染成 fy-hint，
+// 新版的 hint 集合必须为空。这里再补三条纯函数/结构断言，不再切源码文本。
 {
-  const sec = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i + 1); assert.ok(i >= 0 && j > i, '找不到段 ' + a); return src.slice(i, j) }
-  const code = sec('// ===== FreeBrowse =====', '// ── 连接中心') + sec('// ===== QuotaRow', '// ===== FeiyuSection =====')
-  assert.ok(!/fy-hint|fy-sw-desc|fy-sub|hint:/.test(code), 'B站/抖音卡与 FreeBrowse 代码里不应再有 fy-hint / fy-sw-desc / fy-sub / 卡片级 hint')
-  assert.ok(!/0\s*=\s*不限/.test(code), '"0 = 不限" 句子应全部删除')
+  // toDraft 键集合：60 → 59（douyin.dm.startWithDsh 退役）。按集合比对，不数正则匹配数。
+  const draft = P.toDraft({
+    night: { windows: [{}] }, owner: {}, douyin: { owner: {} }, share: {}, quota: {}, bilibili: {},
+    qq: {}, imageGen: {}, web: {}, personality: {}, freedom: {}, voice: {}, llm: {}, wechat: {},
+  })
+  const keys = Object.keys(draft)
+  assert.equal(keys.length, 59, 'toDraft 键数应为 59（退役 startWithDsh），实际 ' + keys.length)
+  assert.ok(!keys.some((k) => /startWithDsh/i.test(k)), 'toDraft 不该再有 startWithDsh 字段')
+  assert.ok(keys.includes('dykDanmaku') && keys.includes('biliUnlimited'), 'toDraft 应保留 B站/抖音 字段')
 
-  // toDraft 键集合：60 → 59（douyin.dm.startWithDsh 退役）
-  const td = src.slice(src.indexOf('const toDraft = (c) => {'), src.indexOf('// proactive 保存'))
-  assert.equal([...td.matchAll(/^\s+(\w+): /gm)].length, 59, 'toDraft 键数应为 59（退役 startWithDsh）')
+  // 「不限」判定是纯函数：显式 0 = 不限；空串 / null 落到默认值，不算不限
+  assert.equal(P.isZeroNum(0), true)
+  assert.equal(P.isZeroNum('0'), true)
+  assert.equal(P.isZeroNum(''), false)
+  assert.equal(P.isZeroNum(null), false)
+  assert.equal(P.isZeroNum(3), false)
 
   const full = { dykDanmaku: true, dykDyn: true, dykLike: false, dykCoin: true, dykImg: false, dykReplies: false, dykFish: false, dykFollow: true }
   const mk = (extra) => ({ draft: Object.assign({ shareOn: true, shareMinScore: 13, shareDaily: 3, douyinAt: false, douyinCount: 2, douyinShareDaily: 5 }, full, extra), setDraft() {}, save() {}, busy: '' })
