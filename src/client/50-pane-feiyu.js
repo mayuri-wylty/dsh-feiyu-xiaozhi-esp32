@@ -52,6 +52,7 @@ const toDraft = (c) => {
 		webRoam: !!(c.web && c.web.roam && c.web.roam.enabled),
 		webRestMin: (c.web && c.web.roam && c.web.roam.restMin != null) ? c.web.roam.restMin : 2,
 		webSelfUp: !!(c.web && c.web.selfUpgrade && c.web.selfUpgrade.enabled),
+		singOn: !!(c.qq && c.qq.sing === true),
 		evoOn: !!(c.personality && c.personality.evolve && c.personality.evolve.enabled),
 		evoDays: (c.personality && c.personality.evolve && c.personality.evolve.days != null) ? c.personality.evolve.days : 2,
 		freedomOn: !!(c.freedom && c.freedom.enabled),
@@ -501,9 +502,13 @@ function FeiyuSection() {
 			busy: busy,
 		})),
 
-		// 自由度区：完全自由与进化（DangerZone，默认折叠）+ 作息
+		// 自由度区：完全自由（DangerZone，默认折叠）+ 实验功能 + 作息
 		S(h(FreedomZone, {
 			part: "freedom", draft: draft, setDraft: setDraft, save: save, setSvc: setSvc, flash: flash,
+		})),
+		// 实验功能（T10）：唱歌/RVC、自我升级、自由上网、人格进化，默认关闭、开启需确认
+		S(h(ExperimentalZone, {
+			draft: draft, setDraft: setDraft, save: save, setSvc: setSvc, flash: flash, busy: busy, setBusy: setBusy,
 		})),
 		S(h(FreedomZone, {
 			part: "schedule", draft: draft, setDraft: setDraft, busy: busy, commitNight: commitNight,

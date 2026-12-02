@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { config } from '../lib/config.mjs'
+import { config, selfUpgradeAllowed } from '../lib/config.mjs'
 import * as llm from '../lib/llm.mjs'
 import { dataPath, homePath, WORK_DIR } from '../lib/paths.mjs'
 import { acquire } from '../lib/lock.mjs'
@@ -123,6 +123,13 @@ export function shellPageReason(text) {
 
 function arg(argv, name, d) { const i = argv.indexOf(name); return i >= 0 ? String(argv[i + 1] ?? d) : d }
 
+/** 自由上网里这一轮的行动是否允许执行。自我升级是唯一的受限行动：只认 selfUpgradeAllowed(cfg)。
+ *  提示行（告诉它能选哪些行动）与执行分支都走这里，避免「提示里说了、执行时又拒绝」的语义分裂。 */
+export function roamActionAllowed(action, cfg) {
+  if (String(action) === '自我升级') return selfUpgradeAllowed(cfg)
+  return true
+}
+
 /** 她的自主漫游循环（--free）：每一轮她自己决定在网上干什么 —— 跟 bili-watch --free 同款哲学。
  *  行动类型：搜索 / 读网页 / 写小说片段 / 学习总结入库 / 自我升级（仅 web.selfUpgrade 开着）。
  *  每轮 LLM 出 JSON 计划 → 执行 → 写日志/记忆 → 休息 restMin → 下一轮。 */
@@ -153,7 +160,7 @@ async function roamLoop() {
           + '\n②读网页——深读一个链接（url 字段，可以来自你上轮搜到的结果）'
           + '\n③写小说——写一段你的原创小说/小故事（topic 字段，30~200字正文放进 text）'
           + '\n④学习——把最近见闻沉淀成一条认识（topic+text，会自动入库记忆）'
-          + (cfg.web?.selfUpgrade?.enabled === true
+          + (roamActionAllowed('自我升级', cfg)
             ? '\n⑤自我升级——改自己的代码（query=目标文件相对路径，text=要做的修改描述）。**必须先想清楚为什么改**；系统会自动备份，你改完要跑测试。偶尔为之，别没事重构。'
             : '')
           + '\n手上的素材（自然地用）：\n- 兴趣：' + loreInterests(3).join('；').slice(0, 120)
@@ -206,7 +213,7 @@ async function roamLoop() {
         try { const { remember } = await import('../lib/memory.mjs'); remember('web', 'web:roam', cfg.identity?.name ?? 'feiyu', 'assistant', `（写了小说片段：${String(plan.topic || '').slice(0, 30)}——${String(plan.text).slice(0, 60)}）`) } catch {}
       } else if ((act === '学习' || act === '自我升级') && String(plan.text || '').trim()) {
         if (act === '自我升级') {
-          if (cfg.web?.selfUpgrade?.enabled !== true) { console.log('  （自我升级未开启，这轮跳过）'); await sleep(60000); continue }
+          if (!roamActionAllowed('自我升级', cfg)) { console.log('  （自我升级未开启，这轮跳过）'); await sleep(60000); continue }
           doBackup()
           console.log('  🔒 已自动备份，升级内容：' + String(plan.text).slice(0, 100))
           logWeb('自我升级', String(plan.text).slice(0, 120))

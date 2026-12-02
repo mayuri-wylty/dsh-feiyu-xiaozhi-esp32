@@ -117,7 +117,9 @@ export const DEFAULTS = {
   // 上网与进化（10-25）：给足自由度 —— 她在网上瞎溜达/玩/学习，甚至自我升级（备份+日志强制）。
   web: {
     roam: { enabled: false, restMin: 2 },       // 自由上网常驻（web roam --free）：每轮她自己决定干什么，轮间休息 N 分钟
-    selfUpgrade: { enabled: false },            // 允许她改自己的代码（铁律：改前 selfup backup，改完测试+日志）
+    // 允许她改自己的代码（铁律：改前 selfup backup，改完测试+日志）。
+    // 唯一判定见 selfUpgradeAllowed()：提示词授权与 web roam 的执行闸门都只认它。
+    selfUpgrade: { enabled: false },
     proxy: 'http://127.0.0.1:7897',
   },
   personality: {
@@ -148,7 +150,8 @@ export const DEFAULTS = {
     voice_maxChars: 60,                      // 每条语音最多念多少字（真人发语音不会一口气念一大段）
     voice_parts: 2,                          // 一条回复最多切几条语音，没念完的走文字
     stickerChance: 0.5,                      // 回复带图片表情的概率（摇中强制带一个，10-25）
-    sing: true,                              // 唱歌开关（"唱一首"触发：LLM 写词+她的音色逐句+鼓点混音）
+    // 唱歌/RVC 属于实验功能：默认关闭，只在面板「实验功能」里显式解锁（T10）。
+    sing: false,                             // 唱歌开关（"唱一首"触发：LLM 写词+她的音色逐句+鼓点混音）
     qzone_enabled: false,                    // 发空间说说开关
     // 主动搭话（B站同款自主性）：主人安静久了她会带着由头主动开口。
     // 随机拟人不定点；正聊着不打扰；每天有上限 —— 宁可少说不刷屏。
@@ -401,6 +404,22 @@ export function config() {
   const cfg = merge(DEFAULTS, user)
   cfg.__hasUserFile = Object.keys(user).length > 0
   return cfg
+}
+
+/**
+ * 自我升级的唯一权限判定（T10）。提示词授权（tools/lib/persona.mjs）与执行闸门
+ * （tools/commands/web.mjs 的自由上网循环）都只调这里，不再各自比较布尔值 ——
+ * 以前 persona 用 `!== false`（缺省即授权），web 用 `=== true`（缺省即拒绝），语义相反。
+ *
+ * 默认关闭；只有显式解锁才为真：`web.selfUpgrade.enabled === true`
+ * （兼容旧配置里直接写 `web.selfUpgrade: true` 的写法）。
+ * @param {Record<string, unknown>} cfg config() 的返回值或任意同形对象
+ * @returns {boolean}
+ */
+export function selfUpgradeAllowed(cfg) {
+  const v = cfg && cfg.web ? cfg.web.selfUpgrade : undefined
+  if (v === true) return true
+  return !!(v && typeof v === 'object' && v.enabled === true)
 }
 
 /**

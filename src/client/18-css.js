@@ -264,4 +264,11 @@ span.fy-mp-id{cursor:default}
   opacity:1;visibility:visible}
 .fy-dot-ok>.fy-tip-pop,.fy-dot-warn>.fy-tip-pop,.fy-dot-off>.fy-tip-pop,.fy-dot-idle>.fy-tip-pop{left:-8px;top:12px}
 .fy-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+/* ── T10：实验功能的二次确认块 ── */
+.fy-exp-confirm{display:flex;flex-direction:column;gap:4px;margin:8px 0;padding:10px 12px;border-radius:8px;
+  border:1px solid #c9564d;background:color-mix(in srgb,#c9564d 7%,transparent)}
+.fy-exp-confirm-title{font-size:13px;font-weight:600;color:#c9564d}
+.fy-exp-confirm-risk{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary,#6b7480)}
+.fy-exp-confirm .fy-row{margin:4px 0 0}
 `;

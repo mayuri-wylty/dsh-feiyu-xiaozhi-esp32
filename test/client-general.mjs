@@ -158,17 +158,29 @@ for (const part of ['base', 'persona']) {
   assert.equal(collect(n.tree, (x) => 'hint' in (x.props || {})).length, 0, tag + '：不应再传卡片级 hint')
 }
 
-for (const part of ['freedom', 'schedule']) {
-  const base = { part, busy: '', report: '' }
+// 作息：字段保真（与旧版逐集合比对）。
+{
+  const base = { part: 'schedule', busy: '', report: '' }
   const o = await runAll(O.FreedomZone, base)
   const n = await runAll(N.FreedomZone, base)
-  const tag = 'FreedomZone/' + part
-  assert.deepEqual(n.reads, o.reads, tag + '：渲染期读取的 draft 键集合变了')
-  assert.deepEqual(n.setKeys, o.setKeys, tag + '：setDraft 写入键集合变了')
-  assert.deepEqual(n.paths, o.paths, tag + '：save 路径集合变了')
-  assert.deepEqual(n.calls, o.calls, tag + '：回调集合变了')
+  assert.deepEqual(n.reads, o.reads, 'FreedomZone/schedule：渲染期读取的 draft 键集合变了')
+  assert.deepEqual(n.setKeys, o.setKeys, 'FreedomZone/schedule：setDraft 写入键集合变了')
+  assert.deepEqual(n.paths, o.paths, 'FreedomZone/schedule：save 路径集合变了')
+  assert.deepEqual(n.calls, o.calls, 'FreedomZone/schedule：回调集合变了')
+}
+
+// 自由区（T10 拆分后）：只剩「完全自由」总开关；其余高风险项归 ExperimentalZone。
+{
+  const n = await runAll(N.FreedomZone, { part: 'freedom', busy: '', report: '' })
+  assert.deepEqual(n.reads, ['freedomOn'], 'FreedomZone/freedom 只应读 freedomOn')
+  assert.deepEqual(n.setKeys, ['freedomOn'], 'FreedomZone/freedom 只应写 freedomOn')
+  assert.deepEqual(n.paths, ['freedom.enabled'], 'FreedomZone/freedom 只应保存 freedom.enabled')
+  assert.deepEqual(n.calls, ['flash:ok', 'setSvc'], 'FreedomZone/freedom 只应回写服务状态并提示')
+  for (const moved of ['webRoam', 'webRestMin', 'webSelfUp', 'evoOn', 'evoDays']) {
+    assert.ok(!n.reads.includes(moved), '自由区不该再读 ' + moved + '（已移入实验区）')
+  }
   for (const bad of ['fy-hint', 'fy-sub', 'fy-sw-desc']) {
-    assert.equal(collect(n.tree, (x) => classes(x).includes(bad)).length, 0, tag + '：不应再有 ' + bad)
+    assert.equal(collect(n.tree, (x) => classes(x).includes(bad)).length, 0, 'FreedomZone/freedom：不应再有 ' + bad)
   }
 }
 
@@ -181,11 +193,13 @@ fetched.length = 0
 await runAll(O.GeneralCards, { part: 'persona', cfg: CFG, voices: VOICES, busy: '', persona: 'p' })
 await runAll(O.GeneralCards, { part: 'base', cfg: CFG, voices: VOICES, busy: '', persona: 'p' })
 const oldApis = uniq(fetched.map((u) => u.replace('/dsh-feiyu/api', '')))
-assert.deepEqual(newApis, oldApis.filter((p) => p !== '/memory'), '通用区 api 路径变了（只允许退役 /memory）')
+assert.deepEqual(newApis, oldApis.filter((p) => p !== '/memory' && p !== '/sing'), '通用区 api 路径变了（只允许退役 /memory，/sing 已移入实验区）')
 assert.ok(!newApis.includes('/memory'), '通用区不该再自己拉 /memory（已归记忆页）')
+assert.ok(!newApis.includes('/sing'), '唱歌按钮已移入实验区，通用区不该再拉 /sing')
 
-// ── toDraft 键集合：旧 60 减去退役的 douyinDmStartWithDsh = 59，按集合比对 ──
+// ── toDraft 键集合：旧 60 减去退役的 douyinDmStartWithDsh、加上实验区 singOn = 60，按集合比对 ──
 const RETIRED = new Set(['douyinDmStartWithDsh'])
+const ADDED = new Set(['singOn'])
 const OLD_TO_DRAFT = [
   'ownerQQ', 'ownerMid', 'ownerName', 'ownerWechat', 'douyinOwner', 'nightStart', 'nightEnd', 'nightWakes',
   'shareDaily', 'shareOn', 'shareMinScore', 'douyinCount', 'douyinShareDaily', 'douyinAt', 'douyinShare',
@@ -196,14 +210,14 @@ const OLD_TO_DRAFT = [
   'qqProactiveMax', 'qqProactiveGap', 'aiSticker', 'webRoam', 'webRestMin', 'webSelfUp', 'evoOn', 'evoDays',
   'freedomOn', 'voicePath', 'llmBaseUrl', 'llmModel', 'llmKey', 'wxRhythm', 'wxMerge', 'wxContext', 'wxSkip',
 ]
-const expectedDraft = OLD_TO_DRAFT.filter((k) => !RETIRED.has(k)).sort()
+const expectedDraft = OLD_TO_DRAFT.filter((k) => !RETIRED.has(k)).concat([...ADDED]).sort()
 const draft = N.toDraft({
   night: { windows: [{ start: '20:00', end: '24:00', wakes: 2 }] },
   owner: { qq: '1', name: 'n', mid: '2', wechat: 'w' },
   douyin: { owner: { name: 'd' } }, share: {}, quota: {}, bilibili: {}, qq: {}, imageGen: {},
   web: {}, personality: {}, freedom: {}, voice: {}, llm: {}, wechat: {},
 })
-assert.deepEqual(Object.keys(draft).sort(), expectedDraft, 'toDraft 键集合变了（应为旧 60 键减去退役的 douyinDmStartWithDsh）')
+assert.deepEqual(Object.keys(draft).sort(), expectedDraft, 'toDraft 键集合变了（旧 60 − 退役 douyinDmStartWithDsh + 实验区 singOn）')
 assert.ok(!Object.keys(draft).some((k) => /startWithDsh/i.test(k)), '不该再有 startWithDsh 字段')
 // 值映射也抽查几处，避免 toDraft 退化成「只有键名对」
 assert.equal(draft.nightStart, '20:00')

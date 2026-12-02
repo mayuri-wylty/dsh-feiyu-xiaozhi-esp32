@@ -42,11 +42,12 @@ node scripts/build-client.mjs --check   # 只比对（提交前 / CI）
 | `34-cards-general.js` | 主人 / 大脑 / 音色 / 角色设定 |
 | `36-memory-page.js` | 八层记忆只读页 |
 | `38-cards-qq-wechat.js` | QQ 卡 + 微信卡 |
-| `40-cards-freedom.js` | 作息与自由区（DangerZone） |
+| `40-cards-freedom.js` | 作息与「完全自由」总开关（DangerZone） |
 | `42-cards-quota.js` | `QuotaRow` / `isZeroNum`（B站·抖音卡共用） |
 | `44-card-douyin.js` | 抖音卡 |
 | `46-card-bili.js` | B站卡 |
 | `50-pane-feiyu.js` | 「大肥鱼」主面板装配 |
+| `66-pane-experimental.js` | 实验功能（唱歌/RVC、自我升级、自由上网、人格进化；默认关闭、开启需确认） |
 | `60-pane-memory.js` | 「大肥鱼 · 记忆」独立设置页 + `apply()` |
 | `99-footer.js` | `exports.*` 与 `return module.exports`（`@raw`） |
 

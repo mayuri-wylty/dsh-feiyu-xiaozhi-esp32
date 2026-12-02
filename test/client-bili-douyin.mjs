@@ -144,14 +144,15 @@ for (const name of ['DouyinCard', 'BiliCard']) {
 // 行为断言（上面 drive 出来的树）已经覆盖「不再有灰字说明」：旧版 Card 会把 props.hint 渲染成 fy-hint，
 // 新版的 hint 集合必须为空。这里再补三条纯函数/结构断言，不再切源码文本。
 {
-  // toDraft 键集合：60 → 59（douyin.dm.startWithDsh 退役）。按集合比对，不数正则匹配数。
+  // toDraft 键集合：60 → 60（douyin.dm.startWithDsh 退役，实验区新增 singOn）。按集合比对，不数正则匹配数。
   const draft = P.toDraft({
     night: { windows: [{}] }, owner: {}, douyin: { owner: {} }, share: {}, quota: {}, bilibili: {},
     qq: {}, imageGen: {}, web: {}, personality: {}, freedom: {}, voice: {}, llm: {}, wechat: {},
   })
   const keys = Object.keys(draft)
-  assert.equal(keys.length, 59, 'toDraft 键数应为 59（退役 startWithDsh），实际 ' + keys.length)
+  assert.equal(keys.length, 60, 'toDraft 键数应为 60（退役 startWithDsh + 新增 singOn），实际 ' + keys.length)
   assert.ok(!keys.some((k) => /startWithDsh/i.test(k)), 'toDraft 不该再有 startWithDsh 字段')
+  assert.ok(keys.includes('singOn'), 'toDraft 应含实验区字段 singOn')
   assert.ok(keys.includes('dykDanmaku') && keys.includes('biliUnlimited'), 'toDraft 应保留 B站/抖音 字段')
 
   // 「不限」判定是纯函数：显式 0 = 不限；空串 / null 落到默认值，不算不限
