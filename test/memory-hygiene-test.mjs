@@ -315,7 +315,10 @@ await ok('辅助服务：探活靠端口 /health，不是靠手里有没有 chil
   assert.ok(/export async function ensureDouyinDm/.test(aux), '抖音私信要能自愈')
   assert.ok(/tries\.length >= 3/.test(aux), '要有退避，别 crash-loop 刷进程')
   const idx = fs.readFileSync(path.join(import.meta.dirname, '..', 'lib', 'index.js'), 'utf8')
-  assert.ok(/function portHealthy/.test(idx), '插件侧也要端口级探活')
+  // T03 把进程生命周期抽到了 lib/services.js，端口级探活跟着搬了过去；宿主壳仍调用它。
+  const svc = fs.readFileSync(path.join(import.meta.dirname, '..', 'lib', 'services.js'), 'utf8')
+  assert.ok(/function portHealthy/.test(svc), '插件侧也要端口级探活')
+  assert.ok(/services\.portHealthy\(/.test(idx), '通道注册表的 probe 要真的走端口探活')
   // 11-30 起：看门狗交给 lib/channels.js 的通道注册表——按平台开关对齐，
   // 不再靠 startWithDsh 这个旧旗标（开关即持久）。
   assert.ok(/reconcileAll/.test(idx), '插件要有 60s 看门狗（按平台开关对齐）')

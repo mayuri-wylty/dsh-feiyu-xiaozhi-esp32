@@ -86,7 +86,11 @@ clearFocus()
 ok('clear 之后没有状态（= 自由时间）', readFocus() === null || !focusSnapshot().activity)
 
 // ⑤ 源码守卫：完全自由不许再连带三开；必须存在 focusTick 单件放行
-const idx = fs.readFileSync(path.join(REPO, 'lib', 'index.js'), 'utf8')
+// T03 把进程生命周期（含 focusTick）抽到了 lib/services.js，宿主壳 lib/index.js 只剩装配，
+// 所以守卫扫 lib/ 下这两个文件，而不是只认 index.js —— 断言意图不变。
+const idx = ['index.js', 'services.js']
+  .map((f) => fs.readFileSync(path.join(REPO, 'lib', f), 'utf8'))
+  .join('\n')
 ok('完全自由不再连带点亮三个子循环', !/body\.freedom\.enabled === 'boolean'[\s\S]{0,600}setSwitch/.test(idx))
 ok('宿主有 focusTick 单件放行', idx.includes('const focusTick') && idx.includes('syncSwitches(cfg2, want'))
 ok('到点自动收工', idx.includes("writeFocus('', 0, '到点收工')"))
