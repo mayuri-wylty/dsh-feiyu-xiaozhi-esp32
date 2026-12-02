@@ -1,0 +1,236 @@
+// 宿主路由契约快照（T03 的入场券与出场判据）。
+//
+// 背景：lib/index.js 的宿主路由在此之前零 HTTP 级测试 —— 没有任何测试构造 ctx 或
+// import 这个文件。T03 要把 24 个 route() 调用点搬进 lib/routes/，而「路径 / 方法 /
+// 鉴权 / 错误形状完全不变」这句话没有网就无法验证。所以先在这里把契约钉死：
+//
+//   ① 注册顺序与 (kind, path) 集合逐条相等（29 条）
+//   ② 每一条都真的经过信任栅栏（非回环 → 403；栅栏返回码 → 原样透传；栅栏缺失 → 503）
+//   ③ 处理函数抛错时的错误信封形状（500 {ok:false,error}）
+//   ④ GET /api/config 的脱敏（esp32.token / llm.api_key 不进响应）
+//
+// 为什么是 29 而不是 24：24 个 route() 调用点里有一个循环展开成 voice-tryall / sing
+// 两条；另外 registerConnectionRoutes() 自己还注册了 4 条（connections、connections/check、
+// qq/qrcode、douyin/login）。24 + 1 + 4 = 29。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+// ── 隔离：配置、数据、DSH home 全部落在临时目录 ─────────────────────────────
+// 10-27 的教训：有测试只设了自定义变量、没设 USERPROFILE，把真记忆库写脏了。
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-host-routes-'))
+process.env.FEIYU_CONFIG = path.join(TMP, 'feiyu.config.json')
+process.env.FEIYU_DATA_DIR = path.join(TMP, 'data')
+process.env.DSH_HOME = path.join(TMP, 'dsh')
+
+const TOKEN = 'test-esp32-token-must-not-leak'
+const API_KEY = 'test-llm-key-must-not-leak'
+// 所有平台关着：apply 时不会拉起任何子进程，测试才是确定性的。
+fs.writeFileSync(process.env.FEIYU_CONFIG, JSON.stringify({
+  platforms: { bilibili: false, qq: false, wechat: false, douyin: false, esp32: false },
+  ledger: { enabled: false },
+  socialDigest: { enabled: false },
+  brain: { enabled: false },
+  freedom: { enabled: false },
+  voice: { autoStartSovits: false },
+  esp32: { token: TOKEN },
+  llm: { api_key: API_KEY, model: 'test-model' },
+}))
+
+// ── 假 ctx：只实现插件真正会碰的几样 ────────────────────────────────────────
+const registered = []
+const effects = []
+let connValue = { requestRejection: () => false }
+const ctx = {
+  get(name) {
+    if (name === 'connection') return connValue
+    return null
+  },
+  connection: connValue,
+  webServer: {
+    register(r) {
+      registered.push(r)
+      return () => {}
+    },
+  },
+  sessionController: {
+    create: async () => {},
+    prompt: async () => {},
+  },
+  effect(fn) { effects.push(fn) },
+}
+
+// ── 假 req / res ───────────────────────────────────────────────────────────
+function makeReq({ method = 'GET', url = '/', host = '127.0.0.1:3080', body = '' } = {}) {
+  const handlers = {}
+  const req = {
+    method,
+    url,
+    headers: { host },
+    on(ev, fn) { (handlers[ev] ||= []).push(fn); return req },
+    destroy() {},
+    emit(ev, arg) { for (const fn of handlers[ev] || []) fn(arg) },
+  }
+  // body 在处理函数挂上监听器之后再送（readBody 在 handler 同步段里就挂了监听）
+  setImmediate(() => {
+    if (body) req.emit('data', Buffer.from(body))
+    req.emit('end')
+  })
+  return req
+}
+
+function makeRes() {
+  const res = {
+    statusCode: 0,
+    headers: null,
+    body: undefined,
+    writeHead(code, headers) { res.statusCode = code; res.headers = headers },
+    end(b) { res.body = b === undefined ? '' : String(b) },
+  }
+  return res
+}
+
+const byPath = new Map()
+async function call(pathname, opts = {}) {
+  const r = byPath.get(pathname)
+  assert.ok(r, '没有注册 ' + pathname)
+  const res = makeRes()
+  await r.handler(makeReq({ url: pathname, ...opts }), res)
+  return res
+}
+const bodyOf = (res) => { try { return JSON.parse(res.body) } catch { return null } }
+
+// 契约：注册顺序 + 路径，逐条写死。
+const EXPECTED = [
+  '/dsh-feiyu/api/esp32/status',
+  '/dsh-feiyu/api/esp32/selfcheck',
+  '/dsh-feiyu/api/connections',
+  '/dsh-feiyu/api/connections/check',
+  '/dsh-feiyu/api/qq/qrcode',
+  '/dsh-feiyu/api/douyin/login',
+  '/dsh-feiyu/api/esp32/providers',
+  '/dsh-feiyu/api/esp32/providers/test',
+  '/dsh-feiyu/api/esp32/log',
+  '/dsh-feiyu/api/esp32/avatar',
+  '/dsh-feiyu/api/esp32/avatar/push',
+  '/dsh-feiyu/api/status',
+  '/dsh-feiyu/api/cookie',
+  '/dsh-feiyu/api/selftest',
+  '/dsh-feiyu/',
+  '/dsh-feiyu/api/config',
+  '/dsh-feiyu/api/report',
+  '/dsh-feiyu/api/watch',
+  '/dsh-feiyu/api/review',
+  '/dsh-feiyu/api/bili-watch',
+  '/dsh-feiyu/api/memory',
+  '/dsh-feiyu/api/memory/v2',
+  '/dsh-feiyu/api/brain',
+  '/dsh-feiyu/api/persona',
+  '/dsh-feiyu/api/voice-test',
+  '/dsh-feiyu/api/voice-tryall',
+  '/dsh-feiyu/api/sing',
+  '/dsh-feiyu/api/platforms',
+  '/dsh-feiyu/api/services',
+]
+
+const { default: plugin } = await import('../lib/index.js')
+
+test('apply：注册 29 条 exact 路由，顺序与路径逐条相等', () => {
+  plugin.apply(ctx)
+  assert.deepEqual(registered.map((r) => r.kind), EXPECTED.map(() => 'exact'))
+  assert.deepEqual(registered.map((r) => r.path), EXPECTED)
+  assert.equal(registered.length, 29)
+  for (const r of registered) {
+    assert.equal(typeof r.handler, 'function', r.path + ' 缺 handler')
+    byPath.set(r.path, r)
+  }
+})
+
+test('信任栅栏：每一条路由对非回环请求都回 403，且处理函数不执行', async () => {
+  for (const pathname of EXPECTED) {
+    const res = await call(pathname, { host: '192.168.1.50:3080' })
+    assert.equal(res.statusCode, 403, pathname + ' 未过回环检查')
+    assert.deepEqual(bodyOf(res), { ok: false, error: '只接受本机回环访问' }, pathname + ' 的 403 信封')
+  }
+})
+
+test('信任栅栏：connection.requestRejection 的返回码原样透传、无响应体', async () => {
+  const prev = connValue
+  try {
+    for (const code of [401, 403, 'forbidden']) {
+      connValue = { requestRejection: () => code }
+      ctx.connection = connValue
+      const res = await call('/dsh-feiyu/api/config')
+      assert.equal(res.statusCode, code === 'forbidden' ? 403 : code, '非数字返回码应折算成 403')
+      assert.equal(res.body, '', '栅栏拒绝时不写响应体')
+    }
+    connValue = { requestRejection: () => false }
+    ctx.connection = connValue
+  } finally {
+    connValue = prev
+    ctx.connection = prev
+  }
+})
+
+test('信任栅栏：connection 缺失时 fail-closed 回 503', async () => {
+  const prev = connValue
+  try {
+    connValue = null
+    ctx.connection = null
+    const res = await call('/dsh-feiyu/api/config')
+    assert.equal(res.statusCode, 503)
+    assert.deepEqual(bodyOf(res), { ok: false, error: '信任栅栏不可用，拒绝访问（fail-closed）' })
+  } finally {
+    connValue = prev
+    ctx.connection = prev
+  }
+})
+
+test('错误信封：处理函数抛错 → 500 {ok:false,error}，宿主不崩', async () => {
+  const res = await call('/dsh-feiyu/api/config', { method: 'POST', body: '{not json' })
+  assert.equal(res.statusCode, 500)
+  const b = bodyOf(res)
+  assert.equal(b.ok, false)
+  assert.equal(typeof b.error, 'string')
+  assert.ok(b.error.length > 0)
+})
+
+test('GET /api/config：esp32.token 与 llm.api_key 不进响应，其余段保留', async () => {
+  const res = await call('/dsh-feiyu/api/config', { method: 'GET' })
+  assert.equal(res.statusCode, 200)
+  assert.ok(!res.body.includes(TOKEN), 'esp32.token 泄露')
+  assert.ok(!res.body.includes(API_KEY), 'llm.api_key 泄露')
+  const b = bodyOf(res)
+  assert.equal(b.ok, true)
+  assert.equal(b.config.esp32.tokenSet, true, '应告诉面板 token 已配置')
+  assert.equal(b.config.llm.hasKey, true)
+  assert.equal(b.config.llm.model, 'test-model')
+  assert.equal(b.configPath, process.env.FEIYU_CONFIG)
+})
+
+test('静态页 /dsh-feiyu/ 仍回 200 HTML（旧书签不 404）', async () => {
+  const res = await call('/dsh-feiyu/')
+  assert.equal(res.statusCode, 200)
+  assert.match(String(res.headers?.['Content-Type']), /text\/html/)
+  assert.match(res.body, /这个页面已搬家/)
+})
+
+test('方法约束：只收 POST 的路由对 GET 回 405 {ok:false}', async () => {
+  for (const p of ['/dsh-feiyu/api/platforms', '/dsh-feiyu/api/selftest', '/dsh-feiyu/api/voice-test']) {
+    const res = await call(p, { method: 'GET' })
+    assert.equal(res.statusCode, 405, p)
+    assert.equal(bodyOf(res).ok, false, p)
+  }
+})
+
+test('卸载：effect disposer 可调用，重复调用不抛', () => {
+  assert.equal(effects.length, 1, '插件应只注册一个 effect')
+  const dispose = effects[0]()
+  assert.equal(typeof dispose, 'function')
+  dispose()
+  dispose()
+  // 清掉临时目录（Windows 上文件可能被占用，失败不影响断言）
+  try { fs.rmSync(TMP, { recursive: true, force: true }) } catch {}
+})

@@ -124,6 +124,9 @@ const TESTS = [
   'esp32-avatar-store-test.mjs',
   'esp32-avatar-pipeline-test.mjs',
   'esp32-avatar-push-test.mjs',
+  // 宿主路由契约（T03）：构造假 ctx 把插件 apply 一遍，钉死注册路径集合、
+  // 信任栅栏与错误信封。搬迁 lib/routes/ 前后都必须绿。
+  'host-routes-test.mjs',
 ]
 
 const filter = process.argv[2] || ''
