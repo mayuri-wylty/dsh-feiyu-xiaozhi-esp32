@@ -135,6 +135,8 @@ const TESTS = [
   // 命令行诊断（T06）：feiyu doctor 与面板同一形状、不假装宿主探针、只读；setup --dry-run 只查不装。
   'cli-doctor-test.mjs',
   'esp32-token-test.mjs',
+  // 实验区 + 自我升级权限统一（T10）：单一 selfUpgradeAllowed()、默认关闭、开启需确认。
+  'experimental-zone-test.mjs',
 ]
 
 const filter = process.argv[2] || ''

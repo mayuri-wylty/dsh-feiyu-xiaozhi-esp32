@@ -4,7 +4,7 @@
 //   [状态层] 情绪/饥饿/时段/今日轮次（mood 状态机）
 import fs from 'node:fs'
 import path from 'node:path'
-import { config } from './config.mjs'
+import { config, selfUpgradeAllowed } from './config.mjs'
 import { homePath } from './paths.mjs'
 import * as mood from './mood.mjs'
 import * as memory from './memory.mjs'
@@ -417,7 +417,8 @@ export function quoteBlock(quote) {
 
 export function capabilityBlock(cfg) {
   const lines = CAPABILITIES.map(([cmd, what]) => `· ${cmd} —— ${what}`)
-  const upgrade = cfg?.web?.selfUpgrade !== false
+  // 授权句只由 selfUpgradeAllowed() 决定（默认关）：关了就不能让她以为"我有权限"。
+  const upgrade = selfUpgradeAllowed(cfg)
   return '【你能自己动手】（别把"做不了"当借口，也别拿"这就去看"糊过去）\n'
     + lines.join('\n')
     + '\n跑法：`node D:/dsh-feiyu/tools/feiyu.mjs <命令>`（这是你自己的手，不是主人的）。'

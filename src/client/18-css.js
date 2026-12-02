@@ -341,4 +341,11 @@ span.fy-mp-id{cursor:default}
   .fy-wizard-field-label{min-width:0}
   .fy-wizard-field .fy-input{flex-basis:100%}
 }
+
+/* ── T10：实验功能的二次确认块 ── */
+.fy-exp-confirm{display:flex;flex-direction:column;gap:4px;margin:8px 0;padding:10px 12px;border-radius:8px;
+  border:1px solid #c9564d;background:color-mix(in srgb,#c9564d 7%,transparent)}
+.fy-exp-confirm-title{font-size:13px;font-weight:600;color:#c9564d}
+.fy-exp-confirm-risk{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary,#6b7480)}
+.fy-exp-confirm .fy-row{margin:4px 0 0}
 `;

@@ -110,18 +110,7 @@ function GeneralCards(props) {
 						} catch (e) { flash("试听失败：" + ((e && e.message) || e), true); }
 						finally { setBusy(""); }
 					},
-				}, busy === "voiceall" ? "试听中…" : "全部试听"),
-				h("button", {
-					className: "fy-btn", disabled: busy === "sing",
-					onClick: async () => {
-						setBusy("sing");
-						try {
-							const r = await api("/sing", { method: "POST", body: JSON.stringify({ theme: "白饭" }) });
-							flash(r.ok ? "写词合成中，唱完发你 QQ 🎵" : "启动失败", !r.ok);
-						} catch (e) { flash("唱歌失败：" + ((e && e.message) || e), true); }
-						finally { setBusy(""); }
-					},
-				}, busy === "sing" ? "唱着呢…" : "唱一首")),
+				}, busy === "voiceall" ? "试听中…" : "全部试听")),
 
 			h("div", { className: "fy-general-group" }, "表情包"),
 			h(Field, { label: "表情包概率", suffix: "0–1", htmlFor: fieldId("qq.stickerChance") },

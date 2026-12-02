@@ -239,12 +239,19 @@ const idxOfTitle = (t) => kidIdx((n) => byCls(n, 'fy-card-title').some((x) => (x
 const gen = ['主人', '大脑（LLM）', '音色', '角色设定'].map(idxOfTitle)
 assert.ok(gen.every((i) => i > order[4]), '通用区在通道卡之后：' + gen)
 assert.deepEqual(gen, [...gen].sort((a, b) => a - b), '通用区顺序：主人、大脑、音色、角色设定')
-const zoneIdx = kidIdx((n) => byCls(n, 'fy-zone-head').some((x) => allText(x).includes('完全自由与进化')))
+const zoneIdx = kidIdx((n) => byCls(n, 'fy-zone-head').some((x) => allText(x).includes('完全自由')))
+const expIdx = kidIdx((n) => byCls(n, 'fy-zone-head').some((x) => allText(x).includes('实验功能')))
 const restIdx = idxOfTitle('作息')
-assert.ok(zoneIdx > gen[3] && restIdx > zoneIdx, '自由度区：完全自由与进化（DangerZone）在前，作息在后，都在通用区之后')
-const zone = byCls(tree, 'fy-zone').find((z) => allText(z).includes('完全自由与进化'))
-assert.equal(byCls(zone, 'fy-zone-head')[0].props['aria-expanded'], 'false', '完全自由与进化默认折叠')
-assert.ok(allText(byCls(zone, 'fy-zone-head')[0]).includes('完全自由与进化'))
+assert.ok(zoneIdx > gen[3] && expIdx > zoneIdx && restIdx > expIdx, '自由度区：完全自由 → 实验功能 → 作息，都在通用区之后')
+const zone = byCls(tree, 'fy-zone').find((z) => allText(z).includes('完全自由'))
+assert.equal(byCls(zone, 'fy-zone-head')[0].props['aria-expanded'], 'false', '完全自由默认折叠')
+assert.ok(allText(byCls(zone, 'fy-zone-head')[0]).includes('完全自由'))
+// T10：实验功能默认折叠，四项高风险开关默认全关
+const exp = byCls(tree, 'fy-zone').find((z) => allText(z).includes('实验功能'))
+assert.equal(byCls(exp, 'fy-zone-head')[0].props['aria-expanded'], 'false', '实验功能默认折叠')
+const expSw = collect(exp, (n) => n.type === 'button' && n.props.role === 'switch')
+assert.deepEqual(expSw.map((n) => n.props['data-key']).sort(), ['evoOn', 'singOn', 'webRoam', 'webSelfUp'], '实验功能四项开关')
+assert.ok(expSw.every((n) => n.props['aria-checked'] === 'false'), '实验功能默认全关')
 
 // 状态条：5 个通道点 + 演练|真发 Segmented + 体检
 const bar = byCls(tree, 'fy-statusbar')[0]
@@ -280,7 +287,7 @@ const allSwitches = collect(tree, (n) => String(n.props.className || '').include
     'aiSticker', 'biliFreeRoam', 'biliUnlimited', 'douyinAt', 'douyinAutoComment', 'douyinDm',
     'douyinFreeRoam', 'douyinShare', 'douyinSilent', 'douyinUnlimited', 'dykCoin', 'dykDanmaku',
     'dykDyn', 'dykFish', 'dykFollow', 'dykImg', 'dykLike', 'dykReplies', 'evoOn', 'freedomOn',
-    'qqProactive', 'share', 'smart_skip', 'webRoam', 'webSelfUp',
+    'qqProactive', 'share', 'singOn', 'smart_skip', 'webRoam', 'webSelfUp',
   ], '具名设置项开关集合')
   const unlBoxes = byCls(tree, 'fy-unl')
   const unlSwitches = new Set(unlBoxes.flatMap((b) => byCls(b, 'fy-switch')))
@@ -739,7 +746,7 @@ assert.equal(CT.deriveConnections(null).length, 5, '空输入不抛错')
 // ── T7：状态条交互 / 平台启用开关迁入卡头 / 卡头动作 ──────────────────────────────
 {
   const gt = await renderConn(FX.loggedIn)
-  assert.equal(collect(gt, (n) => String(n.props.className || '').includes('fy-switch')).length, 39, '开关总数不受重排影响（39）')
+  assert.equal(collect(gt, (n) => String(n.props.className || '').includes('fy-switch')).length, 40, '开关总数不受重排影响（40：实验区新增唱歌开关）')
   assert.ok(allText(byId(gt, 'fy-ch-bili')).includes('主动搭话') === false && allText(byId(gt, 'fy-qq')).includes('主动搭话'), '主动搭话在 QQ 卡')
   assert.ok(!allText(gt).includes('NapCat\\cache'), '不再写死二维码路径')
 
@@ -971,7 +978,7 @@ assert.equal(CT.deriveConnections(null).length, 5, '空输入不抛错')
 
   // 7：无障碍 —— 开关 aria-label 是可读中文标签（键名走 data-key），「不限」带所属标签，StatusDot 有 title/aria-label
   const sws = collect(tree, (n) => n.type === 'button' && n.props.role === 'switch')
-  assert.ok(sws.length >= 39)
+  assert.ok(sws.length >= 40)
   const readable = (n) => /[一-龥]/.test(n.props['aria-label'] || '') || n.props['aria-label'] === 'QQ'
   assert.ok(sws.every(readable), '所有开关 aria-label 可读：' + sws.filter((n) => !readable(n)).map((n) => n.props['aria-label']))
   assert.ok(sws.every((n) => !/^[a-z][A-Za-z]+$/.test(n.props['aria-label'] || '')), '不得是 draft 键名')
