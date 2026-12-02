@@ -180,6 +180,27 @@ function FeiyuSection() {
 		} finally { setBusy(""); }
 	}, [flash, load]);
 
+	// 向导保存的配置字段（主人 QQ / esp32.publicHost）并进父状态：
+	// 只合并向导写过的键，不整页 load()，避免冲掉主人正在其它卡片里编辑的草稿。
+	const wizardSaved = (patch) => {
+		if (!patch || typeof patch !== "object") return;
+		setCfg((prev) => {
+			const next = section(prev || {}, patch);
+			cfgRef.current = next;
+			return next;
+		});
+		setDraft((prev) => {
+			const next = Object.assign({}, prev || {});
+			if (patch.owner && patch.owner.qq !== undefined) next.ownerQQ = String(patch.owner.qq || "");
+			return next;
+		});
+	};
+	// 向导里的修复成功后：刷新状态点/服务；配置类修复（config.*）要重读配置。
+	const wizardFixed = (id) => {
+		loadLive();
+		if (String(id || "").indexOf("config.") === 0) load();
+	};
+
 	const save = useCallback(async (patch, msg) => {
 		try {
 			await api("/config", { method: "POST", body: JSON.stringify(patch) });
@@ -303,6 +324,7 @@ function FeiyuSection() {
 
 	// 平台开关：只发一次 POST /platforms，用响应里的 platforms / services 覆盖本地状态。
 	// 开关即持久（写盘由后端负责）；请求期间锁住该开关防连点，请求失败回滚到点击前的显示值。
+	// 返回 {ok, errors?, error?}：向导第 4 步要据此判断启用是否成功（普通开关忽略返回值）。
 	const togglePlatform = useCallback(async (key, on) => {
 		const label = (PLATFORMS.find((p) => p[0] === key) || [key, key])[1];
 		const prevOn = !(cfg && cfg.platforms && cfg.platforms[key] === false);
@@ -329,6 +351,7 @@ function FeiyuSection() {
 			// ok:true 但拉起失败时原因在 errors（开关本身仍算成功，看门狗会退避重试）
 			const errs = r && Array.isArray(r.errors) ? r.errors.filter(Boolean) : [];
 			flash((on ? "已开启：" : "已关闭：") + label + (errs.length ? "（" + errs.join("；") + "）" : ""), errs.length > 0);
+			return { ok: true, errors: errs };
 		} catch (e) {
 			setCfg((prev) => {
 				const next = Object.assign({}, prev || {}, {
@@ -338,6 +361,7 @@ function FeiyuSection() {
 				return next;
 			});
 			flash((on ? "开启失败：" : "关闭失败：") + label + "：" + ((e && e.message) || e), true);
+			return { ok: false, error: String((e && e.message) || e) };
 		} finally {
 			setPlatBusy((m) => { const n = Object.assign({}, m); delete n[key]; return n; });
 		}
@@ -456,6 +480,17 @@ function FeiyuSection() {
 
 		// 首屏「待处理」：唯一数据源 /api/doctor；无待处理时显示「一切正常」
 		S(h(PendingPanel, { refreshKey: doctorKey, onFixed: loadLive })),
+
+		// 配置向导：挂在待处理清单下方，不替换清单；收起时只有一行入口。
+		// 第 4 步复用 togglePlatform 的启用开关；修复结果只认向导自己的重新检查。
+		S(h(WizardPanel, {
+			config: cfg, platforms: platforms, refreshKey: doctorKey,
+			enablePlatform: (key) => togglePlatform(key, true),
+			onConfigSaved: wizardSaved, onFixed: wizardFixed, onChanged: refreshAll,
+			onReloadConnections: cx.load,
+			login: cx.login, qq: cx.raw && cx.raw.qq, wechat: cx.raw && cx.raw.wechat,
+			onLoginStart: () => cx.flow.start(), onLoginCancel: () => cx.flow.cancel(),
+		})),
 
 		// 状态条：5 通道状态点 | 演练·真发 | 体检；ESP32 的开关态直接读 platforms.esp32
 		S(h(StatusBar, {

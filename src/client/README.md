@@ -48,6 +48,8 @@ node scripts/build-client.mjs --check   # 只比对（提交前 / CI）
 | `46-card-bili.js` | B站卡 |
 | `50-pane-feiyu.js` | 「大肥鱼」主面板装配 |
 | `60-pane-memory.js` | 「大肥鱼 · 记忆」独立设置页 + `apply()` |
+| `62-pane-wizard.js` | 配置向导 `WizardPanel`（四步流程、医生条目与修复、状态机） |
+| `64-wizard/*.js` | 向导的分步片段：`00-platforms`（平台元数据与纯函数）、`10-step-platform`、`20-step-fields`、`30-step-test`、`40-step-enable`、`50-doctor` |
 | `99-footer.js` | `exports.*` 与 `return module.exports`（`@raw`） |
 
 ## 测试怎么用
