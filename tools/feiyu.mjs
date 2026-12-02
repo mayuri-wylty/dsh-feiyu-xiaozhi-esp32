@@ -20,6 +20,8 @@ import { PLATFORM_LABELS, platformKeyOf, platformOn } from './lib/platforms.mjs'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 
 const COMMANDS = {
+  doctor: '诊断：列出待处理项（--json 与面板同一形状）；只读，修复在面板里点',
+  setup: '幂等安装引导：查缺什么、只装缺的（--dry-run 只看；--json 机器读）',
   selftest: '启动体检（装完立刻跑）',
   nav: '登录验证 / 我是谁',
   feed: '选题：热门+搜索，偏好加权',

@@ -118,10 +118,23 @@
 ### 4.1 安装插件
 
 ```powershell
-dsh plugin --profile desktop add "link:C:\Users\<用户名>\.dsh\plugins\dsh-feiyu"
+dsh plugin --profile desktop add "link:<本仓库路径>"
 ```
 
 安装后需重启一次 DSH 桌面端。插件中的宿主部分代码修改后同样需要重启才能生效。
+
+### 4.1.1 一条命令装环境
+
+```powershell
+node tools/feiyu.mjs setup          # 查缺什么，只装缺的（NapCat / 抖音 / 微信环境）
+node tools/feiyu.mjs doctor         # 装完立刻看还有哪些没就绪
+```
+
+- `setup` 幂等，可重复运行；`--dry-run` 只查不装，`--json` 给机器读。安装逻辑仍由 `scripts/setup-deps.ps1` 负责，`setup` 只做探测与调度。
+- `doctor` 与设置面板首屏**共用同一份诊断**（`lib/doctor`），`--json` 与 `GET /api/doctor` 形状一致，可被面板或脚本直接消费。
+- 命令行看不到通道进程、ESP32 网关、防火墙的实时状态（只存在于宿主进程），`doctor` 会把它们列在 `notProbed` 里明说没查，而不是编造结论。
+- 一键修复（重启通道、放行防火墙、从备份恢复配置）在面板首屏点；命令行只读。
+- 扫码登录、粘贴 Cookie 必须人来做：`setup` 结尾会逐条列出，`doctor` 会把它们标成「需要人来做」。
 
 ### 4.2 外部依赖
 
@@ -134,7 +147,7 @@ dsh plugin --profile desktop add "link:C:\Users\<用户名>\.dsh\plugins\dsh-fei
 | 表情与配图 | 图像生成服务密钥及角色参考图 |
 | ESP32 通道 | ESP-IDF 开发环境与开发板 |
 
-`deps/` 目录提供一键安装脚本。完整的版本要求、安装顺序与验证方法见 [DEPLOY.md](DEPLOY.md)，在新机器上复现环境请参阅 [docs/REPRODUCE.md](docs/REPRODUCE.md)。
+`deps/` 目录由 `node tools/feiyu.mjs setup` 自动准备（底层仍是 `scripts/setup-deps.ps1`）。完整的版本要求、安装顺序与验证方法见 [DEPLOY.md](DEPLOY.md)，在新机器上复现环境请参阅 [docs/REPRODUCE.md](docs/REPRODUCE.md)。
 
 ### 4.3 配置
 
@@ -181,11 +194,14 @@ dsh plugin --profile desktop add "link:C:\Users\<用户名>\.dsh\plugins\dsh-fei
 ## 七、测试
 
 ```powershell
-npm test            # 全量测试
-npm run test:e2e    # 无需硬件的 ESP32 端到端测试（使用模拟设备）
+node tools/run-tests.mjs   # 全量测试（缺外部依赖的套件标 SKIP 并打印装法，不删条目）
+npm run test:e2e           # 无需硬件的 ESP32 端到端测试（使用模拟设备）
+npm run check:client       # 面板构建物与 src/client/ 是否一致（换行已归一化）
 ```
 
 测试运行在隔离的临时目录中，不会影响真实的记忆数据。
+
+命令行诊断也有自己的套件（`test/cli-doctor-test.mjs`）：钉死 `feiyu doctor --json` 的条目形状与面板一致、不假装探测宿主才有的项、只读不写盘。
 
 ---
 

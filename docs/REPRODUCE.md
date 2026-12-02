@@ -23,16 +23,18 @@
 ## 2. 安装顺序
 
 1. **Node 24**：安装后在仓库根目录 `npm ci`（`node_modules/` 不入库，`package-lock.json` 已锁定）。
-2. **验证代码**：`npm test`（无硬件）；`npm run test:e2e`（进程内网关 + 模拟固件）。到这一步不需要 DSH、GPU 或开发板。
-3. **DSH 桌面版**：安装 0.2.2-rc.1。把插件以 `link:<本仓库路径>` 装入 desktop profile，启用 `voice-input` bundle（会缓存 SenseVoice 模型到 `~/.dsh/speech-to-text`）。改了 `lib/`、`client.js` 后需重启桌面版，可用 `scripts-esp32/start-dsh.ps1`。
-4. **GPT-SoVITS**：
+2. **验证代码**：`node tools/run-tests.mjs`（无硬件；缺外部依赖的套件标 SKIP 并打印装法）；`npm run test:e2e`（进程内网关 + 模拟固件）。到这一步不需要 DSH、GPU 或开发板。
+3. **本地环境**：`node tools/feiyu.mjs setup --dry-run` 先看缺什么，再去掉 `--dry-run` 真装（NapCat / 抖音 / 微信环境；底层是 `scripts/setup-deps.ps1`，幂等）。
+4. **DSH 桌面版**：安装 0.2.2-rc.1。把插件以 `link:<本仓库路径>` 装入 desktop profile，启用 `voice-input` bundle（会缓存 SenseVoice 模型到 `~/.dsh/speech-to-text`）。改了 `lib/`、`client.js` 后需重启桌面版，可用 `scripts-esp32/start-dsh.ps1`。
+5. **诊断**：`node tools/feiyu.mjs doctor`（与设置面板首屏同一份清单；`--json` 与 `GET /api/doctor` 同形状）。剩下需要人做的（扫码、Cookie）它会逐条标出来。
+6. **GPT-SoVITS**：
    ```powershell
    git clone https://github.com/RVC-Boss/GPT-SoVITS.git
    cd GPT-SoVITS; git checkout 59c4468
    ```
    按其官方说明建 venv（Python 3.10）并装 torch 2.7.1+cu128 与 `requirements.txt`，下载预训练模型。参考音放 `models\feiyu\feiyu.wav` 与同名 `feiyu.txt`。用 `scripts-esp32/start-sovits.ps1` 启动，监听 `127.0.0.1:9880`。
-5. **环境自检**：`scripts-esp32/probe.ps1`（退出码 0 全过 / 1 有失败 / 2 需人工）。
-6. **固件（仅需要烧录时）**：
+7. **环境自检**：`node tools/feiyu.mjs doctor`（待处理清单）+ `node tools/feiyu.mjs selftest`（真打一次 B站 nav 的完整体检）；ESP32 链路另有 `scripts-esp32/probe.ps1`（退出码 0 全过 / 1 有失败 / 2 需人工）。
+8. **固件（仅需要烧录时）**：
    ```powershell
    git clone https://github.com/espressif/esp-idf.git; cd esp-idf; git checkout v6.0.1; .\install.ps1
    Copy-Item -Recurse firmware\xiaozhi-esp32 C:\esp32\xiaozhi-esp32   # 仓库已收录固件源码，复制到纯 ASCII 路径再构建
@@ -46,7 +48,8 @@
 
 ## 3. 复现者必须自己改的地方
 
-- 构建脚本的 `-OtaUrl` 必填，填你自己 PC 的局域网 IP；换网络后需重新构建并烧录。
+- 构建脚本的 `-OtaUrl` 必填，填你自己 PC 的局域网 IP；换网络后需重新构建并烧录（本机无 mDNS，地址写死在固件里）。
+- 文档里的本机路径一律写成 `<你的目录>`：插件仓库、GPT-SoVITS、RVC、ESP-IDF 都可以放在任何位置，路径通过配置键或脚本参数传入。
 - `scripts-esp32/` 下的脚本不再内置任何本机路径，路径都通过参数或环境变量传入：`FEIYU_IDF_PATH`、`FEIYU_FIRMWARE_DIR`、`FEIYU_OTA_URL`、`FEIYU_FLASH_PORT`、`FEIYU_DSH_DIR`、`FEIYU_SOVITS_ROOT`。
 - 配置在 `~/.dsh/feiyu.config.json`，可从仓库根的 `feiyu.config.example.json` 复制起步；数据在 `~/.feiyu-ai/`，均不入库。API Key、Wi-Fi 信息、ESP32 token 自行填写（token 留空会在首次启动时自动生成）。
 - ESP32 网关默认端口 8765，Bearer token 必填。

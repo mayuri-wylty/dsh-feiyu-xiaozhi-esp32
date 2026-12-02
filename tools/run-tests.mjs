@@ -132,6 +132,8 @@ const TESTS = [
   'config-store-test.mjs',
   // 医生（T05）：诊断注册表 + 修复白名单 + verify-by-reprobe + /api/doctor 两条路由。
   'doctor-test.mjs',
+  // 命令行诊断（T06）：feiyu doctor 与面板同一形状、不假装宿主探针、只读；setup --dry-run 只查不装。
+  'cli-doctor-test.mjs',
 ]
 
 const filter = process.argv[2] || ''

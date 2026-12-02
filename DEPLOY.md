@@ -1,7 +1,25 @@
 # 部署与依赖清单（dsh-feiyu v0.4.0）
 
 > 这份文档回答一个问题：**要复现这只大肥鱼，需要装什么、什么版本、放在哪、怎么验证**。
-> 版本号取自 2026-10-25 实际跑通的那台机器（Windows 11 / x64 / RTX 显卡）。
+> 装起来的最短路径是两条命令（见下一节）；后面的章节是逐组件的版本与来源，`setup` 装不了的部分照表自己装。
+
+---
+
+## 〇、先跑这两条命令
+
+```powershell
+node tools/feiyu.mjs setup     # 查缺什么，只装缺的（NapCat / 抖音 / 微信环境）
+node tools/feiyu.mjs doctor    # 装完立刻看还有什么没就绪
+```
+
+- `setup` 幂等：已经装好的段落一秒跳过；`--dry-run` 只查不装，`--json` 给机器读。
+  它不重写安装逻辑，只是探测之后按需调用 `scripts/setup-deps.ps1`（下载、SHA256 校验、解压越界检查、venv、联接都在那边）。
+- `doctor` 与设置面板首屏**共用同一份诊断**（`lib/doctor`）：`--json` 输出的条目形状与 `GET /api/doctor` 完全一致（`id/source/severity/title/detail/checkedAt/stale/fix` + `counts` + `fixable`）。
+- 命令行看不到的只有**通道进程 / ESP32 网关 / 防火墙**三项 —— 它们的实时状态只存在于宿主进程里。`doctor` 会把它们列在 `notProbed` 里明说「没查」，不会编一条「进程没在跑」出来。
+- 一键修复（重启通道、放行防火墙、从 `.bak` 恢复配置、建数据目录）在面板首屏点，命令行只读。
+- 扫码登录、粘贴 Cookie 这些必须人来做：`setup` 结尾会把它们逐条列出来，`doctor` 也会把它们标成「需要人来做」。
+
+面板里的引导（首次配置向导）与「待处理」清单是同一份数据的两个入口：向导按平台走「选平台 → 填必填 → 测试 → 启用」，待处理清单是体检结果。
 
 ---
 
@@ -13,7 +31,7 @@
 | **Node.js** | `v24.21.0` | 工具链运行时（DSH 自带一份同版本） | DSH 运行时自带：`~/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/` |
 | **DeepSeek API** | `deepseek-chat`（`https://api.deepseek.com/v1`） | QQ / 抖音私信 / 微信 的实时对话 | 充值后填 `llm.api_key` |
 | **B站凭据** | Cookie（`SESSDATA` + `bili_jct` + `buvid3`） | B站刷视频/评论 | 浏览器 F12 → Application → Cookies |
-| **本插件** | `0.4.0` | 就是本仓库 | `dsh plugin --profile desktop add "link:<repo>"` |
+| **本插件** | `0.4.0` | 就是本仓库 | `dsh plugin --profile desktop add "link:<本仓库路径>"` |
 
 装完即可用：B站刷视频、QQ 聊天（无表情包/无语音）、记忆、面板。
 
@@ -25,12 +43,12 @@
 |---|---|---|
 | **QQNT 客户端** | `9.9.20-36330`（内置 `qqnt.json` 目标 `9.9.22-40990`） | NapCat 注入宿主 |
 | **NapCatQQ** | **`NapCat.Onebot 4.18.41`**（OneBot **v11**） | 通过 `NapCatWinBootHook.dll` + `NapCatWinBootMain.exe` 注入 |
-| 启动方式 | `D:\napcat\launcher-user.bat`（需管理员） | 本插件注册计划任务 `DSH-Feiyu-NapCat`（`RunLevel Highest`），随 DSH 起停 |
+| 启动方式 | `deps\napcat-old\start-napcat-standalone.bat`（独立版，不需要管理员）；旧注入版走计划任务 `DSH-Feiyu-NapCat` | 插件按 `qq.napcat_dir` 自动挑启动器，面板「启动 QQ 服务」就是它 |
 | HTTP 上报 | `http://127.0.0.1:8080/onebot`，`messagePostFormat=array` | qq-server 的入口 |
 | 验证 | `curl http://127.0.0.1:3000/get_version_info` | 应返回 `"app_version":"4.18.41"` |
 
 > NapCat 挂了的表现：`/health` 里 `napcat.ok=false`、`qq-server.log` 每 30s 报「网关不通」。
-> 修复：`schtasks /Run /TN "DSH-Feiyu-NapCat"`（不用 UAC 交互）。
+> 修复：面板首屏的待处理清单会报「QQ 开关开着，但进程没在跑」，点「重启 QQ 通道」即可；命令行等价物是重新运行那个启动脚本。
 
 ---
 
@@ -38,7 +56,7 @@
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| **Python** | `3.12.0`（独立 venv） | `D:\social-auto-upload\.venv\Scripts\python.exe` |
+| **Python** | `3.12.0`（独立 venv） | `<仓库>\deps\douyin\.venv\Scripts\python.exe`（`feiyu setup` 建好；路径由 `scripts/merge-feiyu-config.mjs` 写进配置） |
 | **patchright** | `1.58.2` | 反检测版 Playwright，抖音用 `patchright.async_api` |
 | **requests** | `2.32.3` | 下载/上传 |
 | **loguru** | `0.7.3` | 日志 |
@@ -49,7 +67,7 @@
 
 脚本：`douyin_interact.py`（子命令 `feed / comments / comment / reply / comment-reply / self-info / my-videos / dm-send / dm-read / dm-list / login / cdp-start`）
 
-> 登录态：`~/.feiyu-ai/douyin-cookies.json`；当前登录号 **顾思苡**（`sec_uid` 由 `feiyu douyin self` 读出并缓存到 `~/.feiyu-ai/douyin-self.json`）。
+> 登录态：`~/.feiyu-ai/douyin-cookies.json`（`node tools/feiyu.mjs douyin login` 扫码生成）；自己的 `sec_uid` 由 `feiyu douyin self` 读出并缓存到 `~/.feiyu-ai/douyin-self.json`。
 
 ---
 
@@ -57,14 +75,14 @@
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| **Python** | `3.12.0`（独立 venv） | `D:\wechat-bot\.venv\Scripts\python.exe` |
+| **Python** | `3.12.0`（独立 venv） | `<仓库>\deps\wechat\.venv\Scripts\python.exe`（`feiyu setup` 建好，路径由 `scripts/merge-feiyu-config.mjs` 写进配置） |
 | **微信 PC 客户端** | 4.x（UI 自动化） | — |
 | **uiautomation** | `2.0.29` | 读窗口控件、点按输入 |
 | **comtypes** | `1.4.17` + **pywin32** `312` | COM / 窗口句柄 |
 | **psutil** | `7.2.2` | 进程探活 |
 | **Pillow** | `13.0.0` | 图片消息 |
 
-脚本：`D:\wechat-bot\wechat_bot.py`（本仓库 `wechat/` 下有副本，运行的是 `D:\wechat-bot\` 那份）
+脚本：`wechat/wechat_bot.py`（本仓库自带副本；跑的是配置里 `wechat.script` 指的那份）
 
 ---
 
@@ -72,10 +90,10 @@
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| **GPT-SoVITS** | commit `b4570b8`（2026-10-19，API v2 语义流式切分） | `D:\AI_Code\小智机器人\GPT-SoVITS` |
+| **GPT-SoVITS** | 当前实测 commit `59c4468`（见 `docs/REPRODUCE.md`；更早记录是 `b4570b8`） | 自己 clone 到任意位置（例：`<你的目录>\GPT-SoVITS`） |
 | 关键依赖 | `numpy<2.0`、`librosa==0.10.2`、`pytorch-lightning>=2.4`、`gradio<5`、`ffmpeg-python` | 见 `requirements-tts.txt` |
 | API 服务 | `api_v2.py` → `http://127.0.0.1:9880/tts` | 插件启动时自动拉起 + 每 60s 探活 |
-| 零样本参考音 | `D:\AI_Code\小智机器人\GPT-SoVITS\models\yinlang\yinlang.wav`（+ `prompt_text`/`prompt_lang`） | 当前配置用的就是它 |
+| 零样本参考音 | `models\<音色名>\<音色名>.wav`（+ `prompt_text`/`prompt_lang`），路径填进 `voice.ref_audio_path` | 参考文本必须和音频说的一致（`selftest` 会核对） |
 | 训练权重（可选） | `models\sunshine_girl\{sunshine_girl.ckpt, .pth}` | 训练过的音色，换成 `sovits_path`/`gpt_path` |
 | 调用链 | `qq-server` 摇中语音 → `lib/tts.mjs` POST `/tts` → 得 wav → NapCat `record` 段发出 | 失败自动降级纯文字 |
 
@@ -94,8 +112,8 @@
 
 | 组件 | 版本 | 位置 |
 |---|---|---|
-| **RVC（Retrieval-based-Voice-Conversion-WebUI）** | 本机部署（含 realtime VST 变体目录） | `D:\rvc\RVC` |
-| Python | `3.12.0`（venv：`D:\rvc\venv`） | — |
+| **RVC（Retrieval-based-Voice-Conversion-WebUI）** | 自行部署 | 自己 clone 到任意位置（例：`<你的目录>\RVC`） |
+| Python | `3.12.0`（RVC 自己的 venv，路径填进 `rvc.python`） | — |
 | **torch / torchaudio** | `2.7.1+cu128` | CUDA 12.8 |
 | **faiss-cpu** | `1.15.1` | 检索索引 |
 | **librosa** | `0.10.2.post1` | 特征 |
@@ -103,9 +121,9 @@
 | **soundfile** | `0.14.0` | 读写 |
 | **praat-parselmouth** | `0.4.7` | F0 |
 | **yt-dlp** | `2026.10.21` | 取源歌 |
-| **ffmpeg** | `7.1-essentials_build-ghyan`（GPT-SoVITS 自带） | `D:\AI_Code\小智机器人\GPT-SoVITS\runtime\ffmpeg.exe` |
-| **ffprobe** | RVC 自带 | `D:\rvc\bin\ffprobe.exe` |
-| 她的音色模型 | `D:\rvc\RVC\assets\weights\feiyu-rose.pth`（+ `_e50/_e100/_e125/_e150` 各轮次） | v2 40k |
+| **ffmpeg** | `7.1+`（GPT-SoVITS runtime 自带，或系统安装） | 路径填进 `rvc.ffmpeg` / `video.ffmpeg`，或放进 PATH |
+| **ffprobe** | RVC 自带 | 与 ffmpeg 同目录 |
+| 她的音色模型 | RVC `assets\weights\<名字>.pth`（训练产物，各轮次 `_e50/_e100/…`） | v2 40k |
 | 底模 | `assets\pretrained_v2\{f0G40k,f0D40k,f0G48k,f0D48k}.pth` | RVC 预训练 |
 
 产物落在她的工作目录，可直接发 QQ（`sendQQ` 用 NapCat `record` 段）。
@@ -141,7 +159,7 @@
 | 1. 策划 | DeepSeek `deepseek-chat` 出脚本/分镜 | `llm` |
 | 2. 配图 | 硅基 `Qwen-Image-Edit-2509`（锁她的形象）× N 张 | `imageGen` |
 | 3. 旁白 | GPT-SoVITS `/tts` 念旁白（她的音色） | `voice` |
-| 4. 成片 | **ffmpeg** 图片序列 + 音频 → mp4 | `D:\AI_Code\小智机器人\GPT-SoVITS\runtime\ffmpeg.exe` |
+| 4. 成片 | **ffmpeg** 图片序列 + 音频 → mp4 | `video.ffmpeg`（留空则用 `rvc.ffmpeg`，再退到 PATH） |
 | 5. 落地 | `~/.feiyu-ai/douyin-posts/<日期-标题>/`（`img-*.jpg` + `narration.wav` + `video.mp4` + 文案） | — |
 | 6. 发布 | **她不能自己发** —— 成片等你在面板点发布 | 设计如此 |
 
@@ -177,66 +195,48 @@ node tools/feiyu.mjs produce ["主题"]     # 每天有额度（douyin.produce.d
 
 ---
 
-## 十一、安装顺序（照这个走不会卡）
+## 十一、安装顺序（一条命令 + 向导）
 
 ```powershell
-# 0) 前置：DSH 桌面端 + Node 24（DSH 自带）+ Python 3.12 ×3 个 venv
+# 0) 前置：DSH 桌面端 + Node 24（DSH 自带）+ Python 3.12（只有抖音/微信环境需要）
 
-# 1) 插件
-dsh plugin --profile desktop add "link:D:\dsh-feiyu"
+# 1) 装插件（<本仓库路径> 换成你 clone 到的地方）
+dsh plugin --profile desktop add "link:<本仓库路径>"
 #    重启 DSH → 设置里出现「🐟 大肥鱼」
 
-# 2) 最小配置 ~/.dsh/feiyu.config.json
-#    identity / owner.qq / llm.api_key  → 面板里填也行
+# 2) 装本地环境：查缺什么、只装缺的（NapCat / 抖音 / 微信，可重复跑）
+node tools/feiyu.mjs setup --dry-run    # 先看会装什么
+node tools/feiyu.mjs setup
 
-# 3) B站凭据
-#    浏览器 F12 拷贝 SESSDATA/bili_jct/buvid3 → POST /dsh-feiyu/api/cookie
-node tools/feiyu.mjs nav            # 验证登录态
-node tools/feiyu.mjs selftest       # 全量体检
+# 3) 打开面板，首屏「待处理」清单就是剩下的步骤
+#    每条都写着「需要人来做」还是「面板里可一键修复」；向导按平台走「选平台 → 填必填 → 测试 → 启用」
+#    - B站：粘 SESSDATA / bili_jct / buvid3
+#    - QQ：扫码登录 NapCat，再在 onebot11_<QQ号>.json 启用 127.0.0.1:3000
+#    - 抖音：node tools/feiyu.mjs douyin login 扫码
+#    - 微信：先在 PC 版微信客户端登录
+#    - 大脑：填 llm.api_key
 
-# 4) QQ
-#    装 QQNT 9.9.20+ → NapCat 注入（管理员）→ 面板点「启动 QQ 服务」
-#    curl http://127.0.0.1:3000/get_version_info   # 看 4.18.41
+# 4) 复查：命令行与面板同一套探针
+node tools/feiyu.mjs doctor
 
-# 5) 抖音
-D:\social-auto-upload\.venv\Scripts\python.exe douyin_interact.py login
-node tools/feiyu.mjs douyin self     # 记下自己的 sec_uid
-node tools/feiyu.mjs douyin my-videos
-
-# 6) 语音（可选）
-#    GPT-SoVITS 装好 → python api_v2.py（9880）→ 面板「音色」试听
-node tools/feiyu.mjs voice list
-
-# 7) 唱歌（可选）
-#    RVC 装好 → assets/weights 放她的 .pth → 确认 ffmpeg/ffprobe 路径
-node tools/feiyu.mjs sing cover "天黑黑" --dry
-
-# 8) 生图 / 表情包（可选）
-#    硅基 key → imageGen.api_key；参考图 → ~/.feiyu-ai/sticker-ref.jpg
-node tools/feiyu.mjs sticker gen "本鱼饿了" --tag 开心
-
-# 9) 小智 ESP32 通道（可选，需板子）
-#    管理员放行入站 8765（只需一次）：
-#    New-NetFirewallRule -DisplayName "feiyu-esp32" -Direction Inbound -Protocol TCP -LocalPort 8765 -Profile Private -Action Allow
-#    feiyu.config.json 里 esp32.enabled=true（默认已开）→ 重启 DSH
-#    设置页「小智 ESP32 通道」卡片复制 OTA URL（形如 http://192.168.x.x:8765/xiaozhi/ota/）
-#    固件 menuconfig 填 OTA_URL → idf.py build flash monitor
-#    token 首次启动自动生成并写回 feiyu.config.json，面板只显示「已配置」，不显示明文
-
-# 10) 最后开自主行为
-#    面板：完全自由 ON、每日回顾 ON、主动搭话 ON、干跑 OFF
+# 5) 完整体检（真打一次 B站 nav，最长约 90 秒）
+node tools/feiyu.mjs selftest
 ```
+
+可选组件（语音 / 唱歌 / 生图 / 视频 / ESP32）各自的版本与来源见上面第二～九节；装好后 `doctor` 会自动把它们纳入清单，缺路径的条目会直接告诉你配置里该改哪个键。
 
 验证清单（一条条打勾即可）：
 
 ```powershell
+node tools/feiyu.mjs doctor                   # 没有 blocker
+node tools/feiyu.mjs doctor --json            # 机器可读，与面板 /api/doctor 同形状
 node tools/feiyu.mjs selftest                 # 全绿
 curl http://127.0.0.1:8080/health             # napcat.ok=true
 curl http://127.0.0.1:8095/health             # failStreak=0
 curl http://127.0.0.1:8765/xiaozhi/ota/       # ESP32 网关返回 OTA JSON（WS 才校验 Bearer token）
 node tools/feiyu.mjs mem stats                # episodes/facts/lore 都有数
 node tools/feiyu.mjs mem recallall --chat qq:<你的号>   # 跨通道记忆块能装配出来
-npm test                                      # 9 套测试全过
+npm test                                      # 全量套件（缺外部依赖的会标 SKIP 并打印装法）
 ```
 
 ---
@@ -251,10 +251,10 @@ npm test                                      # 9 套测试全过
 | `imageGen.model` | `Qwen/Qwen-Image-Edit-2509`（另有三段兜底：`imageGen.qwen.model` → Pollinations） | 锁形象生图 | 换成纯文生图会丢形象一致性 |
 | `imageGen.refImage` | `~/.feiyu-ai/sticker-ref.jpg` | 根本形象 | 换图 = 换她的长相 |
 | `voice.sovits_url` | `http://127.0.0.1:9880/tts` | 说话 | — |
-| `voice.ref_audio_path` | `D:/AI_Code/小智机器人/GPT-SoVITS/models/yinlang/yinlang.wav` | 零样本参考音 | 换音色 |
+| `voice.ref_audio_path` | 空（自己填） | 零样本参考音 | 换音色 |
 | `voice.prompt_text` | 参考音的原话 | GPT-SoVITS 需要 | 必须与参考音一致 |
-| `rvc.ffmpeg` | `D:/AI_Code/小智机器人/GPT-SoVITS/runtime/ffmpeg.exe` | 翻唱/视频合成 | 换成系统 ffmpeg 也行 |
-| `rvc.python` | `D:/rvc/venv/Scripts/python.exe` | RVC 推理 | — |
+| `rvc.ffmpeg` | 空（自己填） | 翻唱/视频合成 | 换成系统 ffmpeg 也行 |
+| `rvc.python` | 空（自己填） | RVC 推理 | — |
 | `web.proxy` | `http://127.0.0.1:7897` | 生图兜底/上网 | 国内直连会被墙（实测 HTTP 000） |
 
 ---
@@ -283,8 +283,8 @@ npm test                                      # 9 套测试全过
 
 | 目录 | 大小 | 说明 |
 |---|---|---|
-| `D:\AI_Code\小智机器人\GPT-SoVITS` | 数 GB | 含 runtime + 底模 |
-| `D:\rvc` | 数 GB | torch cu128 + 底模 + 她的 .pth |
-| `D:\social-auto-upload` | 数百 MB | patchright + venv |
+| GPT-SoVITS 目录 | 数 GB | 含 runtime + 底模 |
+| RVC 目录 | 数 GB | torch cu128 + 底模 + 她的 .pth |
+| `deps\douyin` | 数百 MB | patchright + venv + 本地 Chromium |
 | `~/.feiyu-ai` | 数十 MB | 记忆 / 表情 / 日记 / 凭据 |
 | `~/.dsh/sessions` | 随聊天增长 | 她的会话（完全自由痕迹） |

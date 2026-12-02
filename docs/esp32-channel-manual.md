@@ -31,7 +31,7 @@
 ### 4.1 启动桌面端
 
 ```powershell
-pwsh -File D:\AI_Code\小智机器人\dsh-feiyu\scripts-esp32\start-dsh.ps1
+pwsh -File <本仓库路径>\scripts-esp32\start-dsh.ps1
 ```
 
 脚本会启动桌面端并等待其就绪；若已在运行，则直接报告状态。桌面端内部端口由程序动态分配，无需手动指定。
@@ -41,7 +41,7 @@ pwsh -File D:\AI_Code\小智机器人\dsh-feiyu\scripts-esp32\start-dsh.ps1
 首次部署时执行一次：
 
 ```powershell
-dsh plugin --profile desktop add "link:D:\AI_Code\小智机器人\dsh-feiyu"
+dsh plugin --profile desktop add "link:<本仓库路径>"
 ```
 
 随后在桌面端的插件页面启用语音输入组件，并等待中文识别模型下载完成。
@@ -49,18 +49,29 @@ dsh plugin --profile desktop add "link:D:\AI_Code\小智机器人\dsh-feiyu"
 ### 4.3 启动语音合成服务
 
 ```powershell
-pwsh -File D:\AI_Code\小智机器人\dsh-feiyu\scripts-esp32\start-sovits.ps1
+pwsh -File <本仓库路径>\scripts-esp32\start-sovits.ps1
 ```
 
 服务默认监听本机 9880 端口。首次启动需要加载模型，通常耗时数十秒。参考音频与对应文本需提前放入 GPT-SoVITS 的模型目录。
 
 ### 4.4 环境自检
 
+先跑插件的诊断与体检，两者与设置面板首屏共用同一份清单：
+
 ```powershell
-pwsh -File D:\AI_Code\小智机器人\dsh-feiyu\scripts-esp32\probe.ps1
+node tools/feiyu.mjs doctor     # 待处理清单；--json 与 GET /api/doctor 同形状
+node tools/feiyu.mjs selftest   # 完整体检（真打一次 B站 nav，最长约 90 秒）
+```
+
+ESP32 链路专用的脚本检查：
+
+```powershell
+pwsh -File <本仓库路径>\scripts-esp32\probe.ps1
 ```
 
 脚本依次检查桌面端是否在线、插件是否已加载、语音合成服务能否完成一次真实合成。退出码含义：0 表示全部通过，1 表示存在失败项，2 表示存在需要人工处理的项。
+
+> 注意：`feiyu doctor` 的命令行版本**不查** ESP32 网关的实时状态（那只有宿主进程知道），它会把 `esp32` 列在 `notProbed` 里明说没查。网关、防火墙、在线设备请看面板首屏或本节的自检脚本。
 
 面板内也可随时自检：在设置面板的「小智 ESP32 通道」卡头点「自检」，依次检查网关、OTA 地址、WebSocket 握手与令牌。设备白名单（`esp32.allowDevices`）可在同一张卡里增删，改动立即生效，无需重启桌面端。
 
@@ -210,30 +221,31 @@ New-NetFirewallRule -DisplayName "feiyu-esp32" -Direction Inbound -Protocol TCP 
 ### 10.1 常用命令
 
 ```powershell
-pwsh -File D:\AI_Code\小智机器人\dsh-feiyu\scripts-esp32\start-dsh.ps1
-pwsh -File D:\AI_Code\小智机器人\dsh-feiyu\scripts-esp32\start-sovits.ps1
-pwsh -File D:\AI_Code\小智机器人\dsh-feiyu\scripts-esp32\probe.ps1
-pwsh -File D:\AI_Code\小智机器人\dsh-feiyu\scripts-esp32\build-firmware.ps1 -IdfPath <ESP-IDF 目录> -Firmware D:\esp32\xiaozhi-esp32 -OtaUrl http://<本机局域网 IP>:8765/xiaozhi/ota/
+pwsh -File <本仓库路径>\scripts-esp32\start-dsh.ps1
+pwsh -File <本仓库路径>\scripts-esp32\start-sovits.ps1
+pwsh -File <本仓库路径>\scripts-esp32\probe.ps1
+node tools/feiyu.mjs doctor
+node tools/feiyu.mjs selftest
+pwsh -File <本仓库路径>\scripts-esp32\build-firmware.ps1 -IdfPath <ESP-IDF 目录> -Firmware <固件克隆目录> -OtaUrl http://<本机局域网 IP>:8765/xiaozhi/ota/
 ```
 
 ### 10.2 文件与目录
 
 | 内容 | 位置 |
 | --- | --- |
-| 插件源码 | `D:\AI_Code\小智机器人\dsh-feiyu` |
+| 插件源码 | `<本仓库路径>` |
 | 运行时配置 | `%USERPROFILE%\.dsh\feiyu.config.json` |
 | 记忆与运行数据 | `%USERPROFILE%\.feiyu-ai\` |
-| 固件源码 | `D:\esp32\xiaozhi-esp32` |
-| 构建、烧录与环境脚本 | `D:\AI_Code\小智机器人\dsh-feiyu\scripts-esp32` |
+| 固件源码 | `<固件克隆目录>`（构建时须为纯 ASCII 路径） |
+| 构建、烧录与环境脚本 | `<本仓库路径>\scripts-esp32` |
 | 串口与构建日志 | `scripts-esp32` 目录下（不纳入版本管理） |
 | 抖音 / 微信 / QQ 网关运行环境 | `deps\`（不入库）：`douyin\{.venv,browsers}`、`wechat\.venv`、`napcat\`；`deps\.cache` 存下载包与 pip 缓存 |
 | NapCat 固定入口 | `D:\NapCat`（junction → `deps\napcat\napcat`，满足上游写死的 `D:/NapCat/...`）；配置/缓存/二维码均在该目录下的 `config\`、`cache\` |
-| 一键安装/修复 | `powershell -ExecutionPolicy Bypass -File scripts\setup-deps.ps1`（幂等；锁定依赖见 `scripts\requirements\`） |
+| 一键安装/修复 | `node tools/feiyu.mjs setup`（幂等，只装缺的；底层是 `scripts\setup-deps.ps1`，锁定依赖见 `scripts\requirements\`） |
 
 ### 10.3 相关文档
 
-- 设计与技术方案：`D:\AI_Code\小智机器人\docs\2026-11-10-esp32-feiyu-channel-design.md`
-- 执行计划：`D:\AI_Code\小智机器人\docs\2026-11-10-esp32-feiyu-channel-plan.md`
 - 语音合成方案对比：`docs/esp32-tts-bench.md`
 - 环境与脚本说明：`scripts-esp32/env.md`
 - 功能与开发说明：仓库根目录 `README.md`
+- 部署与依赖：仓库根目录 `DEPLOY.md`；环境复现：`docs/REPRODUCE.md`
