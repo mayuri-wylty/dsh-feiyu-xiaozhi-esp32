@@ -78,6 +78,7 @@ function FeiyuSection() {
 	const [status, setStatus] = useState(null);
 	const [svc, setSvc] = useState(null);
 	const [selftest, setSelftest] = useState(null);
+	const [doctorKey, setDoctorKey] = useState(0);   // 递增时待处理面板重读 /api/doctor
 	const [softErr, setSoftErr] = useState({});   // /status、/services 读失败的原因（状态条上的红点 + title），不再弹带「点刷新」的 toast
 	const [loading, setLoading] = useState(true);
 	const [busy, setBusy] = useState("");
@@ -120,6 +121,11 @@ function FeiyuSection() {
 		soft("/status", setStatus, "运行状态", "status");
 		soft("/services", (r) => setSvc(r.services || null), "服务", "services");
 		cx.load();
+	};
+	// 首屏刷新：状态点 + 待处理清单一起重读（待处理面板自己也有「↻」）
+	const refreshAll = () => {
+		loadLive();
+		setDoctorKey((k) => k + 1);
 	};
 
 	const load = useCallback(async () => {
@@ -448,11 +454,14 @@ function FeiyuSection() {
 			h("div", { className: "fy-avatar" }, "🐟"),
 			h("div", { className: "fy-h1" }, "大肥鱼 · 私享版")),
 
-		// 状态条（置顶）：5 通道状态点 | 演练·真发 | 体检；ESP32 的开关态直接读 platforms.esp32
+		// 首屏「待处理」：唯一数据源 /api/doctor；无待处理时显示「一切正常」
+		S(h(PendingPanel, { refreshKey: doctorKey, onFixed: loadLive })),
+
+		// 状态条：5 通道状态点 | 演练·真发 | 体检；ESP32 的开关态直接读 platforms.esp32
 		S(h(StatusBar, {
 			raw: cx.raw, platforms: platforms, status: status, selftest: selftest, busy: busy,
 			runSelftest: runSelftest, save: save, setStatus: setStatus,
-			refresh: loadLive, errs: Object.keys(softErr).map((k) => softErr[k]).concat(cx.err ? ["连接状态读取失败：" + cx.err] : []),
+			refresh: refreshAll, errs: Object.keys(softErr).map((k) => softErr[k]).concat(cx.err ? ["连接状态读取失败：" + cx.err] : []),
 		})),
 
 		S(notice ? h("div", { className: "fy-notice" + (notice.err ? " err" : "") }, notice.msg) : null),

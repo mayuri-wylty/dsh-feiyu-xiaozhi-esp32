@@ -207,6 +207,27 @@ export function buildResponses({ conn = 'loggedIn' } = {}) {
       ok: true,
       services: { qq: { running: true, pid: 1234 }, wechat: { running: false, pid: null } },
     },
+    // 首屏待处理清单（T07）：loggedIn 只留一条过期的体检提示；其它连接夹具再带一条 QQ 网关告警
+    '/dsh-feiyu/api/doctor': {
+      ok: true,
+      checkedAt: NOW - 30_000,
+      counts: { blocker: 0, warn: conn === 'loggedIn' ? 0 : 1, info: 1 },
+      entries: [
+        ...(conn === 'loggedIn' ? [] : [{
+          id: 'channel.qq.down', source: 'channels', severity: 'warn',
+          title: 'QQ 通道没在跑', detail: '平台开关开着，但网关进程不在；点「重启 QQ 通道」可重新拉起。',
+          checkedAt: NOW - 30_000, stale: false,
+          fix: { kind: 'auto', label: '重启 QQ 通道', why: '按平台开关把 QQ 进程拉起来。' },
+        }]),
+        {
+          id: 'selftest.stale', source: 'selftest', severity: 'info',
+          title: '体检报告已经过期', detail: '上次体检是 9 天前（selftest.json），之后配置可能改过。',
+          checkedAt: NOW - 30_000, stale: true,
+          fix: { kind: 'manual', label: '重跑体检', why: '面板「体检」按钮（POST /api/selftest）' },
+        },
+      ],
+      fixable: conn === 'loggedIn' ? [] : ['channel.qq.down'],
+    },
     '/dsh-feiyu/api/connections': fx,
     '/dsh-feiyu/api/qq/qrcode': {
       ok: true, exists: !!fx.qq.qr.exists, ageSec: fx.qq.qr.ageSec, expired: !!fx.qq.qr.expired,
