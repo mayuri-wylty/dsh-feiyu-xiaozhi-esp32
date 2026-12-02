@@ -380,6 +380,82 @@ span.fy-mp-id{cursor:default}
   .fy-pending-act{margin-left:0;width:100%}
   .fy-pending-fix,.fy-pending-manual{margin-left:0}
 }
+/* ── T08：配置向导（选平台 → 填必填 → 测试 → 启用）── */
+.fy-wizard{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:12px;
+  border:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 14%,transparent));
+  background:var(--dsw-alias-bg-l1,color-mix(in srgb,currentColor 3%,transparent))}
+.fy-wizard-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.fy-wizard-title{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13px;font-weight:600}
+.fy-wizard-sub{font-size:11.5px;font-weight:400;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-wizard-act{display:flex;align-items:center;gap:8px;margin-left:auto}
+.fy-wizard-tip{font-size:11.5px;line-height:1.55;color:var(--dsw-alias-label-secondary,#8b95a5);overflow-wrap:anywhere}
+.fy-wizard-steps{display:flex;flex-wrap:wrap;gap:6px}
+.fy-wizard-step{font-size:11px;padding:2px 9px;border-radius:999px;white-space:nowrap;
+  border:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 16%,transparent));
+  color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-wizard-step.on{background:#3b6cf6;border-color:#3b6cf6;color:#fff;font-weight:600}
+.fy-wizard-step.done{color:#2e9e5b;border-color:color-mix(in srgb,#2e9e5b 45%,transparent)}
+.fy-wizard-doctor{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:10px;
+  background:var(--dsw-alias-bg-l2,color-mix(in srgb,currentColor 5%,transparent));
+  border:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 10%,transparent))}
+.fy-wizard-doc-head{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
+.fy-wizard-doc-title{font-size:12px;font-weight:600}
+.fy-wizard-doc-counts{font-size:11px;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-wizard-doc-checked{font-size:10.5px;color:var(--dsw-alias-label-tertiary,#98a2b3);white-space:nowrap}
+.fy-wizard-doc-head .fy-btn{margin-left:auto}
+.fy-wizard-doc-empty{font-size:11.5px;color:var(--dsw-alias-label-tertiary,#98a2b3)}
+.fy-wizard-doc-ok{font-size:11.5px;color:#2e9e5b}
+.fy-wizard-doc-item{padding-top:5px}
+.fy-wizard-doc-item+.fy-wizard-doc-item{margin-top:2px;border-top:1px dashed var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 10%,transparent))}
+.fy-wizard-doc-item-head{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
+.fy-wizard-sev{flex:none;font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:999px}
+.fy-wizard-sev.sev-blocker{background:color-mix(in srgb,#c9564d 16%,transparent);color:#c9564d}
+.fy-wizard-sev.sev-warn{background:color-mix(in srgb,#d9a13a 20%,transparent);color:#a9741d}
+.fy-wizard-sev.sev-info{background:var(--dsw-alias-bg-l2,color-mix(in srgb,currentColor 8%,transparent));color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-wizard-doc-item-title{font-size:12px;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.fy-wizard-stale{font-size:10px;color:var(--dsw-alias-label-tertiary,#98a2b3);white-space:nowrap;
+  border:1px dashed var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 20%,transparent));border-radius:5px;padding:0 5px}
+.fy-wizard-fix{margin-left:auto}
+.fy-wizard-manual{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-wizard-doc-detail{margin-top:2px;font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-secondary,#8b95a5);overflow-wrap:anywhere}
+.fy-wizard-note{margin-top:2px;font-size:11.5px;line-height:1.5;overflow-wrap:anywhere}
+.fy-wizard-note.ok{color:#2e9e5b}
+.fy-wizard-note.err{color:#c9564d}
+.fy-wizard-note.pending{color:#a9741d}
+.fy-wizard-note.manual{color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-wizard-body{display:flex;flex-direction:column;gap:8px;min-width:0}
+.fy-wizard-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.fy-wizard-plat{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;
+  background:transparent;border:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 16%,transparent));
+  border-radius:10px;padding:8px 10px;font:inherit;color:inherit;text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
+.fy-wizard-plat:hover{background:var(--dsw-alias-bg-l2,color-mix(in srgb,currentColor 6%,transparent))}
+.fy-wizard-plat.on{border-color:#3b6cf6;box-shadow:inset 0 0 0 1px #3b6cf6}
+.fy-wizard-plat-name{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12.5px;font-weight:600}
+.fy-wizard-plat-state{font-size:10px;font-weight:400;padding:0 6px;border-radius:999px;
+  background:var(--dsw-alias-bg-l2,color-mix(in srgb,currentColor 8%,transparent));color:var(--dsw-alias-label-tertiary,#98a2b3)}
+.fy-wizard-plat-state.on{color:#2e9e5b}
+.fy-wizard-plat-need{font-size:11px;color:var(--dsw-alias-label-secondary,#8b95a5);overflow-wrap:anywhere}
+.fy-wizard-plat-badge{font-size:10.5px;color:#c9564d}
+.fy-wizard-fields{display:flex;flex-direction:column;gap:6px;min-width:0}
+.fy-wizard-field{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-width:0}
+.fy-wizard-field-label{min-width:120px;font-size:12px;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-wizard-field .fy-input{flex:1 1 240px;width:auto;max-width:100%}
+.fy-wizard-field-err{flex-basis:100%;font-size:11px;color:#c9564d;overflow-wrap:anywhere}
+.fy-wizard-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0}
+.fy-wizard-test-note{font-size:12px;line-height:1.5;padding:6px 9px;border-radius:8px;overflow-wrap:anywhere}
+.fy-wizard-test-note.ok{background:color-mix(in srgb,#3fbf6f 12%,transparent);color:#2e9e5b}
+.fy-wizard-test-note.fail{background:color-mix(in srgb,#c9564d 12%,transparent);color:#c9564d}
+.fy-wizard-test-note.skip{background:color-mix(in srgb,#d9a13a 14%,transparent);color:#a9741d}
+.fy-wizard-foot{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding-top:8px;
+  border-top:1px dashed var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 12%,transparent))}
+.fy-wizard-gate{font-size:11.5px;color:var(--dsw-alias-label-secondary,#8b95a5);min-width:0;overflow-wrap:anywhere}
+.fy-wizard-nav{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-left:auto}
+@media (max-width:640px){
+  .fy-wizard-act{margin-left:0;width:100%}
+  .fy-wizard-nav{margin-left:0;width:100%}
+  .fy-wizard-field-label{min-width:0}
+  .fy-wizard-field .fy-input{flex-basis:100%}
+}
 `;
 
 		function useStyles() {
@@ -2924,6 +3000,27 @@ span.fy-mp-id{cursor:default}
 				} finally { setBusy(""); }
 			}, [flash, load]);
 
+			// 向导保存的配置字段（主人 QQ / esp32.publicHost）并进父状态：
+			// 只合并向导写过的键，不整页 load()，避免冲掉主人正在其它卡片里编辑的草稿。
+			const wizardSaved = (patch) => {
+				if (!patch || typeof patch !== "object") return;
+				setCfg((prev) => {
+					const next = section(prev || {}, patch);
+					cfgRef.current = next;
+					return next;
+				});
+				setDraft((prev) => {
+					const next = Object.assign({}, prev || {});
+					if (patch.owner && patch.owner.qq !== undefined) next.ownerQQ = String(patch.owner.qq || "");
+					return next;
+				});
+			};
+			// 向导里的修复成功后：刷新状态点/服务；配置类修复（config.*）要重读配置。
+			const wizardFixed = (id) => {
+				loadLive();
+				if (String(id || "").indexOf("config.") === 0) load();
+			};
+
 			const save = useCallback(async (patch, msg) => {
 				try {
 					await api("/config", { method: "POST", body: JSON.stringify(patch) });
@@ -3047,6 +3144,7 @@ span.fy-mp-id{cursor:default}
 
 			// 平台开关：只发一次 POST /platforms，用响应里的 platforms / services 覆盖本地状态。
 			// 开关即持久（写盘由后端负责）；请求期间锁住该开关防连点，请求失败回滚到点击前的显示值。
+			// 返回 {ok, errors?, error?}：向导第 4 步要据此判断启用是否成功（普通开关忽略返回值）。
 			const togglePlatform = useCallback(async (key, on) => {
 				const label = (PLATFORMS.find((p) => p[0] === key) || [key, key])[1];
 				const prevOn = !(cfg && cfg.platforms && cfg.platforms[key] === false);
@@ -3073,6 +3171,7 @@ span.fy-mp-id{cursor:default}
 					// ok:true 但拉起失败时原因在 errors（开关本身仍算成功，看门狗会退避重试）
 					const errs = r && Array.isArray(r.errors) ? r.errors.filter(Boolean) : [];
 					flash((on ? "已开启：" : "已关闭：") + label + (errs.length ? "（" + errs.join("；") + "）" : ""), errs.length > 0);
+					return { ok: true, errors: errs };
 				} catch (e) {
 					setCfg((prev) => {
 						const next = Object.assign({}, prev || {}, {
@@ -3082,6 +3181,7 @@ span.fy-mp-id{cursor:default}
 						return next;
 					});
 					flash((on ? "开启失败：" : "关闭失败：") + label + "：" + ((e && e.message) || e), true);
+					return { ok: false, error: String((e && e.message) || e) };
 				} finally {
 					setPlatBusy((m) => { const n = Object.assign({}, m); delete n[key]; return n; });
 				}
@@ -3201,6 +3301,17 @@ span.fy-mp-id{cursor:default}
 				// 首屏「待处理」：唯一数据源 /api/doctor；无待处理时显示「一切正常」
 				S(h(PendingPanel, { refreshKey: doctorKey, onFixed: loadLive })),
 
+				// 配置向导：挂在待处理清单下方，不替换清单；收起时只有一行入口。
+				// 第 4 步复用 togglePlatform 的启用开关；修复结果只认向导自己的重新检查。
+				S(h(WizardPanel, {
+					config: cfg, platforms: platforms, refreshKey: doctorKey,
+					enablePlatform: (key) => togglePlatform(key, true),
+					onConfigSaved: wizardSaved, onFixed: wizardFixed, onChanged: refreshAll,
+					onReloadConnections: cx.load,
+					login: cx.login, qq: cx.raw && cx.raw.qq, wechat: cx.raw && cx.raw.wechat,
+					onLoginStart: () => cx.flow.start(), onLoginCancel: () => cx.flow.cancel(),
+				})),
+
 				// 状态条：5 通道状态点 | 演练·真发 | 体检；ESP32 的开关态直接读 platforms.esp32
 				S(h(StatusBar, {
 					raw: cx.raw, platforms: platforms, status: status, selftest: selftest, busy: busy,
@@ -3279,6 +3390,766 @@ span.fy-mp-id{cursor:default}
 				label: () => "大肥鱼 · 记忆",
 			}, MemorySection));
 		}
+
+		// ===== WizardPanel =====
+		// 配置向导（T08）：选平台 → 填必填 → 测试 → 启用。挂在首屏待处理清单下方，
+		// 不替换 T07 的清单；收起时只是一行入口。
+		//
+		// 与医生（T05）的契约（别改）：
+		//   · 每一步都展示与本平台相关的 /api/doctor 条目；
+		//   · 修复只发 POST /api/doctor/fix，随后**重新 GET /api/doctor**；
+		//   · 只有重新检查后条目确实消失，才认为修好了、才允许「下一步」。
+		//     fix 响应里的 verified / ok 不作为判据（409 与「撒谎的 200」都要能识别）。
+		//   · 失败一律保留已填内容：平台、表单、测试结果与步骤都不整页重置。
+		const WIZARD_STEP_KEYS = ["platform", "fields", "test", "enable"];
+
+		function wizardLabelOf(platform) {
+			const p = wizardPlatform(platform);
+			return p ? p.label : String(platform || "");
+		}
+
+		function WizardPanel(props) {
+			const [open, setOpen] = useState(false);
+			const [step, setStep] = useState(0);
+			const [platform, setPlatform] = useState("");
+			const [form, setForm] = useState(() => wizardSeedForm(props.config));
+			const [formErr, setFormErr] = useState({});
+			const [stepNote, setStepNote] = useState(null);
+			const [test, setTest] = useState(null);
+			const [testBusy, setTestBusy] = useState(false);
+			const [enabled, setEnabled] = useState(false);
+			const [enableNote, setEnableNote] = useState(null);
+			const [busy, setBusy] = useState("");
+			const [doc, setDoc] = useState(null);
+			const [docErr, setDocErr] = useState("");
+			const [docLoading, setDocLoading] = useState(false);
+			const [patched, setPatched] = useState({});
+			const [fixBusy, setFixBusy] = useState("");
+			const [fixNotes, setFixNotes] = useState({});
+			const [docNote, setDocNote] = useState(null);
+			const alive = useRef(true);
+			const docSeq = useRef(0);
+
+			const platformOn = (key) => !(props.platforms && props.platforms[key] === false);
+
+			// 只认最后一次请求的结果：状态条「↻」与向导自己的「↻」可能同时触发。
+			const loadDoctor = useCallback(async () => {
+				const my = ++docSeq.current;
+				setDocLoading(true);
+				try {
+					// allowNotOk：有 blocker 时后端回 200 {ok:false}，不能当成请求失败（同 T07）。
+					const j = await api("/doctor", undefined, { allowNotOk: true });
+					if (!alive.current) return null;
+					const snap = j && typeof j === "object" ? j : {};
+					// 被更新的请求取代：不覆盖界面状态，但把这次结果交回调用方
+					// （修复后的判定需要「修复之后」的证据，不能被一次并发的刷新吞掉）。
+					if (my !== docSeq.current) return snap;
+					setDoc(snap);
+					setDocErr("");
+					setPatched({});
+					return snap;
+				} catch (e) {
+					if (!alive.current || my !== docSeq.current) return null;
+					setDocErr(String((e && e.message) || e));
+					return null;
+				} finally {
+					if (alive.current && my === docSeq.current) setDocLoading(false);
+				}
+			}, []);
+
+			useEffect(() => {
+				alive.current = true;
+				if (open) loadDoctor();
+				return () => { alive.current = false; };
+			}, [open, props.refreshKey, loadDoctor]);
+
+			const resetRun = () => {
+				setStep(0);
+				setTest(null);
+				setTestBusy(false);
+				setEnabled(false);
+				setEnableNote(null);
+				setStepNote(null);
+				setFormErr({});
+				setDocNote(null);
+				setFixNotes({});
+			};
+
+			// 选平台只选中、不自动前进：第 0 步的「下一步」和阻断项门槛保持同一套语义
+			// （有阻断项时不能进入第 2 步）。点卡片即选中，再点「下一步」。
+			const selectPlatform = (key) => {
+				if (!key) return;
+				if (key !== platform) {
+					setTest(null);
+					setEnabled(false);
+					setEnableNote(null);
+					setStepNote(null);
+					setFormErr({});
+				}
+				setPlatform(key);
+			};
+
+			const onField = (key, value) => {
+				setForm((prev) => Object.assign({}, prev || {}, { [key]: value }));
+				setFormErr((prev) => {
+					if (!prev || prev[key] === undefined) return prev || {};
+					const next = Object.assign({}, prev);
+					delete next[key];
+					return next;
+				});
+				setTest(null);   // 配置变了，上一次测试结果作废
+				setStepNote(null);
+			};
+
+			// 第 2 步的「保存并下一步」：校验 → 落盘（/cookie 或 /config）→ 才前进。
+			// 失败留在原步骤，form 一动不动。
+			const saveFields = async () => {
+				const v = wizardValidate(platform, form);
+				if (!v.ok) {
+					setFormErr(v.errors);
+					setStepNote({ kind: "err", text: "还有必填项没填对，已填内容都保留着。" });
+					return;
+				}
+				setFormErr({});
+				setBusy("fields");
+				setStepNote(null);
+				try {
+					if (platform === "bilibili") {
+						await api("/cookie", {
+							method: "POST",
+							body: JSON.stringify({
+								sessdata: String(form.biliSessdata || "").trim(),
+								bili_jct: String(form.biliJct || "").trim(),
+								buvid3: String(form.biliBuvid3 || "").trim(),
+							}),
+						});
+						// 保存成功后清空密码框（不回显）；失败路径不会走到这里，已填内容保留。
+						setForm((prev) => Object.assign({}, prev || {}, { biliSessdata: "", biliJct: "", biliBuvid3: "" }));
+						if (props.onReloadConnections) props.onReloadConnections();
+					} else if (platform === "qq") {
+						const patch = { owner: { qq: String(form.ownerQQ || "").trim() } };
+						await api("/config", { method: "POST", body: JSON.stringify(patch) });
+						if (props.onConfigSaved) props.onConfigSaved(patch);
+					} else if (platform === "esp32") {
+						const host = String(form.espHost || "").trim();
+						if (host) {
+							const patch = { esp32: { publicHost: host } };
+							await api("/config", { method: "POST", body: JSON.stringify(patch) });
+							if (props.onConfigSaved) props.onConfigSaved(patch);
+						}
+					}
+					setTest(null);
+					setStep(2);
+				} catch (e) {
+					setStepNote({ kind: "err", text: "保存失败：" + String((e && e.message) || e) + "（已填内容已保留）" });
+				} finally {
+					setBusy("");
+				}
+			};
+
+			const runTest = async (assumeOn) => {
+				if (!platform) return;
+				const spec = wizardTestRequest(platform);
+				if (!spec) return;
+				setTestBusy(true);
+				setTest(null);
+				let status = 0;
+				let data = {};
+				try {
+					data = await api(spec.path, spec.init, { allowNotOk: true });
+					status = 200;
+				} catch (e) {
+					status = Number(e && e.status) || 0;
+					data = { ok: false, error: String((e && e.message) || e) };
+				}
+				const on = assumeOn === true ? true : platformOn(platform);
+				setTest(Object.assign({ at: Date.now() }, wizardTestVerdict(platform, status, data, { platformOn: on })));
+				setTestBusy(false);
+				if (props.onReloadConnections && (platform === "qq" || platform === "wechat" || platform === "bilibili")) {
+					props.onReloadConnections();
+				}
+			};
+
+			const enable = async () => {
+				if (!platform) return;
+				setBusy("enable");
+				setEnableNote(null);
+				let r;
+				try {
+					r = await props.enablePlatform(platform);
+				} catch (e) {
+					r = { ok: false, error: String((e && e.message) || e) };
+				}
+				setBusy("");
+				if (!r || r.ok === false) {
+					const why = r && (r.error || (Array.isArray(r.errors) && r.errors.join("；")));
+					setEnableNote({ kind: "err", text: "启用失败：" + String(why || "未知错误") });
+					return;
+				}
+				setEnabled(true);
+				const errs = r.errors && r.errors.length ? "（" + r.errors.join("；") + "）" : "";
+				setEnableNote({ kind: errs ? "pending" : "ok", text: "已启用 " + wizardLabelOf(platform) + errs });
+				await loadDoctor();
+				if (props.onChanged) props.onChanged();
+				// 启用后自动复测；assumeOn 因为 props.platforms 这一刻可能还是旧值。
+				await runTest(true);
+			};
+
+			// 修复：只认重新 GET /doctor 的结果。409 / 400 / 202 / manual 原样回报。
+			const fix = async (id) => {
+				setFixBusy(id);
+				setDocNote(null);
+				setFixNotes((prev) => {
+					if (!prev || prev[id] === undefined) return prev || {};
+					const next = Object.assign({}, prev);
+					delete next[id];
+					return next;
+				});
+				const r = await postDoctorFix(id);
+				const receipt = fixReceipt(r.status, r.data);
+				if (receipt.kind === "ok") {
+					const snap = await loadDoctor();
+					const still = !!(snap && Array.isArray(snap.entries) && snap.entries.some((e) => e && e.id === id));
+					if (!snap) {
+						setFixNotes((prev) => Object.assign({}, prev, { [id]: { kind: "err", text: "修复已执行，但重新检查失败；条目先按未修复显示" } }));
+					} else if (still) {
+						// 修复接口说通过了，重新检查却还在 —— 以重新检查为准。
+						setFixNotes((prev) => Object.assign({}, prev, { [id]: { kind: "err", text: "修复接口回报已通过，但重新检查后条目仍在（以重新检查为准）" } }));
+					} else {
+						setDocNote({ kind: "ok", text: "已修复，重新检查通过" });
+						if (props.onFixed) props.onFixed(id);
+					}
+				} else {
+					setFixNotes((prev) => Object.assign({}, prev, { [id]: { kind: receipt.kind, text: receipt.text } }));
+					if (receipt.entry) setPatched((prev) => Object.assign({}, prev, { [receipt.entry.id || id]: receipt.entry }));
+				}
+				setFixBusy("");
+			};
+
+			const finish = () => {
+				setOpen(false);
+				resetRun();
+				if (props.onChanged) props.onChanged();
+			};
+
+			const rawEntries = doc && Array.isArray(doc.entries)
+				? doc.entries.filter((e) => e && typeof e === "object" && e.id)
+				: [];
+			const allEntries = rawEntries.map((e) => (patched[e.id] ? patched[e.id] : e));
+			const entries = wizardEntriesFor(allEntries, platform);
+			const blockers = wizardBlockersFor(allEntries, platform);
+			const blockerCounts = {};
+			for (const p of WIZARD_PLATFORMS) blockerCounts[p.key] = wizardBlockersFor(allEntries, p.key).length;
+
+			const gate = blockers.length
+				? "先处理上面的 " + blockers.length + " 个阻断项"
+				: step === 0 && !platform
+					? "点一个平台选中，再点「下一步」"
+					: step === 2 && !wizardTestPassed(test)
+						? (test ? "测试未通过，修好后重测" : "先点「测试连接」")
+						: step === 3 && !enabled
+							? "启用后完成"
+							: "";
+
+			const nextLabel = step === 1 ? "保存并下一步" : step === 2 ? "下一步：启用" : "下一步";
+			const canNext = !gate && !(step === 1 && busy === "fields");
+
+			let body = null;
+			if (step === 0) {
+				body = h(WizardStepPlatform, {
+					platform: platform, platforms: props.platforms, blockerCounts: blockerCounts,
+					onSelect: selectPlatform,
+				});
+			} else if (step === 1) {
+				body = h(WizardStepFields, {
+					platform: platform, form: form, errors: formErr, onField: onField,
+					login: props.login, qq: props.qq, wechat: props.wechat,
+					onLoginStart: props.onLoginStart, onLoginCancel: props.onLoginCancel,
+					onReloadConn: props.onReloadConnections,
+				});
+			} else if (step === 2) {
+				body = h(WizardStepTest, {
+					platform: platform, test: test, busy: testBusy, platformOn: platformOn(platform),
+					onTest: () => runTest(false),
+				});
+			} else {
+				body = h(WizardStepEnable, {
+					platform: platform, platformOn: platformOn(platform), enabled: enabled,
+					busy: busy === "enable", test: test, testBusy: testBusy, note: enableNote,
+					blocked: blockers.length > 0,
+					onEnable: enable, onTest: () => runTest(true),
+				});
+			}
+
+			const stepChips = WIZARD_STEPS.map((label, i) => h("span", {
+				key: WIZARD_STEP_KEYS[i],
+				className: "fy-wizard-step" + (i === step ? " on" : "") + (i < step ? " done" : ""),
+				"data-step": i,
+			}, (i + 1) + ". " + label));
+
+			return h("section", { className: "fy-wizard", "data-wizard": open ? "open" : "closed", "data-step": open ? step : undefined },
+				h("div", { className: "fy-wizard-head" },
+					h("div", { className: "fy-wizard-title" }, "配置向导",
+						open && platform ? h("span", { className: "fy-wizard-sub" }, " · " + wizardLabelOf(platform)) : null),
+					h("div", { className: "fy-wizard-act" },
+						open
+							? h("button", { type: "button", className: "fy-btn fy-icon-btn", title: "收起向导", "aria-label": "收起向导", onClick: () => setOpen(false) }, "✕")
+							: h("button", { type: "button", className: "fy-btn primary", onClick: () => setOpen(true) }, "按向导配置"))),
+				!open ? h("div", { className: "fy-wizard-tip" }, "按四步配置一个平台：选平台 → 填必填 → 测试 → 启用。每一步都会列出医生发现的相关条目，可就地修复。") : null,
+				open ? h("div", { className: "fy-wizard-steps", role: "list" }, stepChips) : null,
+				open
+					? h(WizardDoctor, {
+						entries: entries, loading: docLoading, err: docErr, checkedAt: doc && doc.checkedAt,
+						fixable: doc && Array.isArray(doc.fixable) ? doc.fixable : [],
+						busyId: fixBusy, notes: fixNotes, note: docNote,
+						onFix: fix, onReload: loadDoctor,
+					})
+					: null,
+				open ? body : null,
+				open && stepNote ? h("div", { className: "fy-wizard-note " + stepNote.kind, role: "status", "aria-live": "polite" }, stepNote.text) : null,
+				open
+					? h("div", { className: "fy-wizard-foot" },
+						h("span", { className: "fy-wizard-gate" }, gate),
+						h("div", { className: "fy-wizard-nav" },
+							step > 0 ? h("button", { type: "button", className: "fy-btn", onClick: () => setStep(step - 1) }, "上一步") : null,
+							step < 3
+								? h("button", {
+									type: "button", className: "fy-btn primary", disabled: !canNext,
+									title: gate || undefined,
+									onClick: () => {
+										if (step === 0) setStep(1);
+										else if (step === 1) return saveFields();
+										else if (step === 2) setStep(3);
+										return undefined;
+									},
+								}, nextLabel)
+								: enabled
+									? h("button", { type: "button", className: "fy-btn primary", onClick: finish }, "完成")
+									: null))
+					: null);
+		}
+
+		// 测试注册表（见 00-shell.js）。
+		__test.WizardPanel = WizardPanel;
+
+		// ── 配置向导（T08）：平台元数据与纯函数 ─────────────────────────────
+		// 四步固定：选平台 → 填必填 → 测试 → 启用。本文件只放数据与纯函数，
+		// 方便 __test 直接断言；界面在 62-pane-wizard.js 与同目录的步骤片段里。
+		//
+		// 与诊断的关系（T05 契约）：向导每一步都列出与本平台相关的医生条目；
+		// 修复按钮只触发 POST /api/doctor/fix，成不成一律以**重新 GET /api/doctor**
+		// 的结果为准 —— fix 响应里的 verified / ok 不作为「条目已消失」的依据。
+
+		const WIZARD_STEPS = ["选平台", "填必填", "测试", "启用"];
+
+		const WIZARD_PLATFORMS = [
+			{
+				key: "bilibili", label: "B站",
+				need: "Cookie（SESSDATA / bili_jct）",
+				tip: "Cookie 从浏览器登录 B站 后的开发者工具里复制；保存后输入框会清空，不会回显。",
+			},
+			{
+				key: "douyin", label: "抖音",
+				need: "扫码登录",
+				tip: "点「扫码登录」会弹出 Chrome；在手机上确认后这里会显示已登录。",
+			},
+			{
+				key: "qq", label: "QQ",
+				need: "主人 QQ 号 + QQ 网关登录",
+				tip: "主人 QQ 号用来认人和发闹钟。网关没起时，先用 QQ 卡头的「安装并启动 QQ 网关」。",
+			},
+			{
+				key: "wechat", label: "微信",
+				need: "微信客户端已登录",
+				tip: "微信没有要填的配置；确认这台电脑上的微信客户端已登录。",
+			},
+			{
+				key: "esp32", label: "小智 ESP32",
+				need: "局域网地址（可留空自动探测）",
+				tip: "局域网地址留空时网关会自动探测；医生提示设备连不上时再填这台电脑的局域网 IP。",
+			},
+		];
+
+		const wizardPlatform = (key) => WIZARD_PLATFORMS.find((p) => p.key === key) || null;
+
+		// 平台相关的医生条目：带 platform 标记的只属于该平台；按 id 前缀兜底；
+		// 其余（config.* / dataDir.* / deps.* / selftest.* / doctor.probe.*）对所有平台都相关。
+		// platform 为空（还没选平台）时只返回全局条目：某个平台自己的阻断项不该拦住别人。
+		function wizardEntryRelevant(entry, platform) {
+			if (!entry || !entry.id) return false;
+			const id = String(entry.id);
+			const tagged = entry.platform ? String(entry.platform) : "";
+			if (tagged) return tagged === platform;
+			if (!platform) return true;
+			if (id.startsWith("bilibili.")) return platform === "bilibili";
+			if (id.startsWith("channel.")) {
+				const parts = id.split(".");
+				return parts.length >= 2 && parts[1] === platform;
+			}
+			if (id.startsWith("esp32.")) return platform === "esp32";
+			return true;
+		}
+
+		// 当前步骤要展示的条目（保持医生给的顺序）。
+		function wizardEntriesFor(entries, platform) {
+			return (Array.isArray(entries) ? entries : []).filter((e) => e && e.id && wizardEntryRelevant(e, platform));
+		}
+
+		// 真正拦住「下一步」的只有 blocker。warn/info 照常展示，但不挡路。
+		function wizardBlockersFor(entries, platform) {
+			return wizardEntriesFor(entries, platform).filter((e) => e.severity === "blocker");
+		}
+
+		// 必填校验：只校验本平台表单里的字段，返回 {ok, errors}；errors 的键与 form 的键一致。
+		function wizardValidate(platform, form) {
+			const f = form && typeof form === "object" ? form : {};
+			const errors = {};
+			if (platform === "bilibili") {
+				if (!String(f.biliSessdata || "").trim()) errors.biliSessdata = "SESSDATA 是必填项";
+				if (!String(f.biliJct || "").trim()) errors.biliJct = "bili_jct 是必填项";
+			} else if (platform === "qq") {
+				const qq = String(f.ownerQQ || "").trim();
+				if (!qq) errors.ownerQQ = "主人 QQ 号是必填项";
+				else if (!/^\d{5,12}$/.test(qq)) errors.ownerQQ = "QQ 号应为 5–12 位数字";
+			} else if (platform === "esp32") {
+				const host = String(f.espHost || "").trim();
+				if (host) {
+					if (/^(127\.|localhost$|\[?::1\]?$)/i.test(host)) errors.espHost = "不能填本机回环地址，设备访问不到";
+					else if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) errors.espHost = "请填 IPv4 地址（如 192.168.1.10），或留空自动探测";
+				}
+			}
+			return { ok: Object.keys(errors).length === 0, errors };
+		}
+
+		// 表单初值：只从配置里带出非敏感字段；B站 cookie 永远不回填。
+		function wizardSeedForm(cfg) {
+			const c = cfg && typeof cfg === "object" ? cfg : {};
+			return {
+				biliSessdata: "",
+				biliJct: "",
+				biliBuvid3: "",
+				ownerQQ: String((c.owner && c.owner.qq) || ""),
+				espHost: String((c.esp32 && c.esp32.publicHost) || ""),
+			};
+		}
+
+		// 「测试」这一步请求哪个接口。bilibili / douyin / qq 走连接中心的一次性探测；
+		// 微信与 ESP32 没有 check 目标，读各自的实时快照。
+		function wizardTestRequest(platform) {
+			if (platform === "bilibili" || platform === "douyin" || platform === "qq") {
+				return { path: "/connections/check", init: { method: "POST", body: JSON.stringify({ target: platform }) } };
+			}
+			if (platform === "wechat") return { path: "/connections", init: undefined };
+			if (platform === "esp32") return { path: "/esp32/status", init: undefined };
+			return null;
+		}
+
+		const WIZARD_LOOPBACK = ["127.0.0.1", "localhost", "::1", "[::1]", ""];
+
+		// 把一次测试请求翻译成 {kind: ok|fail|skip, text}。
+		// skip 只用于「平台启用开关还关着，服务根本不会启动」的微信 / ESP32：
+		// 这时不是配置错了，而是还没到能测的时候；第 4 步启用后会自动复测。
+		function wizardTestVerdict(platform, status, data, opts) {
+			const d = data && typeof data === "object" ? data : {};
+			const on = !(opts && opts.platformOn === false);
+			if (status === 0) return { kind: "fail", text: "测试请求失败：" + String(d.error || "网络错误") };
+			if (platform === "wechat") {
+				if (!on) return { kind: "skip", text: "平台启用开关还关着，微信服务不会启动；先完成第 4 步启用，再回来测试。" };
+				if (status >= 400) return { kind: "fail", text: "读取连接状态失败：" + String(d.error || ("HTTP " + status)) };
+				const alive = !!(d.wechat && d.wechat.alive);
+				return alive
+					? { kind: "ok", text: "微信服务在运行（心跳正常）" }
+					: { kind: "fail", text: "微信服务没在运行：确认微信客户端已登录，然后到待处理清单重启微信通道。" };
+			}
+			if (platform === "esp32") {
+				if (!on) return { kind: "skip", text: "平台启用开关还关着，网关不会启动；先完成第 4 步启用，再回来测试。" };
+				if (status >= 400) return { kind: "fail", text: "读取网关状态失败：" + String(d.error || ("HTTP " + status)) };
+				if (d.running !== true) return { kind: "fail", text: "网关没在运行：到待处理清单点「重启 ESP32 网关」，或检查端口是否被占用。" };
+				if (d.tokenSet !== true) return { kind: "fail", text: "网关还没生成接入令牌：到待处理清单点「生成接入令牌」。" };
+				const host = String(d.publicHost || "").trim();
+				if (WIZARD_LOOPBACK.indexOf(host) >= 0) {
+					return { kind: "fail", text: "网关对外地址是本机回环，设备访问不到；回「填必填」填这台电脑的局域网 IP。" };
+				}
+				return { kind: "ok", text: "网关在运行，令牌已配置，对外地址 " + host };
+			}
+			if (status >= 400 || d.ok === false) {
+				return { kind: "fail", text: "测试失败：" + String(d.error || ("HTTP " + status)) };
+			}
+			const r = d.result && typeof d.result === "object" ? d.result : {};
+			if (platform === "bilibili") {
+				if (r.loggedIn === true) return { kind: "ok", text: "B站已登录" + (r.name ? "：" + r.name : "") };
+				return { kind: "fail", text: "B站未登录：" + String(r.error || "cookie 可能已失效，重新填一次") };
+			}
+			if (platform === "douyin") {
+				if (r.loggedIn === true) return { kind: "ok", text: "抖音已登录" + (r.nickname ? "：" + r.nickname : "") };
+				return { kind: "fail", text: "抖音未登录：" + String(r.error || "回「填必填」点「扫码登录」") };
+			}
+			if (platform === "qq") {
+				const gw = r.gateway && typeof r.gateway === "object" ? r.gateway : {};
+				if (gw.ok !== true) return { kind: "fail", text: "QQ 网关没在监听：" + String(r.error || "先用 QQ 卡头的「安装并启动 QQ 网关」") };
+				if (r.loggedIn !== true) return { kind: "fail", text: "网关在线但没登录：" + String(r.error || "在 QQ 卡扫码登录") };
+				return { kind: "ok", text: "QQ 网关在线，已登录" + (r.nickname ? "：" + r.nickname : "") };
+			}
+			return { kind: "fail", text: "未知平台：" + String(platform || "") };
+		}
+
+		// 测试失败 / 通过 / 跳过能否进入「启用」：只有失败挡路。
+		const wizardTestPassed = (t) => !!(t && (t.kind === "ok" || t.kind === "skip"));
+
+		// 测试步骤的提示文案（放在按钮旁边，说明这一测会做什么）。
+		function wizardTestHint(platform) {
+			if (platform === "douyin") return "抖音检测会启动 Chrome 读取登录态，约 10 秒。";
+			if (platform === "qq") return "会查询 QQ 网关的登录状态（NapCat 必须已启动）。";
+			if (platform === "bilibili") return "会带着已保存的 cookie 请求 B站 接口，确认登录是否有效。";
+			if (platform === "wechat") return "读取微信服务的心跳；服务刚启用时可能要等几秒。";
+			if (platform === "esp32") return "读取网关状态、令牌与对外地址；网关没跑时先在待处理清单里修。";
+			return "";
+		}
+
+		// 测试注册表（见 00-shell.js）。
+		__test.WIZARD_STEPS = WIZARD_STEPS;
+		__test.WIZARD_PLATFORMS = WIZARD_PLATFORMS;
+		__test.wizardPlatform = wizardPlatform;
+		__test.wizardEntryRelevant = wizardEntryRelevant;
+		__test.wizardEntriesFor = wizardEntriesFor;
+		__test.wizardBlockersFor = wizardBlockersFor;
+		__test.wizardValidate = wizardValidate;
+		__test.wizardSeedForm = wizardSeedForm;
+		__test.wizardTestRequest = wizardTestRequest;
+		__test.wizardTestVerdict = wizardTestVerdict;
+		__test.wizardTestPassed = wizardTestPassed;
+
+		// ── 配置向导 · 第 1 步：选平台 ────────────────────────────────────────
+		// 平台卡片显示当前启用状态与该平台的阻断项数量；选中的卡片高亮。
+		function WizardStepPlatform(props) {
+			const counts = props.blockerCounts && typeof props.blockerCounts === "object" ? props.blockerCounts : {};
+			return h("div", { className: "fy-wizard-body" },
+				h("div", { className: "fy-wizard-tip" }, "选一个平台开始。已经配好的平台也可以重走一遍检查。"),
+				h("div", { className: "fy-wizard-grid" },
+					WIZARD_PLATFORMS.map((p) => {
+						const on = !(props.platforms && props.platforms[p.key] === false);
+						const n = Number(counts[p.key] || 0);
+						return h("button", {
+							type: "button", key: p.key, "data-platform": p.key,
+							className: "fy-wizard-plat" + (props.platform === p.key ? " on" : ""),
+							"aria-pressed": props.platform === p.key ? "true" : "false",
+							onClick: () => props.onSelect(p.key),
+						},
+							h("span", { className: "fy-wizard-plat-name" }, p.label,
+								h("span", { className: "fy-wizard-plat-state" + (on ? " on" : "") }, on ? "已启用" : "未启用")),
+							h("span", { className: "fy-wizard-plat-need" }, "需要：" + p.need),
+							n ? h("span", { className: "fy-wizard-plat-badge" }, "阻断 " + n) : null);
+					})));
+		}
+
+		__test.WizardStepPlatform = WizardStepPlatform;
+
+		// ── 配置向导 · 第 2 步：填必填 ────────────────────────────────────────
+		// 每个平台只收它真正需要的那几个字段；校验失败时错误挂在对应输入框下，
+		// 已填内容保留（父组件的 form 状态不重置）。
+		const WIZARD_LOGIN_TEXT = {
+			idle: "未登录",
+			waiting: "等待扫码",
+			ok: "已登录",
+			timeout: "扫码超时",
+			error: "登录失败",
+		};
+
+		function WizardStepFields(props) {
+			const p = wizardPlatform(props.platform) || { key: props.platform, label: props.platform || "", tip: "" };
+			const form = props.form && typeof props.form === "object" ? props.form : {};
+			const err = props.errors && typeof props.errors === "object" ? props.errors : {};
+
+			const field = (key, label, opts) => {
+				const o = opts || {};
+				return h("label", { className: "fy-wizard-field", key: key },
+					h("span", { className: "fy-wizard-field-label" }, label),
+					h("input", {
+						className: "fy-input fy-w-md" + (err[key] ? " fy-input-err" : ""),
+						type: o.type || "text",
+						autoComplete: "off",
+						inputMode: o.inputMode,
+						placeholder: o.placeholder || "",
+						"aria-label": o.aria || label,
+						value: form[key] == null ? "" : form[key],
+						onChange: (e) => props.onField(key, e.target.value),
+					}),
+					err[key] ? h("span", { className: "fy-wizard-field-err", role: "alert" }, err[key]) : null);
+			};
+
+			let body = null;
+			if (p.key === "bilibili") {
+				body = h("div", { className: "fy-wizard-fields" },
+					field("biliSessdata", "SESSDATA（必填）", { type: "password", placeholder: "SESSDATA", aria: "SESSDATA" }),
+					field("biliJct", "bili_jct（必填）", { type: "password", placeholder: "bili_jct", aria: "bili_jct" }),
+					field("biliBuvid3", "buvid3（可选）", { type: "password", placeholder: "buvid3", aria: "buvid3" }));
+			} else if (p.key === "qq") {
+				body = h("div", { className: "fy-wizard-fields" },
+					field("ownerQQ", "主人 QQ 号（必填）", { inputMode: "numeric", placeholder: "123456789", aria: "主人 QQ 号" }),
+					h("div", { className: "fy-wizard-row" },
+						h("span", { className: "fy-wizard-tip" }, "当前网关：" + qqState(props.qq)),
+						h("button", { type: "button", className: "fy-btn", onClick: props.onReloadConn }, "刷新状态")));
+			} else if (p.key === "esp32") {
+				body = h("div", { className: "fy-wizard-fields" },
+					field("espHost", "局域网地址（可留空）", { placeholder: "留空自动探测，如 192.168.1.10", aria: "局域网地址" }),
+					h("div", { className: "fy-wizard-tip" }, "令牌由网关自动生成，不需要手填；面板只显示「已配置 / 未配置」。"));
+			} else if (p.key === "douyin") {
+				const login = props.login && typeof props.login === "object" ? props.login : {};
+				const state = WIZARD_LOGIN_TEXT[login.state] ? login.state : "idle";
+				const detail = state === "waiting" && login.remainingSec != null
+					? "（剩余 " + login.remainingSec + " 秒）"
+					: state === "error" && login.error ? "：" + login.error : "";
+				body = h("div", { className: "fy-wizard-fields" },
+					h("div", { className: "fy-wizard-row" },
+						h("span", { className: "fy-wizard-tip" }, "当前登录状态：" + WIZARD_LOGIN_TEXT[state] + detail),
+						state === "waiting"
+							? h("button", { type: "button", className: "fy-btn", onClick: props.onLoginCancel }, "取消扫码")
+							: h("button", { type: "button", className: "fy-btn primary", onClick: props.onLoginStart }, "扫码登录"),
+						h("button", { type: "button", className: "fy-btn", onClick: props.onReloadConn }, "刷新状态")));
+			} else if (p.key === "wechat") {
+				body = h("div", { className: "fy-wizard-fields" },
+					h("div", { className: "fy-wizard-row" },
+						h("span", { className: "fy-wizard-tip" }, "微信服务：" + wechatState(props.wechat)),
+						h("button", { type: "button", className: "fy-btn", onClick: props.onReloadConn }, "刷新状态")));
+			}
+
+			return h("div", { className: "fy-wizard-body" },
+				body,
+				p.tip ? h("div", { className: "fy-wizard-tip" }, p.tip) : null);
+		}
+
+		// QQ 网关摘要（cx.raw.qq 的形状见 lib/connections-qq.js 的 probe）。
+		function qqState(qq) {
+			const q = qq && typeof qq === "object" ? qq : {};
+			const gw = q.gateway && typeof q.gateway === "object" ? q.gateway : {};
+			if (!gw.ok) return "网关未启动" + (q.error ? "（" + q.error + "）" : "");
+			if (q.loggedIn === true) return "网关在线，已登录" + (q.nickname ? "：" + q.nickname : "");
+			if (q.loggedIn === false) return "网关在线，未登录" + (q.error ? "（" + q.error + "）" : "");
+			return "网关在线，登录状态未知";
+		}
+
+		function wechatState(wx) {
+			const w = wx && typeof wx === "object" ? wx : {};
+			if (w.alive) return "在运行（心跳 " + (w.ageSec != null ? w.ageSec + " 秒前" : "正常") + "）";
+			return "没在运行";
+		}
+
+		__test.WizardStepFields = WizardStepFields;
+		__test.qqState = qqState;
+		__test.wechatState = wechatState;
+
+		// ── 配置向导 · 第 3 步：测试 ──────────────────────────────────────────
+		// 测试结果只来自一次真实请求（/connections/check 或实时快照）。
+		// 失败不重置向导：父组件保留平台、表单与已保存的配置。
+		function WizardStepTest(props) {
+			const t = props.test;
+			const off = props.platformOn === false;
+			return h("div", { className: "fy-wizard-body" },
+				h("div", { className: "fy-wizard-row" },
+					h("button", {
+						type: "button", className: "fy-btn primary", disabled: !!props.busy,
+						onClick: props.onTest,
+					}, props.busy ? "测试中…" : "测试连接"),
+					h("span", { className: "fy-wizard-tip" }, wizardTestHint(props.platform))),
+				off
+					? h("div", { className: "fy-wizard-tip" }, "这个平台的启用开关还关着：现在测试会跳过，启用后自动复测。")
+					: null,
+				t ? h("div", { className: "fy-wizard-test-note " + t.kind, role: "status", "aria-live": "polite" }, t.text) : null);
+		}
+
+		__test.WizardStepTest = WizardStepTest;
+
+		// ── 配置向导 · 第 4 步：启用 ──────────────────────────────────────────
+		// 复用父面板的 /platforms 开关（开关即持久）。启用后自动复测一次，
+		// 结果如实显示；服务刚起来时可能还没就绪，可点「重新测试」。
+		function WizardStepEnable(props) {
+			const p = wizardPlatform(props.platform) || { label: props.platform || "" };
+			return h("div", { className: "fy-wizard-body" },
+				h("div", { className: "fy-wizard-tip" },
+					props.platformOn
+						? "这个平台的启用开关已经是开的；可以再点一次，确保服务按当前配置起来。"
+						: "启用后开关保持开启，桌面端重启也不会关。"),
+				h("div", { className: "fy-wizard-row" },
+					h("button", {
+						type: "button", className: "fy-btn primary",
+						disabled: !!props.busy || !!props.enabled || !!props.blocked,
+						title: props.blocked ? "先处理医生列出的阻断项" : undefined,
+						onClick: props.onEnable,
+					}, props.enabled ? "已启用" : (props.busy ? "启用中…" : "启用 " + p.label)),
+					props.enabled || props.platformOn
+						? h("button", { type: "button", className: "fy-btn", disabled: !!props.testBusy, onClick: props.onTest },
+							props.testBusy ? "测试中…" : "重新测试")
+						: null),
+				props.test ? h("div", { className: "fy-wizard-test-note " + props.test.kind, role: "status", "aria-live": "polite" },
+					"启用后测试：" + props.test.text) : null,
+				props.note ? h("div", { className: "fy-wizard-note " + props.note.kind, role: "status", "aria-live": "polite" }, props.note.text) : null);
+		}
+
+		__test.WizardStepEnable = WizardStepEnable;
+
+		// ── 配置向导：医生条目列表（每步共用）────────────────────────────────
+		// 只负责展示与触发；成不成由父组件的重新 GET /api/doctor 决定（见 62-pane-wizard.js）。
+		const WIZARD_SEV_LABEL = { blocker: "阻断", warn: "注意", info: "提示" };
+
+		function wizardSevOf(entry) {
+			const s = entry && entry.severity;
+			return s === "blocker" || s === "warn" || s === "info" ? s : "warn";
+		}
+
+		function WizardDoctor(props) {
+			const entries = Array.isArray(props.entries) ? props.entries : [];
+			const counts = { blocker: 0, warn: 0, info: 0 };
+			for (const e of entries) counts[wizardSevOf(e)] += 1;
+			const fixable = Array.isArray(props.fixable) ? props.fixable : [];
+			const notes = props.notes && typeof props.notes === "object" ? props.notes : {};
+			const checkedAt = clockOf(props.checkedAt);
+
+			return h("div", { className: "fy-wizard-doctor", "data-count": entries.length },
+				h("div", { className: "fy-wizard-doc-head" },
+					h("span", { className: "fy-wizard-doc-title" }, "医生 · 相关待处理项"),
+					entries.length
+						? h("span", { className: "fy-wizard-doc-counts" },
+							"阻断 " + counts.blocker + " · 注意 " + counts.warn + " · 提示 " + counts.info)
+						: null,
+					checkedAt ? h("span", { className: "fy-wizard-doc-checked", title: "诊断清单的生成时间" }, "检查于 " + checkedAt) : null,
+					h("button", {
+						type: "button", className: "fy-btn fy-icon-btn", title: "重新检查", "aria-label": "重新检查向导里的诊断项",
+						disabled: !!props.loading, onClick: props.onReload,
+					}, "↻")),
+				props.loading && !entries.length ? h("div", { className: "fy-wizard-doc-empty" }, "正在检查…") : null,
+				props.err ? h("div", { className: "fy-wizard-note err", role: "status" }, "诊断清单读取失败：" + props.err) : null,
+				!props.loading && !props.err && !entries.length
+					? h("div", { className: "fy-wizard-doc-ok" }, "没有与本步相关的待处理项")
+					: null,
+				entries.map((e) => {
+					const sev = wizardSevOf(e);
+					const fx = e.fix && typeof e.fix === "object" ? e.fix : null;
+					const canFix = !!(fx && (fx.kind === "auto" || fx.kind === "elevated") && fixable.indexOf(e.id) >= 0);
+					const note = notes[e.id];
+					return h("div", { className: "fy-wizard-doc-item", key: e.id, "data-id": e.id, "data-sev": sev },
+						h("div", { className: "fy-wizard-doc-item-head" },
+							h("span", { className: "fy-wizard-sev sev-" + sev }, WIZARD_SEV_LABEL[sev]),
+							h("span", { className: "fy-wizard-doc-item-title" }, String(e.title || e.id)),
+							e.stale === true
+								? h("span", { className: "fy-wizard-stale", title: "来自落盘产物（如体检报告），不是此刻的探测结果" }, "落盘报告")
+								: null,
+							canFix
+								? h("button", {
+									type: "button", className: "fy-btn fy-wizard-fix", disabled: !!props.busyId,
+									title: String(fx.why || ""),
+									onClick: () => props.onFix(e.id),
+								}, props.busyId === e.id ? "修复中…" : String(fx.label || "一键修复"))
+								: fx
+									? h("span", { className: "fy-wizard-manual", title: String(fx.why || "") }, "需手动：" + String(fx.label || "处理"))
+									: null),
+						e.detail ? h("div", { className: "fy-wizard-doc-detail" }, String(e.detail)) : null,
+						note ? h("div", { className: "fy-wizard-note " + note.kind, role: "status", "aria-live": "polite" }, note.text) : null);
+				}),
+				props.note ? h("div", { className: "fy-wizard-note " + props.note.kind, role: "status", "aria-live": "polite" }, props.note.text) : null);
+		}
+
+		__test.WizardDoctor = WizardDoctor;
+		__test.wizardSevOf = wizardSevOf;
 
 		exports.name = name;
 		exports.inject = inject;

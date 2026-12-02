@@ -1224,4 +1224,241 @@ assert.equal(CT.deriveConnections(null).length, 5, '空输入不抛错')
   assert.equal(CT.sevOf({ severity: 'nope' }), 'warn', '未知 severity 折成 warn')
 }
 
-console.log('client-render ✓  渲染通过：状态条 + 5 通道卡（卡头平台开关/动作）· 通用区 · 自由度区 · 大脑（LLM）卡片 · ESP32 卡片（正常态 + 空状态 + 形象行推送）· 连接状态（4 夹具 + 降级 + 登录状态机）· 坏配置修复入口 · 待处理三态与修复回执 · 请求', fetchCalls.length, '次')
+// ── T08：配置向导（四步 · 医生修复只认重探 · 三种失败路径）──────────────────
+{
+  const origFetch = globalThis.fetch
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+  const fixture = (entries, fixable, extra) => Object.assign({
+    ok: entries.every((e) => e.severity !== 'blocker'),
+    checkedAt: 1733100000000,
+    counts: {
+      blocker: entries.filter((e) => e.severity === 'blocker').length,
+      warn: entries.filter((e) => e.severity === 'warn').length,
+      info: entries.filter((e) => e.severity === 'info').length,
+    },
+    entries,
+    fixable: fixable || [],
+  }, extra || {})
+  const E = (id, severity, title, extra) => Object.assign({
+    id, source: 'test', severity, title, detail: title + '的说明', checkedAt: 1733100000000, stale: false,
+  }, extra || {})
+  const AUTO = (label, why) => ({ kind: 'auto', label, why: why || label })
+
+  const wiz = () => byCls(tree, 'fy-wizard')[0]
+  const wizText = () => allText(wiz())
+  const wizBtn = (label) => collect(wiz(), (n) => n.type === 'button' && (n.children || []).join('') === label)[0]
+  const platBtn = (key) => collect(wiz(), (n) => n.type === 'button' && n.props['data-platform'] === key)[0]
+  const wizInput = (aria) => inputsOf(wiz()).find((n) => n.props['aria-label'] === aria)
+  const stepOf = () => wiz().props['data-step']
+  const nextBtn = () => wizBtn('下一步') || wizBtn('保存并下一步') || wizBtn('下一步：启用')
+  const click = async (node) => {
+    assert.ok(node, '要点的元素不存在')
+    await node.props.onClick()
+    await rerender()
+    await settle()
+    await rerender()
+  }
+  const mountWizard = async (doc) => {
+    RESPONSES['/dsh-feiyu/api/doctor'] = doc
+    RESPONSES['/dsh-feiyu/api/connections'] = FX.loggedIn
+    state.length = 0
+    effects.length = 0
+    fetchPosts.length = 0
+    await rerender()
+    await settle()
+    await rerender()
+    assert.equal(wiz().props['data-wizard'], 'closed', '向导默认收起')
+    const launch = wizBtn('按向导配置')
+    assert.ok(launch, '收起时应有「按向导配置」入口')
+    await click(launch)
+    assert.equal(wiz().props['data-wizard'], 'open')
+  }
+  const withFetch = async (fn, mock) => {
+    globalThis.fetch = mock
+    try { await fn() } finally { globalThis.fetch = origFetch }
+  }
+
+  // 入口与位置：待处理 → 向导 → 状态条；不替换 T07 的首屏
+  await mountWizard(fixture([], []))
+  {
+    const topKids = flatKids(tree.children || [])
+    const iP = topKids.findIndex((n) => hasCls(n, 'fy-pending'))
+    const iW = topKids.findIndex((n) => hasCls(n, 'fy-wizard'))
+    const iS = topKids.findIndex((n) => hasCls(n, 'fy-statusbar'))
+    assert.ok(iP >= 0 && iP < iW && iW < iS, '向导挂在待处理清单与状态条之间')
+    assert.equal(collect(wiz(), (n) => hasCls(n, 'fy-wizard-step')).length, 4, '打开后显示四步')
+    assert.ok(allText(byCls(tree, 'fy-pending')[0]).includes('待处理'), 'T07 的待处理清单仍在')
+  }
+
+  // ① 必填校验失败：留在本步、错误逐项出现、已填内容保留；保存成功后密码框清空
+  await click(platBtn('bilibili'))
+  assert.equal(stepOf(), 0, '选平台不自动前进')
+  assert.ok(hasCls(platBtn('bilibili'), 'on'), '选中的平台高亮')
+  await click(nextBtn())
+  assert.equal(stepOf(), 1)
+  assert.ok(wizText().includes('SESSDATA') && wizText().includes('bili_jct'), '第 2 步显示必填字段')
+  await click(wizBtn('保存并下一步'))
+  assert.equal(stepOf(), 1, '校验失败不得前进')
+  assert.ok(wizText().includes('SESSDATA 是必填项') && wizText().includes('bili_jct 是必填项'), '逐项报必填')
+  wizInput('SESSDATA').props.onChange({ target: { value: 'sess-SECRET' } })
+  await rerender()
+  await click(wizBtn('保存并下一步'))
+  assert.equal(stepOf(), 1)
+  assert.ok(wizText().includes('bili_jct 是必填项') && !wizText().includes('SESSDATA 是必填项'), '只报还缺的那项')
+  assert.equal(wizInput('SESSDATA').props.value, 'sess-SECRET', '校验失败保留已填内容')
+  wizInput('bili_jct').props.onChange({ target: { value: 'jct-SECRET' } })
+  await rerender()
+  fetchPosts.length = 0
+  await click(wizBtn('保存并下一步'))
+  assert.equal(stepOf(), 2, '保存成功进入测试')
+  const ckPost = fetchPosts.find((p) => p.url === '/dsh-feiyu/api/cookie')
+  assert.ok(ckPost, 'Cookie 走既有 POST /api/cookie')
+  assert.deepEqual(JSON.parse(ckPost.body), { sessdata: 'sess-SECRET', bili_jct: 'jct-SECRET', buvid3: '' })
+  assert.ok(!JSON.stringify(tree).includes('sess-SECRET'), '保存成功后密码框清空，密钥不留在渲染树')
+
+  // ② 测试连接失败：如实显示原因、留在测试步、不能进入启用；回上一步内容仍在
+  await mountWizard(fixture([], []))
+  await click(platBtn('qq'))
+  await click(nextBtn())
+  assert.equal(stepOf(), 1)
+  wizInput('主人 QQ 号').props.onChange({ target: { value: '10001' } })
+  await rerender()
+  fetchPosts.length = 0
+  await click(wizBtn('保存并下一步'))
+  assert.equal(stepOf(), 2)
+  assert.ok(fetchPosts.some((p) => p.url === '/dsh-feiyu/api/config' && String(p.body).includes('"owner"')), '主人 QQ 走既有 POST /api/config')
+  await withFetch(async () => {
+    await click(wizBtn('测试连接'))
+  }, async (url, init) => {
+    if (url === '/dsh-feiyu/api/connections/check') {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, target: 'qq', result: { gateway: { ok: false, url: 'http://127.0.0.1:3000' }, loggedIn: null, error: '网关未监听' } }) }
+    }
+    return origFetch(url, init)
+  })
+  assert.equal(stepOf(), 2, '测试失败不得前进')
+  assert.ok(wizText().includes('QQ 网关没在监听') && wizText().includes('网关未监听'), '测试失败原因可见')
+  assert.ok(nextBtn().props.disabled, '测试未通过时「下一步：启用」不可点')
+  await click(wizBtn('上一步'))
+  assert.equal(stepOf(), 1)
+  assert.equal(wizInput('主人 QQ 号').props.value, '10001', '测试失败不重置已填内容')
+
+  // ③ 修复后重探仍在（409）：条目保留、显示新原因、不能前进
+  const corrupt = E('config.corrupt', 'blocker', '配置文件不是合法 JSON', {
+    fix: AUTO('从备份恢复配置', '把 .bak 写回'),
+    detail: '文件：C:/Users/x/.dsh/feiyu.config.json（有 .bak）',
+  })
+  await mountWizard(fixture([corrupt], ['config.corrupt']))
+  await click(platBtn('bilibili'))
+  assert.ok(wizText().includes('配置文件不是合法 JSON') && wizText().includes('阻断 1'), '每一步都显示医生阻塞项')
+  assert.ok(nextBtn().props.disabled, '有阻断项时不能进入下一步')
+  const still = E('config.corrupt', 'blocker', '配置文件不是合法 JSON', {
+    fix: AUTO('从备份恢复配置', '把 .bak 写回'),
+    detail: '重探：文件仍是坏的',
+  })
+  await withFetch(async () => {
+    await click(wizBtn('从备份恢复配置'))
+  }, async (url, init) => {
+    if (url === '/dsh-feiyu/api/doctor/fix') {
+      return { ok: false, status: 409, text: async () => JSON.stringify({ ok: false, code: 'E_APPLY_FAILED', id: 'config.corrupt', verified: false, error: '修复已执行，但重探后问题仍在', entry: still }) }
+    }
+    return origFetch(url, init)
+  })
+  assert.equal(stepOf(), 0, '409 不得前进')
+  assert.ok(wizText().includes('修复已执行，但重探后问题仍在'), '409 显示原因')
+  assert.ok(wizText().includes('重探：文件仍是坏的'), '409 用响应里的 entry 更新说明')
+  assert.ok(wizText().includes('配置文件不是合法 JSON'), '409 后条目保留')
+  assert.ok(nextBtn().props.disabled, '重探仍在 → 不能前进')
+
+  // ③b 修复接口谎报 verified：重新 GET /doctor 仍在 → 不采信
+  await withFetch(async () => {
+    await click(wizBtn('从备份恢复配置'))
+  }, async (url, init) => {
+    if (url === '/dsh-feiyu/api/doctor/fix') {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, id: 'config.corrupt', verified: true, verifiedAt: 1733100001000, entry: null }) }
+    }
+    return origFetch(url, init)
+  })
+  assert.ok(wizText().includes('修复接口回报已通过，但重新检查后条目仍在'), '不采信 fix 的 verified')
+  assert.ok(wizText().includes('配置文件不是合法 JSON'), '条目仍在')
+  assert.ok(nextBtn().props.disabled, '重新检查仍在 → 不能前进')
+
+  // ③c 重探翻转：条目消失后才放行
+  RESPONSES['/dsh-feiyu/api/doctor'] = fixture([], [])
+  await withFetch(async () => {
+    await click(wizBtn('从备份恢复配置'))
+  }, async (url, init) => {
+    if (url === '/dsh-feiyu/api/doctor/fix') {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, id: 'config.corrupt', verified: true, verifiedAt: 1733100001000, entry: null }) }
+    }
+    return origFetch(url, init)
+  })
+  assert.ok(wizText().includes('已修复，重新检查通过'), '重探翻转才报成功')
+  assert.ok(!wizText().includes('配置文件不是合法 JSON'), '条目消失')
+  assert.ok(!nextBtn().props.disabled, '条目消失后才允许前进')
+
+  // ③d 有阻断项时第 4 步的「启用」也不可点（不能绕过医生直接开）
+  await mountWizard(fixture([corrupt], ['config.corrupt']))
+  await click(platBtn('bilibili'))
+  await click(nextBtn())
+  wizInput('SESSDATA').props.onChange({ target: { value: 'sess-SECRET' } })
+  await rerender()
+  wizInput('bili_jct').props.onChange({ target: { value: 'jct-SECRET' } })
+  await rerender()
+  await click(wizBtn('保存并下一步'))
+  assert.equal(stepOf(), 2)
+  RESPONSES['/dsh-feiyu/api/connections/check'] = { ok: true, target: 'bilibili', result: { loggedIn: true, name: '测试用户' } }
+  await click(wizBtn('测试连接'))
+  await click(nextBtn())
+  assert.equal(stepOf(), 3)
+  const enableBtn = wizBtn('启用 B站')
+  assert.ok(enableBtn && enableBtn.props.disabled, '有阻断项时「启用」不可点')
+  delete RESPONSES['/dsh-feiyu/api/connections/check']
+
+  // ④ 完整走通：微信（无必填字段；开关关着时测试跳过）→ 启用 → 完成
+  //    医生条目在每一步都可见，可修复项在每一步都能就地触发。
+  const wxWarn = E('channel.wechat.down', 'warn', '微信通道没在跑', {
+    platform: 'wechat', fix: AUTO('重启微信通道', '按平台开关把微信进程拉起来'),
+  })
+  await mountWizard(fixture([wxWarn], ['channel.wechat.down']))
+  await click(platBtn('wechat'))
+  assert.ok(wizText().includes('微信通道没在跑'), '第 1 步显示医生条目')
+  await click(nextBtn())
+  assert.equal(stepOf(), 1)
+  assert.ok(wizText().includes('微信服务：'), '第 2 步显示服务状态')
+  assert.ok(wizText().includes('微信通道没在跑') && wizBtn('重启微信通道'), '第 2 步仍显示医生条目与修复入口')
+  await click(wizBtn('保存并下一步'))
+  assert.equal(stepOf(), 2)
+  assert.ok(wizText().includes('微信通道没在跑') && wizBtn('重启微信通道'), '第 3 步仍显示医生条目与修复入口')
+  await click(wizBtn('测试连接'))
+  assert.ok(wizText().includes('平台启用开关还关着'), '微信关闭时测试跳过并说明')
+  assert.ok(!nextBtn().props.disabled, '跳过允许进入启用')
+  await click(nextBtn())
+  assert.equal(stepOf(), 3)
+  assert.ok(wizText().includes('微信通道没在跑') && wizBtn('重启微信通道'), '第 4 步仍显示医生条目与修复入口')
+  fetchPosts.length = 0
+  await click(wizBtn('启用 微信'))
+  assert.ok(fetchPosts.some((p) => p.url === '/dsh-feiyu/api/platforms'), '第 4 步复用 /platforms 开关')
+  assert.ok(wizText().includes('已启用 微信'), '启用结果如实显示')
+  assert.ok(wizBtn('完成'), '启用后出现「完成」')
+  await click(wizBtn('完成'))
+  assert.equal(wiz().props['data-wizard'], 'closed', '完成后收起')
+
+  // ⑤ 纯函数
+  assert.equal(CT.wizardValidate('bilibili', {}).ok, false)
+  assert.deepEqual(Object.keys(CT.wizardValidate('bilibili', {}).errors).sort(), ['biliJct', 'biliSessdata'])
+  assert.equal(CT.wizardValidate('qq', { ownerQQ: 'abc' }).ok, false)
+  assert.equal(CT.wizardValidate('qq', { ownerQQ: '10001' }).ok, true)
+  assert.equal(CT.wizardValidate('esp32', { espHost: '127.0.0.1' }).ok, false)
+  assert.equal(CT.wizardValidate('esp32', { espHost: '' }).ok, true)
+  assert.equal(CT.wizardTestVerdict('qq', 200, { ok: true, result: { gateway: { ok: false }, error: '网关未监听' } }).kind, 'fail')
+  assert.equal(CT.wizardTestVerdict('bilibili', 200, { ok: true, result: { loggedIn: true, name: 'x' } }).kind, 'ok')
+  assert.equal(CT.wizardTestVerdict('wechat', 200, { wechat: { alive: false } }, { platformOn: false }).kind, 'skip')
+  assert.equal(CT.wizardTestVerdict('esp32', 200, { running: true, tokenSet: true, publicHost: '192.168.1.20' }, { platformOn: true }).kind, 'ok')
+  assert.equal(CT.wizardEntryRelevant({ id: 'channel.qq.down', platform: 'qq' }, 'wechat'), false)
+  assert.equal(CT.wizardEntryRelevant({ id: 'channel.qq.down', platform: 'qq' }, ''), false, '没选平台时不显示平台专属项')
+  assert.equal(CT.wizardEntryRelevant({ id: 'config.corrupt' }, ''), true, '全局条目在选平台前也显示')
+  assert.equal(CT.wizardEntryRelevant({ id: 'config.corrupt' }, 'wechat'), true)
+  assert.equal(CT.wizardBlockersFor([{ id: 'x', severity: 'warn' }], 'qq').length, 0, 'warn 不挡路')
+}
+
+console.log('client-render ✓  渲染通过：状态条 + 5 通道卡（卡头平台开关/动作）· 通用区 · 自由度区 · 大脑（LLM）卡片 · ESP32 卡片（正常态 + 空状态 + 形象行推送）· 连接状态（4 夹具 + 降级 + 登录状态机）· 坏配置修复入口 · 待处理三态与修复回执 · 配置向导四步与三种失败路径 · 请求', fetchCalls.length, '次')

@@ -216,7 +216,7 @@ export function buildResponses({ conn = 'loggedIn' } = {}) {
         ...(conn === 'loggedIn' ? [] : [{
           id: 'channel.qq.down', source: 'channels', severity: 'warn',
           title: 'QQ 通道没在跑', detail: '平台开关开着，但网关进程不在；点「重启 QQ 通道」可重新拉起。',
-          checkedAt: NOW - 30_000, stale: false,
+          checkedAt: NOW - 30_000, stale: false, platform: 'qq',
           fix: { kind: 'auto', label: '重启 QQ 通道', why: '按平台开关把 QQ 进程拉起来。' },
         }]),
         {
