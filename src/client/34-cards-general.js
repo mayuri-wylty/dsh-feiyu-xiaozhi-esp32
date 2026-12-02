@@ -1,0 +1,137 @@
+// ===== GeneralCards =====
+// part: "base"（主人、大脑、音色）| "persona"（角色设定）。两段分处面板不同位置，所以拆成两个 part。
+function GeneralCards(props) {
+	const { cfg, draft, setDraft, voices, busy, setBusy, save, flash, saveLlmKey, testVoice, persona, setPersona, savePersona } = props;
+	const { commitProps } = useSave({ save: save });
+	const trim = (v) => String(v == null ? "" : v).trim();
+	const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+	// 文本框：受控值 + 失焦自动保存（commitProps 提供 className/onBlur，含闪色）；guardEmpty = 空值不保存
+	const textProps = (draftKey, value, path, label, cls, placeholder, guardEmpty) => {
+		const cp = commitProps(path, label, { className: cls, parse: trim });
+		return {
+			className: cp.className, value: value, placeholder: placeholder,
+			onChange: (e) => setDraft(Object.assign({}, draft, { [draftKey]: e.target.value })),
+			onBlur: guardEmpty ? (e) => { if (trim(e.target.value)) return cp.onBlur(e); } : cp.onBlur,
+		};
+	};
+
+	if (props.part === "persona") {
+		return h(Card, {
+			title: "角色设定",
+			extra: h("button", { className: "fy-btn primary", disabled: busy === "persona", onClick: savePersona },
+				busy === "persona" ? "保存中…" : "保存角色设定"),
+		},
+			h("textarea", {
+				className: "fy-input",
+				value: persona,
+				placeholder: "写下她是谁、怎么说话、在意什么……",
+				onChange: (e) => setPersona(e.target.value),
+			}));
+	}
+
+	return h(react.Fragment, null,
+		// 主人
+		h(Card, { title: "主人" },
+			h(Field, { label: "QQ 号" },
+				h("input", textProps("ownerQQ", draft.ownerQQ, "owner.qq", "主人 QQ 已保存", "fy-input fy-w-md", "3082864371"))),
+			h(Field, { label: "称呼" },
+				h("input", textProps("ownerName", draft.ownerName, "owner.name", "称呼已保存", "fy-input fy-w-md", "她怎么叫你"))),
+			h(Field, { label: "B站 mid" },
+				h("input", textProps("ownerMid", draft.ownerMid, "owner.mid", "B站 mid 已保存", "fy-input fy-w-md", "B站数字 UID"))),
+			h(Field, { label: "微信 wxid" },
+				h("input", textProps("ownerWechat", draft.ownerWechat, "owner.wechat", "已保存", "fy-input fy-w-md", "（可选）"))),
+			h(Field, { label: "抖音昵称" },
+				h("input", textProps("douyinOwner", draft.douyinOwner, "douyin.owner.name", "主人抖音昵称已保存", "fy-input fy-w-md", "私信分享目标")))),
+
+		// 大脑（LLM）
+		h(Card, { title: "大脑（LLM）" },
+			h(Field, { label: "API Key" },
+				h("input", {
+					className: "fy-input fy-w-lg", type: "password", autoComplete: "off",
+					title: "环境变量 DEEPSEEK_API_KEY / LLM_API_KEY 优先",
+					value: draft.llmKey,
+					placeholder: (cfg.llm && cfg.llm.hasKey) ? "已配置，留空则保持不变" : "sk-…（未配置）",
+					onChange: (e) => setDraft(Object.assign({}, draft, { llmKey: e.target.value })),
+				}),
+				h("span", { className: "fy-tag" }, (cfg.llm && cfg.llm.hasKey) ? "已配置" : "未配置"),
+				h("button", {
+					className: "fy-btn primary", onClick: saveLlmKey,
+					disabled: !!busy || !String(draft.llmKey || "").trim(),
+				}, busy === "llmkey" ? "保存中…" : "保存 Key")),
+			h(Field, { label: "接口地址" },
+				h("input", textProps("llmBaseUrl", draft.llmBaseUrl, "llm.base_url", "接口地址已保存", "fy-input fy-w-lg", "https://api.deepseek.com/v1", true))),
+			h(Field, { label: "模型" },
+				h("input", textProps("llmModel", draft.llmModel, "llm.model", "模型已保存", "fy-input fy-w-lg", "deepseek-chat", true)))),
+
+		// 音色：语音 / 表情包 两个行组
+		h(Card, { title: "音色" },
+			h("div", { className: "fy-general-group" }, "语音"),
+			h(Field, { label: "当前音色" },
+				h("select", {
+					className: "fy-input",
+					value: draft.voicePath,
+					onChange: (e) => {
+						const path = e.target.value;
+						setDraft(Object.assign({}, draft, { voicePath: path }));
+						const v = voices.find((x) => x.ref_audio_path === path);
+						if (v) save({
+							voice: { ref_audio_path: v.ref_audio_path, prompt_text: v.prompt_text || (cfg.voice && cfg.voice.prompt_text) || "" },
+						}, "音色已切换为「" + v.name + "」");
+					},
+				},
+					voices.length === 0 ? h("option", { value: "" }, "（没找到音色模型）") : null,
+					voices.map((v) => h("option", { key: v.ref_audio_path, value: v.ref_audio_path },
+						v.name + (v.has_prompt ? "" : "（缺参考文本）")))),
+				h("button", {
+					className: "fy-btn", disabled: busy === "voice",
+					onClick: testVoice,
+				}, busy === "voice" ? "合成中…" : "试听")),
+			h(Field, { label: "语音概率", suffix: "0–1" },
+				h("input", Object.assign({
+					type: "number", min: 0, max: 1, step: 0.05,
+					value: draft.voiceChance,
+					onChange: (e) => setDraft(Object.assign({}, draft, { voiceChance: e.target.value })),
+				}, commitProps("qq.voice_chance", "语音概率已保存", { className: "fy-input fy-w-sm", parse: clamp01 })))),
+			h(Field, { label: "音色工坊" },
+				h("button", {
+					className: "fy-btn", disabled: busy === "voiceall",
+					onClick: async () => {
+						setBusy("voiceall");
+						try {
+							const r = await api("/voice-tryall", { method: "POST", body: JSON.stringify({}) });
+							flash(r.ok ? "全部音色逐个试听中，看 QQ 🎧" : "启动失败", !r.ok);
+						} catch (e) { flash("试听失败：" + ((e && e.message) || e), true); }
+						finally { setBusy(""); }
+					},
+				}, busy === "voiceall" ? "试听中…" : "全部试听"),
+				h("button", {
+					className: "fy-btn", disabled: busy === "sing",
+					onClick: async () => {
+						setBusy("sing");
+						try {
+							const r = await api("/sing", { method: "POST", body: JSON.stringify({ theme: "白饭" }) });
+							flash(r.ok ? "写词合成中，唱完发你 QQ 🎵" : "启动失败", !r.ok);
+						} catch (e) { flash("唱歌失败：" + ((e && e.message) || e), true); }
+						finally { setBusy(""); }
+					},
+				}, busy === "sing" ? "唱着呢…" : "唱一首")),
+
+			h("div", { className: "fy-general-group" }, "表情包"),
+			h(Field, { label: "表情包概率", suffix: "0–1" },
+				h("input", Object.assign({
+					type: "number", min: 0, max: 1, step: 0.05,
+					value: draft.stickerChance,
+					onChange: (e) => setDraft(Object.assign({}, draft, { stickerChance: e.target.value })),
+				}, commitProps("qq.stickerChance", "表情包概率已保存", { className: "fy-input fy-w-sm", parse: clamp01 })))),
+			h(Field, { label: "AI 表情包" },
+				h(Toggle, {
+					on: draft.aiSticker,
+					name: "aiSticker",
+					label: "AI 表情包",
+					onChange: (v) => {
+						setDraft(Object.assign({}, draft, { aiSticker: v }));
+						save({ imageGen: Object.assign({ enabled: true, dailyMax: 30 }, cfg && cfg.imageGen, { enabled: v }) },
+							v ? "AI表情包已开：图库里没有的她会自己画一张入库补发" : "AI表情包已关（自制表情退回文字贴纸）");
+					},
+				}))));
+}

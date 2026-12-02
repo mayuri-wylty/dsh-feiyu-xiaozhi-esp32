@@ -1,0 +1,424 @@
+// ===== FeiyuSection =====
+// ── 主面板 ────────────────────────────────────────────────────────────
+function FeiyuSection() {
+	useStyles();
+
+	const [cfg, setCfg] = useState(null);
+	const [draft, setDraft] = useState(null);
+	const [voices, setVoices] = useState([]);
+	const [cfgPath, setCfgPath] = useState("");
+	const [persona, setPersona] = useState("");
+	const [status, setStatus] = useState(null);
+	const [svc, setSvc] = useState(null);
+	const [selftest, setSelftest] = useState(null);
+	const [softErr, setSoftErr] = useState({});   // /status、/services 读失败的原因（状态条上的红点 + title），不再弹带「点刷新」的 toast
+	const [loading, setLoading] = useState(true);
+	const [busy, setBusy] = useState("");
+	const [platBusy, setPlatBusy] = useState({});   // 平台开关请求中：key → true（该开关禁用，防连点）
+	const [error, setError] = useState("");
+	const [notice, setNotice] = useState(null);
+	const [report, setReport] = useState("");
+	const timer = useRef(0);
+	const cx = useConnections();
+
+	const flash = useCallback((msg, isErr) => {
+		setNotice({ msg: msg, err: !!isErr });
+		clearTimeout(timer.current);
+		timer.current = setTimeout(() => setNotice(null), 2600);
+	}, []);
+
+	const toDraft = (c) => {
+		const n = (c.night && c.night.windows && c.night.windows[0]) || {};
+		return {
+			ownerQQ: (c.owner && c.owner.qq) || "",
+			ownerMid: (c.owner && c.owner.mid) || "",
+			ownerName: (c.owner && c.owner.name) || "",
+			ownerWechat: (c.owner && c.owner.wechat) || "",
+		douyinOwner: (c.douyin && c.douyin.owner && c.douyin.owner.name) || "",
+			nightStart: n.start || "20:00",
+			nightEnd: n.end || "24:00",
+			nightWakes: (n.wakes != null) ? n.wakes : 1,
+		shareDaily: (c.quota && c.quota.shareDaily != null) ? c.quota.shareDaily : 3,
+		shareOn: !!(c.share && c.share.enabled),
+		shareMinScore: (c.share && c.share.minScore != null) ? c.share.minScore : 13,
+		douyinCount: (c.douyin && c.douyin.maxPerRun != null) ? c.douyin.maxPerRun : 2,
+		douyinShareDaily: (c.douyin && c.douyin.shareDaily != null) ? c.douyin.shareDaily : 5,
+		douyinAt: !!(c.douyin && c.douyin.atMention),
+		douyinShare: !!(c.douyin && c.douyin.shareToOwner),
+		douyinAutoComment: !!(c.douyin && c.douyin.autoComment),
+		douyinDm: !!(c.douyin && c.douyin.dm && c.douyin.dm.enabled),
+		douyinSilent: !!(c.douyin && c.douyin.watch && c.douyin.watch.silent),
+		douyinFreeRoam: !!(c.douyin && c.douyin.freeRoam && c.douyin.freeRoam.enabled),
+		douyinUnlimited: (c.douyin && c.douyin.freeRoam && c.douyin.freeRoam.unlimited) !== false,
+		douyinMaxVideos: (c.douyin && c.douyin.freeRoam && c.douyin.freeRoam.maxVideos) || 0,
+		douyinMaxMinutes: (c.douyin && c.douyin.freeRoam && c.douyin.freeRoam.maxMinutes) || 0,
+		biliFreeRoam: !!(c.bilibili && c.bilibili.freeRoam && c.bilibili.freeRoam.enabled),
+		biliUnlimited: (c.bilibili && c.bilibili.freeRoam && c.bilibili.freeRoam.unlimited) !== false,
+		biliMaxVideos: (c.bilibili && c.bilibili.freeRoam && c.bilibili.freeRoam.maxVideos) || 0,
+		biliMaxMinutes: (c.bilibili && c.bilibili.freeRoam && c.bilibili.freeRoam.maxMinutes) || 0,
+		dykDanmaku: !!(c.bilibili && c.bilibili.danmaku && c.bilibili.danmaku.enabled),
+		dykDanmakuMax: (c.bilibili && c.bilibili.danmaku && c.bilibili.danmaku.dailyMax != null) ? c.bilibili.danmaku.dailyMax : 5,
+		dykDyn: !!(c.bilibili && c.bilibili.dynamic && c.bilibili.dynamic.enabled),
+		dykDynMax: (c.bilibili && c.bilibili.dynamic && c.bilibili.dynamic.dailyMax != null) ? c.bilibili.dynamic.dailyMax : 2,
+		dykLike: !!(c.bilibili && c.bilibili.react && c.bilibili.react.like),
+		dykCoin: !!(c.bilibili && c.bilibili.react && c.bilibili.react.coin),
+		dykCoinMax: (c.bilibili && c.bilibili.react && c.bilibili.react.coinDaily != null) ? c.bilibili.react.coinDaily : 1,
+		dykImg: !!(c.bilibili && c.bilibili.imageComment && c.bilibili.imageComment.enabled),
+		dykImgMax: (c.bilibili && c.bilibili.imageComment && c.bilibili.imageComment.dailyMax != null) ? c.bilibili.imageComment.dailyMax : 2,
+		dykReplies: !!(c.bilibili && c.bilibili.replies && c.bilibili.replies.enabled),
+		dykRepliesMax: (c.bilibili && c.bilibili.replies && c.bilibili.replies.dailyMax != null) ? c.bilibili.replies.dailyMax : 10,
+		dykFish: !!(c.bilibili && c.bilibili.fishCircle && c.bilibili.fishCircle.enabled),
+		dykFollow: !!(c.bilibili && c.bilibili.follow && c.bilibili.follow.enabled),
+			voiceChance: (c.qq && c.qq.voice_chance != null) ? c.qq.voice_chance : 0.15,   // 跟 config.mjs 默认值一致（以前显示 0）
+		stickerChance: (c.qq && c.qq.stickerChance != null) ? c.qq.stickerChance : 0.5,
+		qqProactive: !!(c.qq && c.qq.proactive && c.qq.proactive.enabled),
+		qqProactiveMax: (c.qq && c.qq.proactive && c.qq.proactive.dailyMax != null) ? c.qq.proactive.dailyMax : 3,
+		qqProactiveGap: (c.qq && c.qq.proactive && c.qq.proactive.minGapMin != null) ? c.qq.proactive.minGapMin : 150,
+		aiSticker: (c.imageGen && c.imageGen.enabled) !== false,
+		webRoam: !!(c.web && c.web.roam && c.web.roam.enabled),
+		webRestMin: (c.web && c.web.roam && c.web.roam.restMin != null) ? c.web.roam.restMin : 2,
+		webSelfUp: !!(c.web && c.web.selfUpgrade && c.web.selfUpgrade.enabled),
+		evoOn: !!(c.personality && c.personality.evolve && c.personality.evolve.enabled),
+		evoDays: (c.personality && c.personality.evolve && c.personality.evolve.days != null) ? c.personality.evolve.days : 2,
+		freedomOn: !!(c.freedom && c.freedom.enabled),
+			voicePath: (c.voice && c.voice.ref_audio_path) || "",
+			// 大脑：后端 /config 对 llm 段脱敏（删 api_key、加 hasKey），明文永不回显
+			llmBaseUrl: (c.llm && c.llm.base_url) || "",
+			llmModel: (c.llm && c.llm.model) || "",
+			llmKey: "",
+			wxRhythm: (c.wechat && c.wechat.rhythm) || "fast",
+			wxMerge: (c.wechat && c.wechat.merge_window_sec != null) ? c.wechat.merge_window_sec : 3,
+			wxContext: (c.wechat && c.wechat.context_n != null) ? c.wechat.context_n : 12,
+			wxSkip: !(c.wechat && c.wechat.smart_skip === false),
+		};
+	};
+
+	// proactive 保存：宿主侧 /api/config 是**深合并**（lib/index.js deepMerge），
+	// 只发自己那一个字段就够了。以前这里维护"完整 proactive 镜像"全量发，
+	// 结果面板开着旧值时会把别处刚改的值冲回去（10-25 20:37 实测：minGapMin 25 被改回 10）。
+
+	// 软数据读取：失败重试一次，还失败就亮出来。key 非空 = 记进状态条的错误点；否则 toast（不再提及不存在的按钮）
+	const soft = (path, set, label, key) => {
+		const once = (left) => api(path).then((r) => {
+			set(r);
+			if (key) setSoftErr((prev) => { if (!prev[key]) return prev; const n = Object.assign({}, prev); delete n[key]; return n; });
+		}).catch((e) => {
+			if (left > 0) { setTimeout(() => once(left - 1), 1500); return; }
+			const text = label + "读取失败：" + ((e && e.message) || e);
+			if (key) setSoftErr((prev) => Object.assign({}, prev, { [key]: text }));
+			else flash(text, true);
+		});
+		once(1);
+	};
+	// 状态条「刷新」：重读 /status、/services、/connections（不动配置草稿）
+	const loadLive = () => {
+		soft("/status", setStatus, "运行状态", "status");
+		soft("/services", (r) => setSvc(r.services || null), "服务", "services");
+		cx.load();
+	};
+
+	const load = useCallback(async () => {
+		setLoading(true);
+		setError("");
+		try {
+			const j = await api("/config");
+			const c = j.config || {};
+			setCfg(c);
+			setDraft(toDraft(c));
+			setVoices(j.voices || []);
+			setCfgPath(j.configPath || "");
+		} catch (e) {
+			setError(String((e && e.message) || e));
+			setLoading(false);
+			return;
+		}
+		setLoading(false);
+		// 角色设定/状态/服务是"软数据"：读失败不该挡住面板，但也不能静默 ——
+		// 以前是 .catch(() => {})，宿主刚重启时这一下读失败，面板就永远显示"还没读到"，
+		// 主人只能猜她到底在干嘛（10-25 实锤）。现在失败重试一次，还失败就亮出来。
+		soft("/persona", (r) => setPersona(r.text || ""), "角色设定");
+		loadLive();
+	}, []);
+
+	useEffect(() => { load(); }, [load]);
+
+	const save = useCallback(async (patch, msg) => {
+		try {
+			await api("/config", { method: "POST", body: JSON.stringify(patch) });
+			setCfg((prev) => {
+				const next = Object.assign({}, prev || {});
+				for (const k of Object.keys(patch)) next[k] = section(prev && prev[k], patch[k]);
+				return next;
+			});
+			flash(msg || "已保存");
+			return true;
+		} catch (e) {
+			flash("保存失败：" + ((e && e.message) || e), true);
+			return false;
+		}
+	}, [flash]);
+
+	// 主动搭话专用保存：把单字段补丁并进完整 proactive 镜像再全量发（防字段被浅合并冲掉）
+	const saveProactive = useCallback(async (patch, msg) => save({ qq: { proactive: patch } }, msg), [save]);
+
+	// LLM Key 单独保存：明文只上行一次，成功后镜像里只留 hasKey，绝不进 DOM/状态
+	const saveLlmKey = useCallback(async () => {
+		const key = String(draft.llmKey || "").trim();
+		if (!key) { flash("Key 留空表示保持不变", true); return; }
+		setBusy("llmkey");
+		try {
+			await api("/config", { method: "POST", body: JSON.stringify({ llm: { api_key: key } }) });
+			setCfg((prev) => {
+				const next = Object.assign({}, prev || {});
+				next.llm = Object.assign({}, (prev && prev.llm) || {}, { hasKey: true });
+				return next;
+			});
+			setDraft((prev) => Object.assign({}, prev, { llmKey: "" }));
+			flash("LLM Key 已保存（下次对话生效）");
+		} catch (e) {
+			flash("保存失败：" + ((e && e.message) || e), true);
+		} finally { setBusy(""); }
+	}, [draft, flash]);
+
+	const genReport = useCallback(async () => {
+		setBusy("report");
+		try {
+			const r = await api("/report", { method: "POST", body: JSON.stringify({ days: 1 }) });
+			if (r.ok) { setReport(r.markdown || ""); flash("日报已生成：" + (r.path || "")); }
+			else flash((r.errors || []).join("；") || "生成失败", true);
+		} catch (e) {
+			flash("生成日报失败：" + ((e && e.message) || e), true);
+		} finally { setBusy(""); }
+	}, [flash]);
+
+	const startWatch = useCallback(async () => {
+		setBusy("watch");
+		try {
+			const r = await api("/watch", { method: "POST", body: JSON.stringify({ duration: 10, max: 3 }) });
+			flash(r.ok ? (r.note || "自主观看已开始") : (r.errors || []).join("；") || "启动失败", !r.ok);
+		} catch (e) {
+			flash("启动自主观看失败：" + ((e && e.message) || e), true);
+		} finally { setBusy(""); }
+	}, [flash]);
+
+	const genReview = useCallback(async () => {
+		setBusy("review");
+		try {
+			const r = await api("/review", { method: "POST", body: JSON.stringify({ days: 1 }) });
+			if (r.ok) { setReport(r.text || ""); flash("复盘已写进私人日记"); }
+			else flash((r.errors || []).join("；") || "复盘失败", true);
+		} catch (e) {
+			flash("复盘失败：" + ((e && e.message) || e), true);
+		} finally { setBusy(""); }
+	}, [flash]);
+
+	const startBiliWatch = useCallback(async () => {
+		setBusy("biliwatch");
+		try {
+			const r = await api("/bili-watch", { method: "POST", body: JSON.stringify({ max: 2 }) });
+			flash(r.ok ? (r.note || "B站静默刷已开始") : (r.errors || []).join("；") || "启动失败", !r.ok);
+		} catch (e) {
+			flash("启动 B站静默刷失败：" + ((e && e.message) || e), true);
+		} finally { setBusy(""); }
+	}, [flash]);
+
+	const toggleFreeRoam = useCallback(async (platform, on) => {
+		setBusy("freeroam:" + platform);
+		try {
+			const r = await api("/services", { method: "POST", body: JSON.stringify({ target: "free-roam", platform: platform, action: on ? "start" : "stop" }) });
+			setSvc(r.services || null);
+			if (r.ok) flash(on ? (platform === "douyin" ? "抖音自由刷已启动（大肥鱼自己去逛了）" : "B站自由刷已启动（大肥鱼自己去逛了）") : "自由刷已停止");
+			else flash((r.errors || []).join("；") || "操作失败", true);
+		} catch (e) {
+			flash("自由刷操作失败：" + ((e && e.message) || e), true);
+		} finally { setBusy(""); }
+	}, [flash]);
+
+	const restartService = useCallback(async (target, action) => {
+		setBusy("svc:" + target);
+		try {
+			const r = await api("/services", { method: "POST", body: JSON.stringify({ target: target, action: action }) });
+			setSvc(r.services || null);
+			if (r.ok) flash(target === "wechat" ? "微信服务已就绪" : "QQ 服务已就绪");
+			else flash((r.errors || []).join("；") || "服务启动失败", true);
+		} catch (e) {
+			flash("服务操作失败：" + ((e && e.message) || e), true);
+		} finally { setBusy(""); }
+	}, [flash]);
+
+	// 平台开关：只发一次 POST /platforms，用响应里的 platforms / services 覆盖本地状态。
+	// 开关即持久（写盘由后端负责）；请求期间锁住该开关防连点，请求失败回滚到点击前的显示值。
+	const togglePlatform = useCallback(async (key, on) => {
+		const label = (PLATFORMS.find((p) => p[0] === key) || [key, key])[1];
+		const prevOn = !(cfg && cfg.platforms && cfg.platforms[key] === false);
+		setPlatBusy((m) => Object.assign({}, m, { [key]: true }));
+		setCfg((prev) => Object.assign({}, prev || {}, {
+			platforms: Object.assign({}, (prev && prev.platforms) || {}, { [key]: on }),
+		}));
+		try {
+			const r = await api("/platforms", { method: "POST", body: JSON.stringify({ key: key, on: on }) });
+			if (r && r.platforms && typeof r.platforms === "object") {
+				setCfg((prev) => Object.assign({}, prev || {}, {
+					platforms: Object.assign({}, (prev && prev.platforms) || {}, r.platforms),
+				}));
+			}
+			if (r && r.services && typeof r.services === "object") setSvc(r.services);
+			// ok:true 但拉起失败时原因在 errors（开关本身仍算成功，看门狗会退避重试）
+			const errs = r && Array.isArray(r.errors) ? r.errors.filter(Boolean) : [];
+			flash((on ? "已开启：" : "已关闭：") + label + (errs.length ? "（" + errs.join("；") + "）" : ""), errs.length > 0);
+		} catch (e) {
+			setCfg((prev) => Object.assign({}, prev || {}, {
+				platforms: Object.assign({}, (prev && prev.platforms) || {}, { [key]: prevOn }),
+			}));
+			flash((on ? "开启失败：" : "关闭失败：") + label + "：" + ((e && e.message) || e), true);
+		} finally {
+			setPlatBusy((m) => { const n = Object.assign({}, m); delete n[key]; return n; });
+		}
+	}, [cfg, flash]);
+
+	const commitNight = useCallback(() => {
+		const start = String(draft.nightStart || "").trim() || "20:00";
+		const end = String(draft.nightEnd || "").trim() || "24:00";
+		const wakes = Math.max(1, Math.min(12, Number(draft.nightWakes) || 1));   // 后端 night-plan 上限是 12，以前夹到 5
+		// 只改第一个窗口：以前整组替换成单元素，多窗口配置一编辑就丢
+		const wins = ((cfg && cfg.night && Array.isArray(cfg.night.windows)) ? cfg.night.windows : []).slice();
+		const first = Object.assign({}, wins[0] || {}, { start: start, end: end, wakes: wakes });
+		wins[0] = first;
+		save({ night: { windows: wins } },
+			"作息已保存：" + start + " → " + end + "，醒 " + wakes + " 次");
+	}, [cfg, draft, save]);
+
+	const startNapcat = useCallback(async () => {
+		setBusy("svc:napcat");
+		try {
+			const r = await api("/services", { method: "POST", body: JSON.stringify({ target: "napcat", action: "install" }) });
+			flash(r.ok ? (r.note || "已请求启动 QQ 网关，请在 UAC 窗口点「是」") : (r.errors || []).join("；") || "启动失败", !r.ok);
+			if (r.ok) setTimeout(load, 8000);
+		} catch (e) {
+			flash("启动 QQ 网关失败：" + ((e && e.message) || e), true);
+		} finally { setBusy(""); }
+	}, [flash]);
+
+	const runSelftest = useCallback(async () => {
+		setBusy("selftest");
+		setSelftest(null);
+		try {
+			const r = await api("/selftest", { method: "POST" }, { allowNotOk: true });   // 有红项时 ok=false 但 items 才是内容，不能当请求失败丢掉
+			setSelftest(r);
+			flash(r.ok ? "体检通过 ✓" : "体检有红项，看下面明细", !r.ok);
+		} catch (e) {
+			flash("体检失败：" + ((e && e.message) || e), true);
+		} finally { setBusy(""); }
+	}, [flash]);
+
+	const testVoice = useCallback(async () => {
+		setBusy("voice");
+		try {
+			await api("/voice-test", { method: "POST", body: JSON.stringify({ ref_audio_path: draft.voicePath || "" }) });
+			flash("合成完成，已发到你 QQ（看手机）");
+		} catch (e) {
+			flash("试听失败：" + ((e && e.message) || e), true);
+		} finally { setBusy(""); }
+	}, [draft, flash]);
+
+	const savePersona = useCallback(async () => {
+		setBusy("persona");
+		try {
+			await api("/persona", { method: "POST", body: JSON.stringify({ text: persona }) });
+			flash("角色设定已保存，她下次醒来就照这个活");
+		} catch (e) {
+			flash("保存失败：" + ((e && e.message) || e), true);
+		} finally { setBusy(""); }
+	}, [persona, flash]);
+
+	if (loading && !cfg) {
+		return h("div", { className: "fy-panel" }, h("div", { className: "fy-notice" }, "读取大肥鱼配置…"));
+	}
+
+	if (error && !cfg) {
+		return h("div", { className: "fy-panel" },
+			h("div", { className: "fy-notice err" }, "载入失败：" + error),
+			h("div", { className: "fy-notice" },
+				"确认插件已在 DSH 里加载（宿主半边 dsh-feiyu 活着），然后点这里重试。"),
+			h("div", { className: "fy-row" }, h("button", { className: "fy-btn primary", onClick: load }, "重试")));
+	}
+
+
+	const platforms = (cfg && cfg.platforms) || {};
+	// 平台开关：放进各通道卡头；开关即持久，点一下只发一次 POST /platforms（请求中该开关禁用）
+	const platToggle = (key) => {
+		const p = PLATFORMS.find((x) => x[0] === key) || [key, key];
+		return h(Toggle, {
+			on: platforms[key] !== false,
+			label: p[1],
+			disabled: !!platBusy[key],
+			onChange: (v) => togglePlatform(key, v),
+		});
+	};
+	const chState = (id) => connRow(cx, id).state;
+	const chAction = (id) => h(ChannelAction, { id: id, cx: cx, busy: busy, status: status, startNapcat: startNapcat, restartService: restartService });
+	const chTop = (id) => h(ConnTop, { id: id, cx: cx, svc: svc });
+
+	// 设置有独立左栏入口，这里只挂设置卡片（记忆页是另一个 section，不在后台预拉数据）。
+	const S = (node) => node;
+
+	return h("div", { className: "fy-panel" },
+
+		// 抬头（配置文件路径放 title，不占版面）
+		h("div", { className: "fy-hero", title: "配置文件：" + (cfgPath || "~/.dsh/feiyu.config.json") + "（面板改动即时写入，下次唤醒/重启生效）" },
+			h("div", { className: "fy-avatar" }, "🐟"),
+			h("div", { className: "fy-h1" }, "大肥鱼 · 私享版")),
+
+		// 状态条（置顶）：5 通道状态点 | 演练·真发 | 体检；ESP32 的开关态直接读 platforms.esp32
+		S(h(StatusBar, {
+			raw: cx.raw, platforms: platforms, status: status, selftest: selftest, busy: busy,
+			runSelftest: runSelftest, save: save, setStatus: setStatus,
+			refresh: loadLive, errs: Object.keys(softErr).map((k) => softErr[k]).concat(cx.err ? ["连接状态读取失败：" + cx.err] : []),
+		})),
+
+		S(notice ? h("div", { className: "fy-notice" + (notice.err ? " err" : "") }, notice.msg) : null),
+		S(cx.unavailable ? h("div", { className: "fy-notice err" }, "后端未提供，请重启 DSH") : null),
+		S(cx.err ? h("div", { className: "fy-notice err" }, "连接状态读取失败：" + cx.err) : null),
+		S(cx.msg ? h("div", { className: "fy-notice" + (cx.msg.err ? " err" : "") }, cx.msg.text) : null),
+
+		// 通道卡：B站、抖音、QQ、微信、小智ESP32
+		S(h(BiliCard, {
+			draft: draft, setDraft: setDraft, save: save, busy: busy, startBiliWatch: startBiliWatch, toggleFreeRoam: toggleFreeRoam,
+			state: chState("bilibili"), toggle: platToggle("bilibili"), action: chAction("bilibili"), top: chTop("bilibili"),
+		})),
+		S(h(DouyinCard, {
+			draft: draft, setDraft: setDraft, save: save, busy: busy, startWatch: startWatch,
+			restartService: restartService, toggleFreeRoam: toggleFreeRoam,
+			state: chState("douyin"), toggle: platToggle("douyin"), action: chAction("douyin"), top: chTop("douyin"),
+		})),
+		S(h(QqCard, {
+			draft: draft, setDraft: setDraft, saveProactive: saveProactive,
+			state: chState("qq"), toggle: platToggle("qq"), action: chAction("qq"), top: chTop("qq"),
+		})),
+		S(h(WechatCard, {
+			draft: draft, setDraft: setDraft, save: save,
+			state: chState("wechat"), toggle: platToggle("wechat"), action: chAction("wechat"), top: chTop("wechat"),
+		})),
+		S(h(Esp32Card, { toggle: platToggle("esp32") })),
+
+		// 通用区：主人 / 大脑 / 音色
+		S(h(GeneralCards, {
+			part: "base", cfg: cfg, draft: draft, setDraft: setDraft, voices: voices, busy: busy, setBusy: setBusy,
+			save: save, flash: flash, saveLlmKey: saveLlmKey, testVoice: testVoice,
+		})),
+
+		// 角色设定（旧「记忆库」卡已并入上面的「记忆」tab）
+		S(h(GeneralCards, {
+			part: "persona", persona: persona, setPersona: setPersona, savePersona: savePersona,
+			busy: busy,
+		})),
+
+		// 自由度区：完全自由与进化（DangerZone，默认折叠）+ 作息
+		S(h(FreedomZone, {
+			part: "freedom", draft: draft, setDraft: setDraft, save: save, setSvc: setSvc, flash: flash,
+		})),
+		S(h(FreedomZone, {
+			part: "schedule", draft: draft, setDraft: setDraft, busy: busy, commitNight: commitNight,
+			genReport: genReport, genReview: genReview, report: report,
+		})));
+}

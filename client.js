@@ -23,6 +23,10 @@ window.__ModuleLoader__.load({
 		const name = "dsh-feiyu";
 		const inject = ["slots"];
 
+		// 测试注册表：各片段在自己末尾把要暴露的纯函数/组件挂上来（`__test.X = X;`），
+		// footer 统一 `exports.__test = __test`。这样每条泳道只改自己的片段，不用抢同一段字面量。
+		const __test = {};
+
 		// ── 接口层 ────────────────────────────────────────────────────────────
 		const API = "/dsh-feiyu/api";
 
@@ -572,6 +576,18 @@ span.fy-mp-id{cursor:default}
 				}));
 		}
 
+		// 测试注册表（见 00-shell.js）：本文件对外暴露的原语。
+		__test.normNum = normNum;
+		__test.Field = Field;
+		__test.NumberField = NumberField;
+		__test.Toggle = Toggle;
+		__test.Segmented = Segmented;
+		__test.StatusDot = StatusDot;
+		__test.ChannelCard = ChannelCard;
+		__test.DangerZone = DangerZone;
+		__test.FreeBrowse = FreeBrowse;
+		__test.useSave = useSave;
+
 		// ── 连接中心（契约：docs/2026-11-12-connection-center-contract.md）─────────
 		const CONN_API = {
 			list: "/connections",
@@ -828,6 +844,11 @@ span.fy-mp-id{cursor:default}
 			}
 			return status;
 		}
+
+		// 测试注册表（见 00-shell.js）：连接中心的纯函数。
+		__test.CONN_API = CONN_API;
+		__test.deriveConnections = deriveConnections;
+		__test.createLoginFlow = createLoginFlow;
 
 		// ── ESP32 第五通道卡片（T24）──────────────────────────────────────────
 		// 数据源：GET /dsh-feiyu/api/esp32/status（T23 host.status()）
@@ -2381,6 +2402,9 @@ span.fy-mp-id{cursor:default}
 						}))));
 		}
 
+		// 测试注册表（见 00-shell.js）。
+		__test.DouyinCard = DouyinCard;
+
 		// ===== BiliCard =====
 		// 活人感·写通道：on/max = draft 键；path/maxPath = 配置路径（bilibili.*）；dflt = 空值时默认额度，与改前一致
 		const BILI_DYK = [
@@ -2448,6 +2472,9 @@ span.fy-mp-id{cursor:default}
 						});
 					})));
 		}
+
+		// 测试注册表（见 00-shell.js）。
+		__test.BiliCard = BiliCard;
 
 		// ===== FeiyuSection =====
 		// ── 主面板 ────────────────────────────────────────────────────────────
@@ -2899,12 +2926,7 @@ span.fy-mp-id{cursor:default}
 		exports.name = name;
 		exports.inject = inject;
 		exports.apply = apply;
-		exports.__test = {
-			CONN_API: CONN_API, deriveConnections: deriveConnections, createLoginFlow: createLoginFlow,
-			normNum: normNum, Field: Field, NumberField: NumberField, Toggle: Toggle, Segmented: Segmented, StatusDot: StatusDot,
-			ChannelCard: ChannelCard, DangerZone: DangerZone, FreeBrowse: FreeBrowse, useSave: useSave,
-			DouyinCard: DouyinCard, BiliCard: BiliCard,
-		};
+		exports.__test = __test;
 		return module.exports;
 	},
 });

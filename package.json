@@ -35,11 +35,16 @@
     "AGENTS.template.md",
     "cordis.patch.yml",
     "README.md",
-    "DEPLOY.md"
+    "DEPLOY.md",
+    "feiyu.config.example.json",
+    "docs",
+    "scripts"
   ],
   "scripts": {
     "test": "node tools/run-tests.mjs",
     "test:e2e": "node test/esp32-sim/run.mjs",
+    "build:client": "node scripts/build-client.mjs",
+    "check:client": "node scripts/build-client.mjs --check",
     "smoke:volc": "node scripts/esp32-volc-smoke.mjs"
   },
   "dsh": {
