@@ -41,6 +41,17 @@ ok('真实对话还在', got.some((m) => String(m.content).includes('撒撇摊')
 ok('条数按 n 截断', got.length <= 8, String(got.length))
 ok('带时间戳（她能感知"刚才/很久前"）', got.every((m) => typeof m.at === 'number' && m.at > 0))
 
+// ①b dual 模式下投影器必须真的还在（防「修好 TDZ、丢了投影」）
+// 崩溃修掉之后最容易犯的错是让注入静默失效：record 写进脑了，旧文件一个字节没有，
+// 上面四条依然全绿（recent() 读的是脑）。所以这里直接去读旧文件。
+// 注意 QQ 有自己的记忆空间（memory.mjs 的 episodeFile）：落在 qq/episodes.jsonl，不是根目录。
+const LEGACY = path.join(TMP_HOME, '.feiyu-ai', 'qq', 'episodes.jsonl')
+let legacyLines = []
+try { legacyLines = fs.readFileSync(LEGACY, 'utf8').split('\n').filter(Boolean) } catch { /* 没写就是空 */ }
+ok('dual 模式：新记录同时落进旧文件 episodes.jsonl', legacyLines.length > 0, `旧文件 ${legacyLines.length} 行`)
+ok('投影的是同一批内容（不是空壳）', legacyLines.some((l) => l.includes('撒撇摊')), JSON.stringify(legacyLines.slice(0, 1).map((s) => s.slice(0, 60))))
+ok('投影保留了推送的 kind:push 标记', legacyLines.some((l) => l.includes('"kind":"push"')), '旧文件里没有 kind:push 行')
+
 // ② 打标记之前的老数据（没有 kind 字段）也要被认出来
 const CHAT2 = 'qq:10002'
 for (let i = 0; i < 7; i++) memory.remember('qq', CHAT2, '10002', 'assistant', `【B站分享】《旧数据 ${i}》`)

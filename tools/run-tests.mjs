@@ -7,6 +7,9 @@
 // 这里是唯一的套件清单（package.json 的 `test` 只调用本文件）：
 // 含 client-* / 脑 / ESP32 通道与形象流水线全部套件，失败即停。
 // 例外：test/esp32-tts-bench.mjs 是对比基准（默认要连 9880），不算套件，手动跑。
+//
+// 外部依赖缺失的套件标 SKIP 而不是 FAIL（见 REQUIRES）：条目**不删**，装好依赖自动恢复。
+// SKIP 不影响退出码 —— 退出码只反映真正的失败。
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -127,14 +130,66 @@ if (!picked.length) {
   process.exit(1)
 }
 
+// ── 外部依赖探测 ────────────────────────────────────────────────────────────
+// 这些套件测的是真东西（抖音的 python 交互层、ffmpeg 渲染），依赖不在机器上时
+// 它们必然红，但红得没有信息量 —— 那会让"全量绿"这个信号失效。所以缺依赖就 SKIP，
+// 打印缺什么、怎么装。装好后无需改代码，自动恢复成正常跑。
+const SOCIAL_PY = 'D:/social-auto-upload/.venv/Scripts/python.exe'
+const SOCIAL_MODULE = 'D:/social-auto-upload/douyin_interact.py'
+
+const exists = (p) => { try { return fs.existsSync(p) } catch { return false } }
+/** 在 PATH 或常见安装位置找可执行文件（不真的执行，只判断存在）。 */
+function onPath(bin) {
+  const dirs = String(process.env.PATH || '').split(path.delimiter).filter(Boolean)
+  const exts = String(process.env.PATHEXT || '.EXE;.CMD;.BAT').split(';')
+  for (const d of dirs) for (const e of ['', ...exts]) {
+    if (exists(path.join(d, bin + e.toLowerCase())) || exists(path.join(d, bin + e))) return true
+  }
+  return false
+}
+const hasFfmpeg = () => ['D:/rvc/bin/ffmpeg.exe'].some(exists) || onPath('ffmpeg')
+const hasSocialPy = () => exists(SOCIAL_PY)
+
+/** 套件 → 缺失时打印的 {缺什么, 怎么装}。返回 null 表示依赖齐了。 */
+const REQUIRES = {
+  'card-match-test.mjs': () => hasSocialPy() ? null : {
+    what: 'social-auto-upload 的 python',
+    how: `python -m venv D:/social-auto-upload/.venv && D:/social-auto-upload/.venv/Scripts/pip install -r D:/social-auto-upload/requirements.txt（或设 FEIYU_PY 指向已有解释器）`,
+  },
+  'comment-engage-test.mjs': () => exists(SOCIAL_MODULE) ? null : {
+    what: 'D:/social-auto-upload/douyin_interact.py',
+    how: '克隆 social-auto-upload 到 D:/social-auto-upload（这些断言读的是它的源码）',
+  },
+  'reply-style-test.mjs': () => exists(SOCIAL_MODULE) ? null : {
+    what: 'D:/social-auto-upload/douyin_interact.py',
+    how: '克隆 social-auto-upload 到 D:/social-auto-upload（这些断言读的是它的源码）',
+  },
+  'video-test.mjs': () => hasFfmpeg() ? null : {
+    what: 'ffmpeg',
+    how: '装 ffmpeg 并放进 PATH，或放 D:/rvc/bin/ffmpeg.exe，或在配置里设 video.ffmpeg',
+  },
+  'wanvid-test.mjs': () => hasFfmpeg() ? null : {
+    what: 'ffmpeg',
+    how: '装 ffmpeg 并放进 PATH，或放 D:/rvc/bin/ffmpeg.exe，或在配置里设 video.ffmpeg',
+  },
+}
+
 // 测试要用同一份"真 node"（Electron 主进程里 process.execPath 不是 node）
 const NODE = process.env.FEIYU_NODE || process.execPath
 let bad = 0
+let skipped = 0
 for (const t of picked) {
   const file = path.join(HERE, '..', 'test', t)
   if (!fs.existsSync(file)) {
     console.log(`✗ ${t} —— 文件不存在`)
     bad++
+    continue
+  }
+  const missing = REQUIRES[t]?.()
+  if (missing) {
+    console.log(`- ${t} —— SKIP：缺 ${missing.what}`)
+    console.log(`    ${missing.how}`)
+    skipped++
     continue
   }
   const r = spawnSync(NODE, [file], { stdio: 'inherit', windowsHide: true, cwd: path.join(HERE, '..') })
@@ -144,5 +199,6 @@ for (const t of picked) {
     bad++
   }
 }
-console.log(bad ? `\n✗ ${bad}/${picked.length} 套没过` : `\n✓ 全部 ${picked.length} 套通过`)
+const tally = [`通过 ${picked.length - bad - skipped}`, ...(skipped ? [`skip ${skipped}`] : []), ...(bad ? [`失败 ${bad}`] : [])].join(' / ')
+console.log(bad ? `\n✗ ${bad}/${picked.length} 套没过（${tally}）` : `\n✓ 全部 ${picked.length} 套通过（${tally}）`)
 process.exit(bad ? 1 : 0)

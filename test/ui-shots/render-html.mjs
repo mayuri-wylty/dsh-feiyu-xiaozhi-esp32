@@ -12,8 +12,9 @@
  *   --dir     输出目录，默认 test/ui-shots/out
  *   --view    渲染哪个设置页：settings（默认）| memory（记忆页）
  *   --expand  额外塞一段 CSS 展开所有折叠分组（只影响截图观感，不改 DOM 结构）
- *   React 位置：环境变量 UI_SHOTS_REACT_DIR（含 node_modules/react 的目录，或 node_modules 本身）；
- *   未设置时回退到仓库外的 D:\AI_Code\_tmp_react。
+ *   React 位置：优先用仓库自己的 node_modules（`npm i -D react@18 react-dom@18`）；
+ *   其次环境变量 UI_SHOTS_REACT_DIR（含 node_modules/react 的目录，或 node_modules 本身）；
+ *   最后回退到仓库外的 D:\AgentCode\_tmp_react。
  */
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -41,13 +42,19 @@ if (!['settings', 'memory'].includes(view)) throw new Error('--view 可选：set
 
 // ── 找 React ──────────────────────────────────────────────────────────────
 function findReactBase() {
-  const cands = [process.env.UI_SHOTS_REACT_DIR, path.resolve(root, '..', '..', '_tmp_react')].filter(Boolean)
+  const cands = [
+    // 仓库自己的 node_modules 排第一：`npm i -D react@18 react-dom@18` 之后，
+    // 任何检出都能直接跑，不再依赖某台机器上的仓库外目录。
+    root,
+    process.env.UI_SHOTS_REACT_DIR,
+    path.resolve(root, '..', '..', '_tmp_react'),
+  ].filter(Boolean)
   for (const c of cands) {
     for (const base of [c, path.join(c, 'node_modules')]) {
       if (fs.existsSync(path.join(base, 'react', 'package.json')) && fs.existsSync(path.join(base, 'react-dom', 'package.json'))) return base
     }
   }
-  throw new Error('找不到 react / react-dom。请设置 UI_SHOTS_REACT_DIR（见 test/ui-shots/README.md）。已试：' + cands.join(' ; '))
+  throw new Error('找不到 react / react-dom。在仓库根跑 `npm i -D react@18 react-dom@18`，或设置 UI_SHOTS_REACT_DIR（见 test/ui-shots/README.md）。已试：' + cands.join(' ; '))
 }
 const reactBase = findReactBase()
 const req = createRequire(path.join(reactBase, 'noop.js'))
@@ -215,8 +222,36 @@ const page = '<!doctype html>\n'
 
 fs.mkdirSync(outDir, { recursive: true })
 const file = path.join(outDir, outName + '.html')
-fs.writeFileSync(file, page, 'utf8')
+// 落盘前统一 CRLF → LF：仓库 blob 是 LF，而 Windows 工作区（core.autocrlf=true）里
+// client.js 的 CSS 模板字面量带着 CR 字节，会原样进 <style>。不归一化的话，同一份源码
+// 在不同检出方式下产出的字节不同，逐字节比对就成了"看谁怎么 clone 的"。
+const lf = (s) => String(s).replace(/\r\n/g, '\n')
+fs.writeFileSync(file, lf(page), 'utf8')
 
 const cards = (html.match(/class="fy-card"/g) || []).length
-console.log(`ui-shots ✓ ${path.relative(process.cwd(), file) || file}  (${page.length} 字符 · ${cards} 张卡片 · ${passes + 1} 轮 · ${ranEffects} 个 effect · conn=${conn} · view=${view}${expand ? ' · expand' : ''})`)
+console.log(`ui-shots ✓ ${path.relative(process.cwd(), file) || file}  (${lf(page).length} 字符 · ${cards} 张卡片 · ${passes + 1} 轮 · ${ranEffects} 个 effect · conn=${conn} · view=${view}${expand ? ' · expand' : ''})`)
 if (missing.length) console.log('  提示：以下 GET 无夹具（404）：' + [...new Set(missing)].join(', '))
+
+// ── 基线比对（--compare <html>）────────────────────────────────────────────
+// 逐字节比，但两侧都先归一化换行；不一致时打印首个差异的偏移、行号与两边的上下文，
+// 而不是让 cmp 只丢一句 "differ: byte 12345"。
+const compareTo = opt('compare', '')
+if (compareTo) {
+  const wantFile = path.resolve(compareTo)
+  const want = lf(fs.readFileSync(wantFile, 'utf8'))
+  const got = lf(page)
+  if (want === got) {
+    console.log(`  与基线逐字节相等：${path.relative(process.cwd(), wantFile)}`)
+  } else {
+    let i = 0
+    const n = Math.min(want.length, got.length)
+    while (i < n && want[i] === got[i]) i++
+    const line = want.slice(0, i).split('\n').length
+    const ctx = (s) => JSON.stringify(s.slice(Math.max(0, i - 60), i + 60))
+    console.error(`\n✗ 与基线不一致：${path.relative(process.cwd(), wantFile)}`)
+    console.error(`  首个差异在第 ${line} 行、偏移 ${i}（基线 ${want.length} 字符 / 本次 ${got.length} 字符）`)
+    console.error(`  基线: …${ctx(want)}…`)
+    console.error(`  本次: …${ctx(got)}…`)
+    process.exitCode = 1
+  }
+}

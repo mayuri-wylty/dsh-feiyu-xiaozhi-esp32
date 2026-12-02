@@ -205,8 +205,17 @@ const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8')
 ok('tts.mjs：默认 cut0、候选循环、一句话一个音色', () => {
   const src = read('tools/lib/tts.mjs')
   assert.match(src, /text_split_method: override\.text_split_method \|\| v\.text_split_method \|\| 'cut0'/)
-  // 10-27 拍板：候选只换采样运气，不换嗓子 —— 不许再按 pool 下标轮换参考段
-  assert.match(src, /const ref = pool\[0\]/)
+  // 10-27 拍板：候选只换采样运气，不换嗓子 —— 不许再按 pool 下标轮换参考段。
+  // 断言的是**行为**（候选数变了、参考段不变），不是源码里某一行长什么样：
+  // 以前这里 match 的是 `const ref = pool[0]`，源码一改名就假红。
+  const voice = { ref_audio_path: 'X:/base.wav', prompt_text: '甲', candidates: 1 }
+  const one = tts.buildSovitsRequest('主人我回来啦。', { voice, override: { candidates: 1 } })
+  const three = tts.buildSovitsRequest('主人我回来啦。', { voice, override: { candidates: 3 } })
+  assert.equal(three.body.ref_audio_path, one.body.ref_audio_path, '候选数变了，参考段跟着变了 —— 音色在句内轮换了')
+  assert.equal(three.body.prompt_text, one.body.prompt_text, '候选数变了，参考文本跟着变了')
+  // 同一句话连问三次，拿到的必须是同一段（没有"第 k 个候选配第 k 段参考"的暗道）
+  const seen = new Set([one, three, tts.buildSovitsRequest('主人我回来啦。', { voice })].map((r) => r.body.ref_audio_path))
+  assert.equal(seen.size, 1, '同一句话的参考段不稳定：' + [...seen].join(' | '))
   assert.equal(/pool\[k % pool\.length\]/.test(src), false, '参考段不许在候选之间轮换')
   assert.match(src, /scoreWavs/)
 })

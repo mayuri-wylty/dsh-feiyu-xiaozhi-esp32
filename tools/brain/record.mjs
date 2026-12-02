@@ -16,13 +16,12 @@ import * as working from './working.mjs'
 import * as attention from './attention.mjs'
 import * as affect from './affect.mjs'
 import { bump } from './metrics.mjs'
+import { projectLegacy } from './legacy-projector.mjs'
 
-let _project = null
-
-/** memory.mjs 注入：把一条新记忆投影回旧文件（dual 模式）。 */
-export function setLegacyProjector(fn) {
-  _project = typeof fn === 'function' ? fn : null
-}
+// 投影器住在 legacy-projector.mjs（叶子模块）：memory.mjs 在模块顶层注入它，而
+// record ⇄ memory 是循环依赖 —— 注入函数若住在 record 里，record 先被加载时会在
+// 模块体执行前就被调用，`let _project` 还在 TDZ。见那个文件的注释。
+export { setLegacyProjector } from './legacy-projector.mjs'
 
 function brainCfg() {
   try { return config().brain || {} } catch { return {} }
@@ -70,9 +69,7 @@ export function write(input = {}) {
   ep.rawId = rawId
   const added = store.append(ep)
 
-  if (_project) {
-    try { _project(ev, ep) } catch { /* 投影失败不影响脑 */ }
-  }
+  projectLegacy(ev, ep)
   if (added) {
     bump('episodesIn', 1)
     afterWrite(ev, ep)

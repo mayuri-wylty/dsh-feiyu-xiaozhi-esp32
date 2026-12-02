@@ -1,0 +1,194 @@
+# 大肥鱼插件：自动化 / 易用性 / 体验感 重构执行计划
+
+## Context
+
+本仓库 `dsh-feiyu` 是 DSH 桌面端的陪伴角色插件：一套人格与八层记忆，服务 B站、QQ、微信、抖音、小智 ESP32 五个通道。功能广度已接近产品级，治理与上手体验仍是个人工具级（11-18 评审结论：综合约 6/10）。
+
+2026-12-02 的评估确认了三个产品事实：
+
+1. **从零到能用要 14 步手工流程**：装插件、改 JSON、拷 Cookie、注入 NapCat（要 UAC）、三个 Python venv、放行防火墙、构建烧录固件、做形象包。绝大多数步骤只有文档说明，没有工具支持。
+2. **设置面板是一块 2910 行的单文件**：诊断信息大量藏在 `title` 悬停里，首次配置没有引导，失败后没有「下一步做什么」。
+3. **高风险能力没有隔离**：唱歌/RVC、自我升级、自由上网与陪伴对话平级摆放；`selfUpgrade` 的提示词授权与执行闸门语义相反（`tools/lib/persona.mjs:420` 用 `!== false`，`tools/commands/web.mjs:209` 用 `=== true`）。
+
+本次要把插件从「能跑」推进到「装得起来、看得懂、坏了能修」，并把高风险能力收进实验区。
+
+## 已对齐的需求（采访结论，不再重议）
+
+| 维度 | 决定 |
+|---|---|
+| 目标用户 | 以主人自己为主；第二个使用者必须能照文档装起来 |
+| 部署机 | 本机是纯开发机：profile（`~/.dsh/profiles/desktop`）未装插件，无 SoVITS/NapCat/ffmpeg/ESP-IDF；dsh CLI **存在但不在 PATH**——`D:\APP\DSH\resources\runtime\cli\bin\dsh.cmd`（`dsh plugin --help` 实测可用）。之后要装到本机，所以本机安装与验证是计划的一部分 |
+| 通道现状 | 最近没有任何通道在真实使用 → 主战场是首次配置与排障；运行期体验只能靠模拟设备验证 |
+| 优先级 | A 自动化 / B 易用性 / C 体验感 同等重要，按依赖排序 |
+| 面板 | **全面重构**：拆模块；首屏 = 待处理清单 + 状态总览，点进去就地修复；现有卡片保留为细节层 |
+| 首次配置与排障 | **向导 + 一键修复**（防火墙、重启网关、重测连接、轮换令牌） |
+| 高风险功能 | 唱歌/RVC、自我升级、自由上网移入「实验区」，默认关闭、显式解锁，但仍要整理打磨 |
+| 前端风格 | 布局自己解释；删除不必要的辅助标签；必要说明用 tooltip |
+| ESP32 | 只做宿主侧与诊断；固件改动只出设计与验证清单（本机无 ESP-IDF） |
+| 交付方式 | DAG + Claude Code Agent Teams：每个任务一个独立 worktree，按依赖顺序合并 |
+
+## 评估发现（证据摘要）
+
+### 自动化
+- 依赖安装有 `scripts/setup-deps.ps1`（NapCat / 抖音 / 微信 venv、配置合并），但脚本结尾自己列出 4 项「仍需手动」：抖音扫码、微信客户端登录、QQ 扫码、NapCat 的 OneBot 端口配置。
+- 固件 OTA 地址以 `CONFIG_OTA_URL` 编译期写死（`main/ota.cc:59-67`；快照里没有任何代码写 `wifi.ota_url`，虽然读取时优先 NVS）；固件里没有 mDNS。换网络只能重烧。
+- **令牌轮换不需要重烧，但需要「网关重启 + 设备断电重启」**：网关在构造时缓存配置（`lib/esp32/gateway.js:196`），改 token 对运行中的网关不可见；固件在 WS 连接时从 NVS 读 token（`websocket_protocol.cc:80-82`），只在开机走 OTA 时刷新 NVS（`main/ota.cc:203-222`、`main/application.cc:398-409`）。这个能力目前没有任何 UI 暴露。
+- 固件连不上 OTA 时重试 10 次后放弃（`main/application.cc:481-528`），之后只能重启设备。诊断必须能区分「网关没起」「防火墙拦了」「IP 变了」。
+- 配置写入有多个写者：`lib/index.js:166` 的 `writeCfgFile`、`tools/commands/focus.mjs:30` 的裸 `writeFileSync`、`tools/lib/config.mjs` 的 `saveEsp32Config`。宽松读会把坏 JSON 吞成 `{}` 再整份覆盖（`lib/index.js:153`）。
+
+### 易用性
+- 面板全部诊断靠 `title` 悬停：状态条摘要、状态点原因、自检详情、形象包不可用原因、白名单保存失败。
+- 「测试连接」通过即自动设为主用（`client.js:906` 硬编码 `auto: true`），唯一线索是按钮 tooltip。
+- 25+ 条 toast 文案、每行状态词（已配置/未配置/已加入/未检测/进程在跑）、DangerZone 计数器构成残余噪音。
+- 首次配置没有引导；QQ/抖音/微信/ESP32 各自不同的登录方式散落在卡片里。
+- 无 `<label htmlFor>` 关联、无 `aria-live`、无 `aria-describedby`，键盘可达性有限。
+- 三套 client 测试（`client-general`、`client-qq-wechat`、`client-bili-douyin`）根本没登记进 `tools/run-tests.mjs`。
+
+### 体验感
+- ESP32：唤醒问候、逐句流式合成、情绪表情、打断只能按 BOOT 键（无 AEC）。
+- 失败时人类得不到解释：设备连不上只在串口和面板「最近错误」里，主人不在电脑前就完全不知道。
+- 主人获取通知的渠道只有 QQ（`sendOwnerQQ`），QQ 关着时闹钟如实记 `platform-off:qq`，没有替代通道。
+- 短视频「需主人确认发布」在 README 里是承诺，面板里没有发布入口。
+
+### 验证基座（2026-12-02 实测，**开工前必须先修**）
+
+`node tools/run-tests.mjs` 在干净检出上 **6/101 挂**（T00 修好循环依赖前是 7 套：`recall-push` 是其中一个，修完后剩 6），`ui-shots` 完全跑不起来。计划里每个任务的完成标准都写着「跑全量测试」，在这条基线上绿灯不说明任何事。
+
+> **T00 已完成（2026-12-02）**：真 bug 已修（新增叶子模块 `tools/brain/legacy-projector.mjs` 承载投影器，绕开 record ⇄ memory 的循环）；5 个环境套件已改为 `SKIP` 并打印安装方式；`voice-emotion-test` 的文本断言已换成行为断言；`ui-shots` 已能跑通并与重冻后的基线逐字节相等。当前基线：**101 套 / 通过 96 / skip 5 / fail 0**，退出码 0。
+
+| 套件 | 症状 | 性质 |
+|---|---|---|
+| `recall-push-test` | `Cannot access '_project' before initialization`（`tools/brain/record.mjs:24` 被 `tools/lib/memory.mjs:112` 在模块初始化期调用） | **真 bug**，不是环境问题 |
+| `voice-emotion-test` | 断言源码文本 `const ref = pool[0]`，源码早已改掉 | 过时的文本断言 |
+| `card-match` / `comment-engage` / `reply-style` | 缺 `D:/social-auto-upload` 的 python | 环境依赖 |
+| `video` / `wanvid` | 缺 ffmpeg | 环境依赖 |
+
+`ui-shots` 三重问题：① React 来源不存在——README 写 `D:\AI_Code\_tmp_react`，而 `render-html.mjs` 实际算出来的是 `D:\AgentCode\_tmp_react`（`path.resolve(root,'..','..','_tmp_react')`），两个都没有；DSH 运行时也不带 react，`findReactBase()` 又不查仓库自己的 `node_modules`；② 基线 `before/baseline.html` 停在 `d6c15b9`，之后 `db680e6` 给 client.js 加了多设备推送选择器（`avatar-device`），DOM 已不同——`fixtures.mjs:223-225` 已喂两台设备，所以重跑就会渲染出选择器，CSS 字节对得上、DOM 对不上；③ 仓库 blob 是 LF、工作区是 CRLF（`core.autocrlf=true`，仓库里没有 `.gitattributes`），`client.js` 的 CSS 模板字面量里带着 CR 字节，而 `baseline.html` 是唯一 LF 文件——任何逐字节比较都会随检出方式漂移。
+
+**另有覆盖盲区**：`lib/index.js` 的宿主路由**零 HTTP 级测试**——没有任何测试构造 ctx 或 import `lib/index.js`。精确账目：**24 个 `route()` 调用点 → 25 条注册路径**（23 条静态 + 1 条循环展开成 `voice-tryall`/`sing` 两条；其中 24 条在 `/dsh-feiyu/api/` 下，另 1 条是 `/dsh-feiyu/` 静态页）。
+
+## 方案
+
+### 1. 面板：源码拆分 + 确定性拼接构建
+
+- 新目录 `src/client/`，按**文件名排序自动拼接**（`00-shell.js`、`10-api.js`、`20-primitives.js`、`30-css.js`、`40-panes/10-pending.js`、`50-cards/*.js`、`60-memory/*.js`），避免共享索引文件成为合并热点。
+- `scripts/build-client.mjs` 输出 `header + body + footer`，body 每行统一前缀两个 tab。**不用 esbuild**：会引入 devDependency、产物跨版本不稳定，还可能引入 `process`/`global` shim 破坏「工厂内只允许 `require("react")`」的契约。
+- 构建脚本必须做两项检查：**顶层重复声明**（`const|let|function|class` 撞名直接失败，现有 `API`/`CSS`/`Card` 等都在同一作用域）与**顶层可执行语句**（只在文件顺序确定时允许）。注意 `node --check` 本身就能抓出顶层重复声明（实测：给 `const API` 加一个同名声明，`node --check` 直接报 `Identifier 'API' has already been declared`），可以直接复用而不是自己写解析器。
+- **`--check` 必须先归一化换行再比较**：仓库 blob 是 LF、工作区是 CRLF（`core.autocrlf=true`），CSS 模板字面量里的换行是**字面量内容**（会进 DOM 的 `<style>`），不能靠"统一 LF 输出"绕过——要么生成物里的模板字面量保持 LF、要么比较前对两侧都做 CRLF→LF，且规则写进构建脚本注释。否则 `--check` 在别人的检出上必然误报。
+- `__test` 改为注册表：header 里 `const __test = {}`，各模块 `__test.X = X`，footer 里 `exports.__test = __test`，避免每条泳道都改同一段字面量。
+- 加 `--check` 模式：内存中重新生成并与仓库里的 `client.js` 比较（按上一条归一化），漂移即测试失败。
+- `package.json` 的 `exports["./client"]` 仍指向根 `client.js`；`files` 补上 `feiyu.config.example.json`、`docs/`、`scripts/`（README 与 DEPLOY 都引用），`src/client` 只开发用、不发布。
+
+### 2. 宿主路由模块化
+
+- 新增 `lib/routes/`：把 `lib/index.js` 里 24 个 `route()` 调用点（25 条注册路径）按域拆成 `config.js`、`connections.js`、`esp32.js`、`media.js`、`memory.js`、`doctor.js`，`lib/index.js` 只保留装配。
+- 这是配置服务与 ESP32 任务能并行、不互相改同一个文件的前提。
+- **搬迁前先补网**：这些路由目前零 HTTP 级测试。先写一个假 ctx（`{ get, webServer: { register }, effect, connection }`）把插件 `apply` 一遍，断言「注册的 (method, path) 集合（**25 条，含循环展开的 `voice-tryall`/`sing`**）+ 是否过信任栅栏 + 错误形状」与搬迁前逐条相等，作为 T03 的入场券与出场判据。没有这张网，"路径/方法/鉴权/错误形状完全不变"这句话无法验证。
+
+### 3. 配置服务：单一权威
+
+- 新模块 `lib/config-store.js`：严格读、临时文件 + rename 原子写、跨进程短临界区锁、每次写前 `.bak`、schema 校验、统一 `SECRET_PATHS`。
+  - **不能复用 `tools/lib/lock.mjs`**：它是进程单实例锁（进程存活期间一直持有、失败返回 `null`、绑 `process.on('exit')` 释放），拿它做读-改-写临界区会让并发写静默失败（第二写者拿到 `null` 就直接放弃，丢更新且不报错）。需要独立的**短临界区**锁：`wx` 抢占 + 有界重试 + 超时放弃，或直接走 temp+rename 的 CAS 重试（读时记 mtime/hash，写前比对）。
+- 宿主路由、`tools/commands/focus.mjs`、`tools/lib/config.mjs` 的 `saveEsp32Config` 全部改走它。
+- **损坏配置的语义**：`GET /api/config` 返回 `200 { ok:false, code:'E_CONFIG_CORRUPT', configPath }`（让面板能渲染修复入口，而不是静默显示空配置）；`POST /api/config` 拒绝写入并返回 `409`。
+  - ⚠️ 这与现有前端不兼容：`client.js` 的 `api()` 在 `data.ok === false` 时直接 throw（除非传 `opts.allowNotOk`）。T04 改后端的同时必须定好前端契约——要么面板对 `/config` 传 `allowNotOk: true` 并自己判 `code`，要么后端改用 `errors[]` 之外的形状；否则面板只会落进 catch，渲染不出修复入口。这一条写进 T04 的完成标准。
+- 面板保存失败要回滚草稿（当前只弹 toast，草稿保留错误值）。
+
+### 4. 诊断注册表 + 一键修复
+
+- 新目录 `lib/doctor/`，聚合现有探针，**不重新实现探测**：`selftest`（`tools/commands/selftest.mjs`）、ESP32 自检（`lib/esp32/selfcheck.js`）、连接中心（`lib/connections.js`）、`/status` 与 `/services`（`lib/index.js:422-480,1118`）、端口探活（`portHealthy`）、依赖探测（Python venv、NapCat、ffmpeg、Chrome、ESP-IDF）、配置校验、网络变化（OTA 请求里的 `board.ip` 与当前 LAN IP 对比）。
+- 条目形状：`{id, source, severity, title, detail, checkedAt, stale, fix?: {kind: 'auto'|'elevated'|'manual', label, why}}`。`stale` 必须有：`/selftest` 会起一个 90 秒子进程。
+- 修复契约：按 id 白名单 → `preconditions()` → `apply()` → **`verify()` 重跑原探针**。面板只在 `verify()` 翻转时清掉条目，并显示 `verify` 的时间戳；绝不采信 `apply()` 的返回值。
+  - `auto`：重启通道进程、重建网关、补数据目录、补配置段、从 `.bak` 恢复。
+  - `elevated`：防火墙规则（`Start-Process -Verb RunAs`，现有模式见 `lib/index.js:1183`），用 `-DisplayName "feiyu-esp32"` 做幂等键，用非提权的 `Get-NetFirewallRule` 验证。
+  - `manual`：B站 Cookie、NapCat 扫码、设备断电重启、路由器固定 IP。
+
+### 5. 向导与实验区
+
+- 向导按平台分组：选平台 → 填必填 → 测试 → 启用；每步显示医生给出的阻塞项。
+- 实验区：唱歌/RVC、自我升级、自由上网、人格进化归入「实验」分组，默认关闭，首次开启需确认。
+- 修正 `selfUpgrade`：新增唯一 `selfUpgradeAllowed(cfg)`，同时驱动提示词（`tools/lib/persona.mjs`）与执行闸门（`tools/commands/web.mjs`）；关闭时提示词不含授权句。
+- 删除冗余文案；必要解释改为可聚焦 tooltip（`aria-describedby` + 键盘可触发），不只用 `title`。
+
+### 6. 自动化工具与文档
+
+- `feiyu doctor`（人类可读 + `--json`）、`feiyu setup`（幂等引导，复用 `setup-deps.ps1` 的能力）。
+- `scripts/setup-deps.ps1` 增加依赖探测与「缺什么」摘要；文档从「14 步」改为「一条命令 + 向导」。
+- `scripts/dev-install.ps1`：定位 DSH 运行时、`dsh plugin add link:`、重启提示、跑 doctor。
+- 同时清掉安装性硬编码：`lib/index.js:542`（音色目录）、`lib/index.js:1296`（SoVITS 路径）、`lib/connections-douyin.js:11`（抖音 venv）、`tools/lib/persona.mjs:423`（会把本机路径写进提示词）。
+
+## 任务 DAG
+
+| ID | 任务 | 依赖 | 独占文件 | 完成标准 | 验证 |
+|---|---|---|---|---|---|
+| T00 | **验证基座修复** ✅ | — | `tools/brain/record.mjs`、`tools/brain/legacy-projector.mjs`、`tools/lib/memory.mjs`、`tools/lib/owner-facts.mjs`、`test/recall-push-test.mjs`、`test/voice-emotion-test.mjs`、`test/ui-shots/**`、`tools/run-tests.mjs`、`package.json` | **0 fail**（5 个环境依赖套件显式 `SKIP` 并打印原因与安装方式，不是删）；`ui-shots` 能跑通且基线可复现 | `node tools/run-tests.mjs`（`fail 0`）`&& node test/ui-shots/render-html.mjs --out base2 --compare test/ui-shots/before/baseline.html`（逐字节相等） |
+| T01 | 面板拆分 + 确定性构建 + 面板注册表 | T00 | `client.js`(生成物)、`src/client/**`、`scripts/build-client.mjs`、`package.json` | `--check` 通过（换行已归一化）；现有套件 + `ui-shots` 基线通过 | `node scripts/build-client.mjs --check && node tools/run-tests.mjs client` |
+| T02 | 测试接缝迁移 + 登记孤儿套件 | T01 | `test/client-*.mjs`、`test/esp32-settings-test.mjs`、`test/ui-shots/render-html.mjs`、`tools/run-tests.mjs` | 不再有标记/缩进切片；三套孤儿测试已登记 | `node tools/run-tests.mjs` |
+| T03 | 宿主路由模块化 | T00 | `lib/routes/**`、`lib/index.js`、`test/host-routes-test.mjs` | 先产出路由契约快照测试（24 个调用点 → 25 条路径），搬迁后快照不变 | `node test/host-routes-test.mjs && node tools/run-tests.mjs` |
+| T04 | 配置服务 | T01,T03 | `lib/config-store.js`、`lib/routes/config.js`、`tools/commands/focus.mjs`、`tools/lib/config.mjs`、`src/client/10-api.js` | 损坏 JSON 有结构化返回**且前端能渲染修复入口**；并发写不丢更新 | 新增损坏/并发/前端契约测试 |
+| T05 | 诊断注册表 + `/api/doctor(/fix)` | T03,T04 | `lib/doctor/**`、`lib/routes/doctor.js` | 修复白名单；verify-by-reprobe | 新增 `test/doctor-test.mjs` |
+| T06 | `feiyu doctor`/`setup` + 依赖探测 + 文档 | T05 | `tools/commands/doctor.mjs`、`setup.mjs`、`tools/feiyu.mjs`、`DEPLOY.md`、`README.md`、`docs/REPRODUCE.md`、`docs/esp32-channel-manual.md` | `feiyu doctor --json` 可被面板消费 | 本机按新文档走一遍最小安装 |
+| T07 | 面板壳 + 待处理面板 | T01,T02,**T05** | `src/client/00-shell.js`、`src/client/05-statusbar.js`、`src/client/40-panes/10-pending.js` | 首屏「待处理 + 状态总览」；卡片仍挂载 | 渲染测试覆盖三态 |
+| T08 | 向导与修复面板 | T01,T02,T05 | `src/client/40-panes/20-wizard.js`、`src/client/45-wizard/*.js` | 修复 → 重探 → 清除 | UI 测试覆盖三种失败路径 |
+| T09 | 卡片去噪与 tooltip | T01,T02 | `src/client/50-cards/**`、`src/client/20-primitives.js` | 删除冗余文案；tooltip 键盘可达 | 行为断言不变 |
+| T10 | 实验区 + selfUpgrade 统一 | T04,T09 | `tools/lib/config.mjs`、`tools/lib/persona.mjs`、`tools/commands/web.mjs`、`src/client/40-panes/30-experimental.js` | 单一 `selfUpgradeAllowed()`；默认关闭 | 两条权限测试 |
+| T11 | ESP32 宿主侧 | T03,T05 | `lib/esp32/host.js`、`gateway.js`、`lib/routes/esp32-token.js`、`lib/doctor/probes/esp32-network.js` | 令牌轮换（含网关重启与设备断电提示）；网络变化告警 | `npm run test:e2e`；轮换后旧 token 401 |
+| T12 | CI 收口 + 基线重冻结 | T02,T06,T07–T11 | `tools/run-tests.mjs`、`test/ui-shots/before/**` | 单一清单；未登记文件检测；Windows CI | 截图人工复核 |
+| T13 | 固件设计与验证清单（仅文档） | — | `docs/firmware-*.md` | 说明 token/网络/重烧边界 | — |
+
+**争用文件裁决**：`client.js` 只由构建生成，合并后重建；`package.json` 先归 T00（加 `devDependencies` 里的 react/react-dom，仅供 ui-shots）、再归 T01（`files`/`exports`/构建脚本入口）；`lib/index.js` 归 T03，其余任务只在 `lib/routes/` 加文件；`tools/run-tests.mjs` 按 **T00 → T02 → T03（只追加一行 `host-routes-test`）→ T05/T11（各追加自己的一行）→ T12** 的顺序串行改，谁在自己分支里要登记新套件，就等前一个合入后再 append，不重排清单；`tools/lib/config.mjs` 先 T04 后 T10；`tools/feiyu.mjs` 归 T06；`ui-shots/before/**` 先由 T00 重冻一次（修好 React 与陈旧基线），T12 在所有面板泳道合入后再冻一次。
+
+**文档归属拆开**（T06 不再独占 `docs/**`）：`docs/frontend-manual.md` 由面板泳道各自更新自己改到的章节（T07 首屏/状态条、T08 向导、T09 卡片、T10 实验区），T06 负责 `DEPLOY.md`/`README.md`/`docs/REPRODUCE.md`/`docs/esp32-channel-manual.md`，T13 负责 `docs/firmware-*.md`。
+
+合并顺序：第一批 `T00`（必须最先、单独合入）；第二批 `T01 → T02` 与 `T03` 可并行；`T04` 等 `T01`+`T03`，`T05` 等 `T04`；之后 `T06/T07/T08/T09/T10/T11` 并行（T07/T08 等 T05，T10 等 T04+T09），`T12` 最后，`T13` 随时可做。
+
+## 任务简报（给执行 agent）
+
+每个任务开独立 worktree，只改「独占文件」；跨任务需要的改动写进交付说明。
+
+**T00** ✅ 已完成（2026-12-02），实际做法记录如下，供 T01 起的泳道参照。三件事各自独立、可单独回退：
+① **修真 bug**：循环依赖是 `record.mjs` → `owner-facts.mjs:11` → `memory.mjs:14` → `record.mjs`。当 `record.mjs` 先被加载时，它的依赖链在 record 的**模块体还没执行**时就跑到了 `memory.mjs:112` 的 `brainRecord.setLegacyProjector(...)`，此时 `let _project` 仍在 TDZ → 崩。**`let` 换 `var` 不够**：那样不再抛错，但 record 自己的 `var _project = null` 会在依赖求值之后执行，把刚注入的投影器覆盖成 `null`，dual 模式静默失效。**实际采用的做法**：把投影器搬进新的叶子模块 `tools/brain/legacy-projector.mjs`（零 import，必然被完整求值后才返回），`record.mjs` 从它读 `projectLegacy()`，`memory.mjs` 向它注入。比「惰性安装」更简单，且不依赖任何调用时序。**新增断言**（`test/recall-push-test.mjs` ①b）：dual 模式下新记录仍落旧文件 `qq/episodes.jsonl`，且保留 `kind:push` —— 防止「修好崩溃、丢了投影」。
+② **环境套件标 skip** ✅：`tools/run-tests.mjs` 新增 `REQUIRES` 表（套件 → 缺失依赖的探测函数），缺依赖时打印 `SKIP：缺 <什么>` + 安装方式并计为 skip，**条目一条没删**。探测的是 `D:/social-auto-upload/.venv/Scripts/python.exe`、`D:/social-auto-upload/douyin_interact.py`、`ffmpeg`（PATH 或 `D:/rvc/bin/ffmpeg.exe`）。`voice-emotion-test` 的 `/const ref = pool\[0\]/` 文本断言已换成行为断言：同一句话在 candidates=1/3/默认三种情况下拿到的 `ref_audio_path`/`prompt_text` 必须相同（候选只换采样运气，不换嗓子）。
+③ **修 ui-shots** ✅：`findReactBase()` 的候选列表第一位改成仓库根（`<root>/node_modules`），`npm i -D react@18 react-dom@18` 已落进 `devDependencies`（仅测试用，不进 `files`，不影响「构建零依赖」）。`before/baseline.html` 已用当前 `client.js` 重冻（现在含 `avatar-device` 多设备选择器），落盘前统一 CRLF→LF；`render-html.mjs` 新增 `--compare <基线>`：脚本内逐字节比对，两侧都先归一化换行，不一致时打印首个差异的行号、偏移与上下文并退出 1。`desktop.png`/`narrow.png` 已一并重截。实测 `--measure` 在 360/420/768/1100 四个宽度都无横向溢出。
+
+**T01** 先读 `client.js:1-30`、`133-346`、`2877-2908`、`test/ui-shots/render-html.mjs`。约束：工厂内只允许 `require("react")`；产物与现文件行为等价；顶层撞名与顶层可执行语句必须由构建脚本报错。不做任何文案/布局/功能改动。
+
+**T02** 先读 `test/esp32-settings-test.mjs:12-27`、`client-general.mjs:23-70`、`client-qq-wechat.mjs:15-28`、`client-bili-douyin.mjs:146-175`、`client-memory.mjs:454-458`、`client-render.mjs:940-942`。断言意图不能降级：`39 个开关` 改成遍历计数，`toDraft` 键数改成集合断言。把三套孤儿测试登记进 `tools/run-tests.mjs`。
+
+**T03** 先读 `lib/index.js:150-207`、`196-215`（`route()` 与 `rejected()` 包装）、全部 24 个 `route(` 调用点（`grep -n '^\s*route(' lib/index.js`）。**先写 `test/host-routes-test.mjs` 再动手搬**：构造假 ctx（`{ get, webServer: { register }, effect, connection: { requestRejection } }`）把插件 `apply` 一遍，断言注册到的 `(method, path)` 集合（**25 条**：23 条静态 + 循环展开的 `voice-tryall`/`sing`）、每条是否经过信任栅栏、非法请求的错误形状，与搬迁前逐条相等；这张快照是搬迁的入场券与出场判据。然后把路由按域抽到 `lib/routes/`，保持路径、方法、鉴权、错误形状完全不变；`rejected()` 与 `route()` 包装原样复用。
+
+**T04** 先读 `lib/index.js:150-207,576-635`、`tools/commands/focus.mjs:14-34`、`tools/lib/config.mjs:389-430`、`tools/lib/lock.mjs`（读它是为了确认**不能**拿来当临界区锁）。`esp32.token` 仍只允许本机生成，不接受面板回写。**前端契约必须先定**：`src/client/10-api.js` 的 `api()` 在 `data.ok === false` 时抛错，`GET /api/config` 返回 `ok:false` 会让面板落进 catch；要么改 `api()` 对 `/config` 默认 `allowNotOk`，要么后端换形状。这条不定，面板渲染不出修复入口。
+
+**T05** 先读 `lib/esp32/selfcheck.js`、`lib/connections.js:88-119`、`lib/index.js:422-480,880-893`、`tools/commands/selftest.mjs`、`qq-server.mjs:733`、`douyin-dm-server.mjs:124`。修复必须 `verify()` 重跑原探针；错误文本走 `sanitizeError`。
+
+**T06** 先读 `tools/feiyu.mjs`、`scripts/setup-deps.ps1`、`DEPLOY.md`、`docs/REPRODUCE.md`、`docs/esp32-channel-manual.md`。CLI 与面板共用 `lib/doctor`；文档不写死本机路径与 IP。
+
+**T07** 先读 `client.js:1338-1387,2452-2875`、T05 产出的 `/api/doctor` 响应形状、`docs/frontend-manual.md` 首屏相关章节。`00-shell.js`/`05-statusbar.js`/`40-panes/10-pending.js` 是**你要新建**的文件，不在现有代码里。状态点仍来自真实探针；待处理项来自 `/api/doctor`；无待处理时显示「一切正常」；卡片保持挂载、只改顺序与可见性。
+
+**T08** 先读 T07 产物、`docs/frontend-manual.md` 第 3/5/8 章。向导只做「选平台 → 填必填 → 测试 → 启用」；失败保留已填内容。
+
+**T09** 先读 `client.js` 中全部 `title=`（`grep -n 'title:' client.js`）、T01 产出的 `src/client/` 目录结构、`src/client/20-primitives.js`。`cards/**` 由 T01 拆分时产生，T09 只在已拆出的文件上改。不删真实状态信息，只改呈现；tooltip 支持键盘聚焦（`aria-describedby` + `focus`/`blur`，不只用 `title`）。
+
+**T10** 先读 `tools/lib/config.mjs:111-130`、`tools/lib/persona.mjs:415-423`、`tools/commands/web.mjs:127-215`、`client.js:2160-2275`。一个布尔量同时驱动提示词与执行闸门。
+
+**T11** 先读 `lib/esp32/gateway.js:196,214-226`、`host.js:382-425,490-577`、`main/ota.cc:59-67,203-222`、`main/application.cc:481-528`。轮换流程必须包含：写新 token → 重启网关 → 提示设备断电重启；IP 变化只做检测与处方。**`test/esp32-sim/run.mjs` 现有场景只有 hello / 401 / listen→stt / 下行时序 / 打断，没有令牌轮换、网络变化、网关重启**——T11 必须自己把这三条加进模拟器（轮换后旧 token 得 401、重启后新 token 可连、`board.ip` 变化触发告警），否则计划里那句「`npm run test:e2e` 覆盖轮换/网络/重启」是空话。
+
+**T12** 运行时校验「磁盘测试文件 vs 已登记文件」；CI 只跑无硬件套件；基线只在所有面板泳道合入后重冻结一次，附截图。
+
+**T13** 只写文档：token 在 NVS 的刷新时机、OTA URL 的编译期约束、无 mDNS、换网络必须重烧。
+
+## 验证
+
+1. **静态**：先过 T00 的门槛——`node tools/run-tests.mjs` 输出 **`fail 0`**（T00 已完成：当前 101 套 / 通过 96 / skip 5 / fail 0；修好之前是 6/101 挂且 ui-shots 跑不起来，见「验证基座」）；`node scripts/build-client.mjs --check`。
+2. **面板**：`node test/ui-shots/render-html.mjs --out after` + 基线比对；`node test/ui-shots/shoot.mjs --measure` 检查 360/420/768/1100 无横向溢出；人工过一遍首屏、向导、实验区。
+3. **模拟设备**：`npm run test:e2e`。现有 `test/esp32-sim/run.mjs` 只覆盖 hello / 401 / listen→stt / 下行时序 / 打断；令牌轮换、网络变化、网关重启三组场景由 T11 新增后再作为 T11 的验收。
+4. **本机安装**：`scripts/dev-install.ps1` 装进 DSH，跑 `feiyu doctor`，按向导走一遍最小配置（只开大脑 + 一个通道），确认面板状态真实。
+5. **真机清单**（交给主人在有 ESP-IDF 的机器执行）：烧录 v2.6.0 → 配网 → 网关在线 → 令牌轮换后设备断电重启并自动重连 → 形象包推送 → 21 个表情。
+
+## 不做
+
+- 不改固件源码（本机无 ESP-IDF）；只出设计与验证清单。
+- 不做多用户/多租户安装向导。
+- 不引入向量库、不改八层记忆的数据模型。
+- 不重写 QQ/微信/抖音的传输实现，只统一它们的配置与诊断入口。
+- 不引入构建依赖（esbuild/rollup 等），构建脚本保持零依赖。

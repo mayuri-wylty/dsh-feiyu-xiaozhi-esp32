@@ -13,6 +13,7 @@ import { config as appConfig } from './config.mjs'
 import { platformKeyOf, platformOn, liveConfig } from './platforms.mjs'
 import * as compat from '../brain/compat.mjs'
 import * as brainRecord from '../brain/record.mjs'
+import { setLegacyProjector } from '../brain/legacy-projector.mjs'
 
 /**
  * 平台开关闸门（契约 §9）：这条记忆属于哪个平台、那个平台是不是关着。
@@ -109,7 +110,9 @@ function legacyRemember(platform, chatId, userId, role, text, extra = {}) {
 }
 
 // dual 模式下 record.write 的投影：脑写成功后同步落旧文件（旧文件冻结为兼容层）。
-brainRecord.setLegacyProjector((ev, ep) => {
+// 注入的是 legacy-projector.mjs 的 setter（叶子模块，无依赖），不是 record.mjs 里的 ——
+// memory 在模块顶层执行这一行，而 record ⇄ memory 是循环依赖。
+setLegacyProjector((ev, ep) => {
   if (compatMode() !== 'dual') return
   const role = (ev.act === 'action' || ev.act === 'push' || ev.act === 'observe') ? 'event'
     : ev.who.kind === 'self' ? 'assistant' : 'user'
