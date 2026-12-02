@@ -130,6 +130,8 @@ const TESTS = [
   // 配置服务（T04）：坏 JSON / .bak / 恢复 / 锁 / 并发不丢更新 / 脱敏。
   // 全部走临时目录 + 真子进程，不碰真实配置。
   'config-store-test.mjs',
+  // 医生（T05）：诊断注册表 + 修复白名单 + verify-by-reprobe + /api/doctor 两条路由。
+  'doctor-test.mjs',
 ]
 
 const filter = process.argv[2] || ''

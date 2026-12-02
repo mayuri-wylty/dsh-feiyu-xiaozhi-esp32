@@ -4,14 +4,15 @@
 // import 这个文件。T03 要把 24 个 route() 调用点搬进 lib/routes/，而「路径 / 方法 /
 // 鉴权 / 错误形状完全不变」这句话没有网就无法验证。所以先在这里把契约钉死：
 //
-//   ① 注册顺序与 (kind, path) 集合逐条相等（30 条）
+//   ① 注册顺序与 (kind, path) 集合逐条相等（32 条）
 //   ② 每一条都真的经过信任栅栏（非回环 → 403；栅栏返回码 → 原样透传；栅栏缺失 → 503）
 //   ③ 处理函数抛错时的错误信封形状（500 {ok:false,error}）
 //   ④ GET /api/config 的脱敏（esp32.token / llm.api_key 不进响应）
 //
-// 为什么是 30 而不是 24：24 个 route() 调用点里有一个循环展开成 voice-tryall / sing
+// 为什么是 32 而不是 24：24 个 route() 调用点里有一个循环展开成 voice-tryall / sing
 // 两条；另外 registerConnectionRoutes() 自己还注册了 4 条（connections、connections/check、
-// qq/qrcode、douyin/login）；T04 又加了 /api/config/repair。24 + 1 + 4 + 1 = 30。
+// qq/qrcode、douyin/login）；T04 加了 /api/config/repair；T05 又加了 doctor 与 doctor/fix。
+// 24 + 1 + 4 + 1 + 2 = 32。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -134,15 +135,18 @@ const EXPECTED = [
   '/dsh-feiyu/api/sing',
   '/dsh-feiyu/api/platforms',
   '/dsh-feiyu/api/services',
+  // T05：医生（待处理清单 + 一键修复），注册在最后
+  '/dsh-feiyu/api/doctor',
+  '/dsh-feiyu/api/doctor/fix',
 ]
 
 const { default: plugin } = await import('../lib/index.js')
 
-test('apply：注册 30 条 exact 路由，顺序与路径逐条相等', () => {
+test('apply：注册 32 条 exact 路由，顺序与路径逐条相等', () => {
   plugin.apply(ctx)
   assert.deepEqual(registered.map((r) => r.kind), EXPECTED.map(() => 'exact'))
   assert.deepEqual(registered.map((r) => r.path), EXPECTED)
-  assert.equal(registered.length, 30)
+  assert.equal(registered.length, 32)
   for (const r of registered) {
     assert.equal(typeof r.handler, 'function', r.path + ' 缺 handler')
     byPath.set(r.path, r)
@@ -249,6 +253,71 @@ test('坏配置：GET 回 200 {ok:false,code} 供面板渲染修复入口，POST
     const rep2 = await call('/dsh-feiyu/api/config/repair', { method: 'POST' })
     assert.equal(rep2.statusCode, 409)
     assert.equal(bodyOf(rep2).code, 'E_CONFIG_READ')
+  } finally {
+    fs.writeFileSync(CFG, good)
+    try { fs.rmSync(CFG + '.bak', { force: true }) } catch {}
+  }
+})
+
+test('医生：GET /api/doctor 秒回真实清单，条目形状固定；fix 只认白名单', async () => {
+  const res = await call('/dsh-feiyu/api/doctor')
+  assert.equal(res.statusCode, 200)
+  const b = bodyOf(res)
+  assert.equal(typeof b.ok, 'boolean')
+  assert.equal(typeof b.checkedAt, 'number')
+  assert.ok(Array.isArray(b.entries), 'entries 必须是数组')
+  assert.ok(Array.isArray(b.fixable), 'fixable 必须是数组')
+  assert.deepEqual(Object.keys(b.counts).sort(), ['blocker', 'info', 'warn'])
+
+  for (const e of b.entries) {
+    assert.equal(typeof e.id, 'string', '条目缺 id')
+    assert.ok(['blocker', 'warn', 'info'].includes(e.severity), `severity 越界：${e.severity}`)
+    assert.equal(typeof e.title, 'string')
+    assert.equal(typeof e.detail, 'string')
+    assert.equal(typeof e.checkedAt, 'number')
+    assert.equal(typeof e.stale, 'boolean')
+    // 条目里绝不能出现密钥（探针要过 sanitizeError）
+    assert.ok(!JSON.stringify(e).includes(TOKEN), '条目泄露了 esp32 token')
+    assert.ok(!JSON.stringify(e).includes(API_KEY), '条目泄露了 llm key')
+  }
+  // 这个夹具里五个平台全关、配置合法 —— 不该报 blocker
+  assert.equal(b.counts.blocker, 0, '合法配置 + 平台全关不该有 blocker：' + JSON.stringify(b.entries))
+
+  // 未知 id 走白名单拒绝，不是 500
+  const bad = await call('/dsh-feiyu/api/doctor/fix', { method: 'POST', body: JSON.stringify({ id: 'nope' }) })
+  assert.equal(bad.statusCode, 400)
+  assert.equal(bodyOf(bad).code, 'E_UNKNOWN_FIX')
+
+  // manual 类条目：如实说「得人来做」，不是错误
+  const manual = await call('/dsh-feiyu/api/doctor/fix', { method: 'POST', body: JSON.stringify({ id: 'esp32.publicHost' }) })
+  assert.equal(manual.statusCode, 200)
+  assert.equal(bodyOf(manual).code, 'E_MANUAL_FIX')
+})
+
+test('医生：坏配置在真实 apply 上下文里被发现，一键修复后重探翻转', async () => {
+  const CFG = process.env.FEIYU_CONFIG
+  const good = fs.readFileSync(CFG, 'utf8')
+  try {
+    fs.writeFileSync(CFG + '.bak', good)
+    fs.writeFileSync(CFG, '{ "llm": { "api_key": "sk-doctor-should-not-echo" ,, }')
+
+    const snap = bodyOf(await call('/dsh-feiyu/api/doctor'))
+    const hit = snap.entries.find((e) => e.id === 'config.corrupt')
+    assert.ok(hit, '医生应报 config.corrupt：' + JSON.stringify(snap.entries))
+    assert.equal(hit.severity, 'blocker')
+    assert.equal(hit.fix.kind, 'auto', '坏配置应带一键修复入口')
+    assert.ok(snap.fixable.includes('config.corrupt'))
+    assert.ok(!JSON.stringify(snap).includes('sk-doctor-should-not-echo'), '坏文件里的密钥不能进医生清单')
+
+    const fix = await call('/dsh-feiyu/api/doctor/fix', { method: 'POST', body: JSON.stringify({ id: 'config.corrupt' }) })
+    assert.equal(fix.statusCode, 200, fix.body)
+    const f = bodyOf(fix)
+    assert.equal(f.verified, true, '重探必须翻转')
+    assert.equal(typeof f.verifiedAt, 'number')
+
+    const after = bodyOf(await call('/dsh-feiyu/api/doctor'))
+    assert.ok(!after.entries.some((e) => e.id === 'config.corrupt'), '修复后条目应消失')
+    assert.equal(bodyOf(await call('/dsh-feiyu/api/config')).ok, true)
   } finally {
     fs.writeFileSync(CFG, good)
     try { fs.rmSync(CFG + '.bak', { force: true }) } catch {}

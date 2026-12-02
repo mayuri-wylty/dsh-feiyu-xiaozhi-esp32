@@ -21,11 +21,11 @@
 | 第二批 | T02 测试接缝 | ✅ 已完成 | `caa859a` |
 | 第二批 | T03 路由模块化 | ✅ 已完成 | `d5cf2a4` `ca92fcf` `f6033e4` |
 | 第三批 | T04 配置服务 | ✅ 已完成 | `f809c36` |
-| 第四批 | T05 诊断注册表 | ⏳ 下一项 | — |
-| 第四批 | T06–T11 | 未开工 | — |
+| 第四批 | T05 诊断注册表 | ✅ 已完成 | 待填 |
+| 第四批 | T06–T11 | 未开工（T07/T08 的前置 T05 已就绪） | — |
 | 收尾 | T12 CI / T13 固件文档 | 未开工（T13 可随时做） | — |
 
-当前验证基线：**106 套 / 通过 101 / skip 5 / fail 0**；`node scripts/build-client.mjs --check` ✓（18 片段 / 3039 行）；`npm run test:e2e` 10/10。
+当前验证基线：**107 套 / 通过 102 / skip 5 / fail 0**；`node scripts/build-client.mjs --check` ✓（18 片段 / 3039 行）；`npm run test:e2e` 10/10。
 
 ## 已对齐的需求（采访结论，不再重议）
 
@@ -71,7 +71,7 @@
 
 > **T00 已完成（2026-12-02）**：真 bug 已修（新增叶子模块 `tools/brain/legacy-projector.mjs` 承载投影器，绕开 record ⇄ memory 的循环）；5 个环境套件已改为 `SKIP` 并打印安装方式；`voice-emotion-test` 的文本断言已换成行为断言；`ui-shots` 已能跑通并与重冻后的基线逐字节相等。当前基线：**101 套 / 通过 96 / skip 5 / fail 0**，退出码 0。
 
-> **T04 之后（2026-12-02）**：基线推进到 **106 套 / 通过 101 / skip 5 / fail 0**（T02 登记 3 套孤儿套件、T03 加 `host-routes-test`、T04 加 `config-store-test`）。后续任务的「全量绿」以这个数字为准。
+> **T04 之后（2026-12-02）**：基线推进到 **106 套 / 通过 101 / skip 5 / fail 0**（T02 登记 3 套孤儿套件、T03 加 `host-routes-test`、T04 加 `config-store-test`）。**T05 之后是 107 套 / 通过 102 / skip 5 / fail 0**（加了 `doctor-test`）。后续任务的「全量绿」以这个数字为准。
 
 | 套件 | 症状 | 性质 |
 |---|---|---|
@@ -82,7 +82,7 @@
 
 `ui-shots` 三重问题：① React 来源不存在——README 写 `D:\AI_Code\_tmp_react`，而 `render-html.mjs` 实际算出来的是 `D:\AgentCode\_tmp_react`（`path.resolve(root,'..','..','_tmp_react')`），两个都没有；DSH 运行时也不带 react，`findReactBase()` 又不查仓库自己的 `node_modules`；② 基线 `before/baseline.html` 停在 `d6c15b9`，之后 `db680e6` 给 client.js 加了多设备推送选择器（`avatar-device`），DOM 已不同——`fixtures.mjs:223-225` 已喂两台设备，所以重跑就会渲染出选择器，CSS 字节对得上、DOM 对不上；③ 仓库 blob 是 LF、工作区是 CRLF（`core.autocrlf=true`，仓库里没有 `.gitattributes`），`client.js` 的 CSS 模板字面量里带着 CR 字节，而 `baseline.html` 是唯一 LF 文件——任何逐字节比较都会随检出方式漂移。
 
-**另有覆盖盲区**（T03 已补）：`lib/index.js` 的宿主路由**零 HTTP 级测试**——没有任何测试构造 ctx 或 import `lib/index.js`。精确账目：**24 个 `route()` 调用点 → 25 条注册路径**（23 条静态 + 1 条循环展开成 `voice-tryall`/`sing` 两条；其中 24 条在 `/dsh-feiyu/api/` 下，另 1 条是 `/dsh-feiyu/` 静态页）。**T03 实测还漏算了连接中心的 4 条**（`connections`、`connections/check`、`qq/qrcode`、`douyin/login`），所以搬迁前是 29 条，T04 加 `/api/config/repair` 后是 30 条——`test/host-routes-test.mjs` 以 30 条为准。
+**另有覆盖盲区**（T03 已补）：`lib/index.js` 的宿主路由**零 HTTP 级测试**——没有任何测试构造 ctx 或 import `lib/index.js`。精确账目：**24 个 `route()` 调用点 → 25 条注册路径**（23 条静态 + 1 条循环展开成 `voice-tryall`/`sing` 两条；其中 24 条在 `/dsh-feiyu/api/` 下，另 1 条是 `/dsh-feiyu/` 静态页）。**T03 实测还漏算了连接中心的 4 条**（`connections`、`connections/check`、`qq/qrcode`、`douyin/login`），所以搬迁前是 29 条，T04 加 `/api/config/repair` 后是 30 条，T05 再加 `/api/doctor` 与 `/api/doctor/fix` 后是 **32 条**——`test/host-routes-test.mjs` 以 32 条为准。
 
 ## 方案
 
@@ -143,7 +143,7 @@
 | T02 | 测试接缝迁移 + 登记孤儿套件 ✅ | T01 | `test/client-*.mjs`、`test/esp32-settings-test.mjs`、`test/ui-shots/render-html.mjs`、`tools/run-tests.mjs` | ✅ 不再有标记/缩进切片；三套孤儿测试已登记 | `node tools/run-tests.mjs` |
 | T03 | 宿主路由模块化 ✅ | T00 | `lib/routes/**`、`lib/index.js`、`lib/services.js`、`test/host-routes-test.mjs` | ✅ 先产出路由契约快照测试（**实际 29 条**：24 个调用点 + 循环展开 + 连接中心 4 条），搬迁后快照不变 | `node test/host-routes-test.mjs && node tools/run-tests.mjs` |
 | T04 | 配置服务 ✅ | T01,T03 | `lib/config-store.js`、`lib/routes/settings.js`、`lib/routes/esp32.js`、`lib/index.js`、`lib/services.js`、`tools/commands/focus.mjs`、`tools/commands/voice.mjs`、`tools/lib/config.mjs`、`src/client/50-pane-feiyu.js`、`test/config-store-test.mjs` | ✅ 损坏 JSON 有结构化返回**且前端能渲染修复入口**；并发写不丢更新；保存失败回滚草稿 | ✅ 新增 `config-store-test`（72 条）+ 坏配置全流程 + 5 个前端子用例 |
-| T05 | 诊断注册表 + `/api/doctor(/fix)` | T03,T04 | `lib/doctor/**`、`lib/routes/doctor.js` | 修复白名单；verify-by-reprobe | 新增 `test/doctor-test.mjs` |
+| T05 | 诊断注册表 + `/api/doctor(/fix)` ✅ | T03,T04 | `lib/doctor/**`、`lib/routes/doctor.js`、`lib/index.js`（仅装配 + 两行 import）、`test/host-routes-test.mjs`、`tools/run-tests.mjs` | ✅ 8 个探针只翻译现有结果；修复白名单 18 条（auto 7 / elevated 2 / manual 9）；成功只认 verify-by-reprobe | ✅ 新增 `test/doctor-test.mjs`（99 条，含「apply 撒谎」「apply 抛错但探针翻转」两个反例）+ 路由快照 30→32 + 真实 apply 上下文里的坏配置一键修复 |
 | T06 | `feiyu doctor`/`setup` + 依赖探测 + 文档 | T05 | `tools/commands/doctor.mjs`、`setup.mjs`、`tools/feiyu.mjs`、`DEPLOY.md`、`README.md`、`docs/REPRODUCE.md`、`docs/esp32-channel-manual.md` | `feiyu doctor --json` 可被面板消费 | 本机按新文档走一遍最小安装 |
 | T07 | 面板壳 + 待处理面板 | T01,T02,**T05** | `src/client/00-shell.js`、`src/client/32-statusbar.js`、`src/client/36-pending.js`（新建） | 首屏「待处理 + 状态总览」；卡片仍挂载 | 渲染测试覆盖三态 |
 | T08 | 向导与修复面板 | T01,T02,T05 | `src/client/62-pane-wizard.js`、`src/client/64-wizard/*.js` | 修复 → 重探 → 清除 | UI 测试覆盖三种失败路径 |
@@ -201,7 +201,15 @@
 - **保存失败回滚草稿**：`cfgRef` 记住最近一次成功落盘的配置；`save()` 失败时把 patch 合进 `cfgRef` 算出受影响字段（`toDraft` 前后差异），只回滚这些键，不碰主人正在输入的其它内容。
 - **验证**：新增 `test/config-store-test.mjs`（72 条：坏 JSON、`.bak`、恢复、抢锁、**真子进程并发写不丢更新**、脱敏）；`test/host-routes-test.mjs` 扩到 30 条并新增坏配置全流程（GET/POST/repair/无备份）；`test/client-render.mjs` 新增 5 个坏配置子用例（渲染修复入口、点击 POST repair、恢复后正常面板、无备份禁用、草稿回滚）；`test/esp32-sim/volc-scenarios.mjs` 的 persist 夹具改走 config-store（否则测的是旧实现）。全量 **106 套 / 通过 101 / skip 5 / fail 0**，`--check` ✓（18 片段 / 3039 行），`npm run test:e2e` 10/10。
 
-**T05** 先读 `lib/esp32/selfcheck.js`、`lib/connections.js:88-119`、`lib/index.js:422-480,880-893`、`tools/commands/selftest.mjs`、`qq-server.mjs:733`、`douyin-dm-server.mjs:124`。修复必须 `verify()` 重跑原探针；错误文本走 `sanitizeError`。
+**T05** ✅ 已完成（2026-12-02），实际做法记录如下：
+- **注册表 `lib/doctor/index.js`**：`createDoctor({probes, fixes, ctx, now})` → `snapshot()` 逐个跑探针（单个抛错只落一条 `doctor.probe.<id>` warn + 记进 `probeErrors`，不让整张清单崩），归一化成固定形状 `{id, source, severity, title, detail, checkedAt, stale, fix?}`，按 blocker→warn→info 稳定排序，返回 `{ok, checkedAt, counts, entries, probeErrors?}`。`severity` 只认 `blocker|warn|info`，其它一律折成 `warn`；`stale` 在归一化里保留（自检报告是落盘产物，不是实时探针）。
+- **8 个探针只翻译、不重探**：`config`（`store.readLenient()`，坏配置→`config.corrupt` blocker，detail 只说路径和有没有 `.bak`，不回显坏文件内容）、`datadir`（`statSync` + `accessSync(W_OK)`，**绝不 mkdir**——`GET /api/doctor` 被首屏轮询，只读接口不许有副作用）、`channels`（`channels.status()`）、`esp32`（`esp32Host.status()`，错误文本过 `sanitizeError`）、`firewall`（非提权 `Get-NetFirewallRule`，30 秒查询缓存 + `clearFirewallCache()`）、`bilibili`（`loadCred`）、`deps`（只读**用户配置原文**）、`selftest`（读落盘报告，7 天以上标 `stale`）。
+- **两个「会天天报假警报」的坑**：① **开机宽限 `BOOT_GRACE_MS = 90_000`**——`reconcileAll()` 挂载后 12 秒才第一次对齐、spawn 到端口就绪又要几秒，这段时间报「进程没跑」会让人一开面板看见一片红；宽限内只在 `status().error` / `lastError` 已置位时才报。`startedAt` 由 `doctorCtx` 传进来。② **`deps` 探针不能读合并了 `DEFAULTS` 的配置**——`tools/lib/config.mjs` 的 `DEFAULTS` 里写死了开发机的 `D:/AI_Code/小智机器人/GPT-SoVITS/...`，合并读会在没装语音的机器上天天报「路径不存在」；改成只读 `store.readLenient().cfg`，主人没写过这一行就当他没配（测试里专门有一条：只有 `DEFAULTS` 有、用户文件没有的路径**不报**）。
+- **修复白名单 18 条**（`lib/doctor/fixes.js`）：auto 7（`config.corrupt` 从 `.bak` 恢复、三个 `channel.*.down` 走 `reconcile(force)`、`esp32.gateway.down` / `esp32.token.unset`、`dataDir.missing`）、elevated 2（`esp32.firewall.missing` / `.disabled`，`Start-Process -Verb RunAs` + `-EncodedCommand`，`-DisplayName 'feiyu-esp32'` 做幂等键）、manual 9。**`apply()` 的返回值不参与判定**：`fix(id)` → `preconditions()` → `apply()`（try/catch 只留错误文本）→ **`snapshot()` 重跑全部探针**，看这个 id 还在不在。
+- **HTTP 映射**（`lib/routes/doctor.js`）：未知 id / 前置条件不过 → 400；manual → 200 + `E_MANUAL_FIX`（带 label/why）；elevated 已发 UAC 但还没翻转 → **202 + `pending:true` + `pendingNote`**（UAC 要人等，不能报成失败）；执行了但重探仍在 → 409 `E_APPLY_FAILED`；重探翻转 → 200 `verified:true` + `verifiedAt`。`GET` 顺带返回 `fixable`（只有 auto/elevated）。
+- **探针自带的 manual 入口也算已知 id**：`bilibili.cred.*` 与 `selftest.*` 的说明写在探针里、不在白名单表里。注册表会把它们记下来（`declaredFixes`），`fix(id)` 回 `E_MANUAL_FIX` 而不是 `E_UNKNOWN_FIX` —— 否则面板上明明画了按钮，一点却是「不在白名单里」。它们**不进 `fixableIds`**（面板不会给它们挂「一键修复」）。
+- **路由注册懒建**：探针要读的是「此刻的」store / channels / esp32Host，注册时它们可能还没装配完，所以 `getDoctor()` 在第一次请求时才 `createDoctor`。
+- **验证**：新增 `test/doctor-test.mjs`（99 条，自建 harness）。关键反例：`apply` 谎报 `{ok:true}` 但探针不翻转 → `verified:false`；`apply` 抛错但探针翻转 → `verified:true`（证明唯一判据是重探）。另有开机宽限三态、坏配置真实 `apply` 全流程（`.corrupt.*` 留档、`.bak` 保留、无备份时 `E_PRECONDITION`）、路由 405/400/未知 id。`test/host-routes-test.mjs` 快照 30→32 条，新增两条 HTTP 级医生测试。全量 **107 套 / 通过 102 / skip 5 / fail 0**，`--check` ✓（18 片段 / 3039 行）。
 
 **T06** 先读 `tools/feiyu.mjs`、`scripts/setup-deps.ps1`、`DEPLOY.md`、`docs/REPRODUCE.md`、`docs/esp32-channel-manual.md`。CLI 与面板共用 `lib/doctor`；文档不写死本机路径与 IP。
 
@@ -221,7 +229,7 @@
 
 ## 验证
 
-1. **静态**：先过 T00 的门槛——`node tools/run-tests.mjs` 输出 **`fail 0`**（T00–T04 已完成：当前 **106 套 / 通过 101 / skip 5 / fail 0**；开工前是 6/101 挂且 ui-shots 跑不起来，见「验证基座」）；`node scripts/build-client.mjs --check`。
+1. **静态**：先过 T00 的门槛——`node tools/run-tests.mjs` 输出 **`fail 0`**（T00–T05 已完成：当前 **107 套 / 通过 102 / skip 5 / fail 0**；开工前是 6/101 挂且 ui-shots 跑不起来，见「验证基座」）；`node scripts/build-client.mjs --check`。
 2. **面板**：`node test/ui-shots/render-html.mjs --out after` + 基线比对；`node test/ui-shots/shoot.mjs --measure` 检查 360/420/768/1100 无横向溢出；人工过一遍首屏、向导、实验区。
 3. **模拟设备**：`npm run test:e2e`。现有 `test/esp32-sim/run.mjs` 只覆盖 hello / 401 / listen→stt / 下行时序 / 打断；令牌轮换、网络变化、网关重启三组场景由 T11 新增后再作为 T11 的验收。
 4. **本机安装**：`scripts/dev-install.ps1` 装进 DSH，跑 `feiyu doctor`，按向导走一遍最小配置（只开大脑 + 一个通道），确认面板状态真实。
