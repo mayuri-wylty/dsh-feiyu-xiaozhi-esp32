@@ -26,10 +26,11 @@
 | 第四批 | T07 首屏待处理 | ✅ 已完成（已合入） | `3632c2e` → `6846ae0` |
 | 第四批 | T09 卡片去噪 | ✅ 已完成（已合入） | `b81591d` → `fae0a66` |
 | 第四批 | T11 ESP32 宿主侧 | ✅ 已完成（已合入） | `fdad04a` → `4a97827` |
-| 第四批 | T08 / T10 | T08 泳道运行中；T10 已解锁（T09 合入） | — |
+| 第四批 | T08 向导与修复面板 | ✅ 已完成（已合入） | `26092a6` → `0dad74a` |
+| 第四批 | T10 实验区 | ✅ 已完成（已合入） | `0c014ba` → `93c62f1` |
 | 收尾 | T12 CI / T13 固件文档 | 未开工（T13 可随时做） | — |
 
-当前验证基线（T09 合入后）：**109 套 / 通过 104 / skip 5 / fail 0**；`node scripts/build-client.mjs --check` ✓（19 片段 / 3383 行）；`npm run test:e2e` 13/13。
+当前验证基线（T08 + T10 合入后）：**110 套 / 通过 105 / skip 5 / fail 0**；`node scripts/build-client.mjs --check` ✓（27 片段 / 4334 行）；`npm run test:e2e` 13/13；`--measure` 360/420/768/1100 无横向溢出（`eff4fd1` 修了 tooltip 隐藏态撑宽）。
 
 ## 已对齐的需求（采访结论，不再重议）
 
@@ -150,9 +151,9 @@
 | T05 | 诊断注册表 + `/api/doctor(/fix)` ✅ | T03,T04 | `lib/doctor/**`、`lib/routes/doctor.js`、`lib/index.js`（仅装配 + 两行 import）、`test/host-routes-test.mjs`、`tools/run-tests.mjs` | ✅ 8 个探针只翻译现有结果；修复白名单 18 条（auto 7 / elevated 2 / manual 9）；成功只认 verify-by-reprobe | ✅ 新增 `test/doctor-test.mjs`（99 条，含「apply 撒谎」「apply 抛错但探针翻转」两个反例）+ 路由快照 30→32 + 真实 apply 上下文里的坏配置一键修复 |
 | T06 | `feiyu doctor`/`setup` + 依赖探测 + 文档 ✅ | T05 | `tools/commands/doctor.mjs`、`setup.mjs`、`tools/feiyu.mjs`、`DEPLOY.md`、`README.md`、`docs/REPRODUCE.md`、`docs/esp32-channel-manual.md` | `feiyu doctor --json` 可被面板消费 | 本机按新文档走一遍最小安装 |
 | T07 | 面板壳 + 待处理面板 ✅ | T01,T02,**T05** | `src/client/00-shell.js`、`src/client/32-statusbar.js`、`src/client/36-pending.js`（新建） | 首屏「待处理 + 状态总览」；卡片仍挂载 | 渲染测试覆盖三态 |
-| T08 | 向导与修复面板 | T01,T02,T05 | `src/client/62-pane-wizard.js`、`src/client/64-wizard/*.js` | 修复 → 重探 → 清除 | UI 测试覆盖三种失败路径 |
+| T08 | 向导与修复面板 ✅ | T01,T02,T05 | `src/client/62-pane-wizard.js`、`src/client/64-wizard/*.js` | ✅ 修复 → 重探 → 清除 | UI 测试覆盖三种失败路径 |
 | T09 | 卡片去噪与 tooltip ✅ | T01,T02 | `src/client/3*-cards-*.js`、`src/client/4*-card-*.js`、`src/client/20-primitives.js` | ✅ 删除冗余文案；tooltip 键盘可达 | 行为断言不变 |
-| T10 | 实验区 + selfUpgrade 统一 | T04,T09 | `tools/lib/config.mjs`、`tools/lib/persona.mjs`、`tools/commands/web.mjs`、`src/client/66-pane-experimental.js` | 单一 `selfUpgradeAllowed()`；默认关闭 | 两条权限测试 |
+| T10 | 实验区 + selfUpgrade 统一 ✅ | T04,T09 | `tools/lib/config.mjs`、`tools/lib/persona.mjs`、`tools/commands/web.mjs`、`src/client/66-pane-experimental.js` | ✅ 单一 `selfUpgradeAllowed()`；默认关闭 | 两条权限测试 |
 | T11 | ESP32 宿主侧 ✅ | T03,T05 | `lib/esp32/host.js`、`gateway.js`、`lib/routes/esp32-token.js`、`lib/doctor/probes/esp32-network.js` | 令牌轮换（含网关重启与设备断电提示）；网络变化告警 | `npm run test:e2e`；轮换后旧 token 401 |
 | T12 | CI 收口 + 基线重冻结 | T02,T06,T07–T11 | `tools/run-tests.mjs`、`test/ui-shots/before/**` | 单一清单；未登记文件检测；Windows CI | 截图人工复核 |
 | T13 | 固件设计与验证清单（仅文档） | — | `docs/firmware-*.md` | 说明 token/网络/重烧边界 | — |
@@ -243,6 +244,22 @@
 - **测试改的是断言形式，不是放宽**：`title` 断言 → `aria-describedby` 指向 `role=tooltip` 且文本匹配；「已加入」→ 按钮消失 + 白名单 chip 存在；「已开 4/8」→ 组头无 summary 元素 + `.on` 开关计数；`client-primitives` 新增 `Field`/`StatusDot`/`Tip` 结构测试。
 - **合并冲突（T09 从 `56d8108` 切出，不含 T07/T11）**：`src/client/18-css.js` 两边都在 CSS 末尾追加（T07 待处理清单、T09 tooltip），两段都保留；`docs/frontend-manual.md` 保留 T07 的五块布局与第 4 章标题、并入 T09 的 3.5.2 提示气泡，自由度区按 T09 去掉「已开项数」；`client.js` 一律由构建重建，不手合。
 - **验证**：全量 **109 套 / 通过 104 / skip 5 / fail 0**；`--check` ✓（19 片段 / 3383 行）。未做真实 DSH 界面目检，验证来自 DOM 级测试。
+
+**T08** ✅ 已完成（2026-12-02，`26092a6`，合入 `0dad74a`），实际做法记录如下：
+- **`src/client/62-pane-wizard.js` + `src/client/64-wizard/*.js`**（新建 6 个片段）：向导挂在待处理清单下方，收起时只占一行「按向导配置」，展开后四步 —— 选平台 → 填必填 → 测试 → 启用。每个平台的前置条件与字段表在 `00-platforms.js` 里集中声明，步骤文件只负责渲染当前步。
+- **失败不丢已填内容**：测试步失败时停在原步、保留输入并显示 doctor 给出的阻塞项；启用步只在测试通过后可点。`50-doctor.js` 让向导直接吃 `/api/doctor` 的条目，医生条目可以在向导里就地修复（修复 → 重探 → 条目消失）。
+- **测试**：`test/client-render.mjs` 新增 239 行，覆盖三条失败路径（必填缺失、测试不通过、启用前有阻断项），并断言失败后输入值仍在。
+- **合并冲突**：`18-css.js` 两边都在末尾追加（T09 tooltip、T08 向导），两段都保留；`docs/frontend-manual.md` 布局改六块（待处理 → 向导 → 状态条 → 卡片 → 通用 → 自由度），第 4 章标题改为「待处理清单、配置向导与状态条」；`client.js` 重建（26 片段 / 4255 行）。
+- **验证**：全量 109 套 / 104 过 / 5 skip / 0 fail。
+
+**T10** ✅ 已完成（2026-12-02，`0c014ba`，合入 `93c62f1`），实际做法记录如下：
+- **单一权限函数**：`tools/lib/config.mjs` 导出 `selfUpgradeAllowed(cfg)`，默认关闭、只有显式解锁才为真。`tools/lib/persona.mjs` 的提示词授权句与 `tools/commands/web.mjs` 的执行闸门都只调它 —— 修掉了原来 `persona.mjs` 用 `!== false`、`web.mjs` 用 `=== true` 的语义相反（提示词说「可以自我升级」而闸门拒绝，或反过来）。关闭时提示词不含授权句。
+- **实验区**：`src/client/66-pane-experimental.js`（新建）把唱歌/RVC、自我升级、自由上网、人格进化收进「实验功能」分组，默认全关；首次开启弹二次确认块，写清风险。`40-cards-freedom.js` 相应瘦身，自由度区变成「完全自由」总开关 + 「实验功能」分区 + 作息。
+- **测试**：`test/experimental-zone-test.mjs`（40 条）—— 开启时提示词含授权且闸门放行、关闭时不含授权且闸门拒绝；实验区默认关闭、解锁后可见、四项都有常驻 tooltip 风险说明。
+- **合并冲突**：`18-css.js` 保留 T08 向导样式并追加 T10 二次确认块；`frontend-manual.md` 六块布局保留向导一行，自由度区改为「完全自由」总开关 + 「实验功能」分区；`client.js` 重建（27 片段 / 4334 行）。
+- **验证**：全量 110 套 / 105 过 / 5 skip / 0 fail；`npm run test:e2e` 13/13。
+
+**面板收尾修正**（`eff4fd1`）：T09 的 tooltip 用 `visibility:hidden` 隐藏，绝对定位气泡仍计入 `scrollWidth`，卡在右边缘的「?」把 360px 页面撑到 513px（T10 的交付说明也提到了这条遗留）。改成 `display:none`（被 `aria-describedby` 引用的隐藏节点仍参与描述计算），窄屏下气泡右对齐并限宽。`--measure` 360/420/768/1100 全部通过。
 
 **T06** 先读 `tools/feiyu.mjs`、`scripts/setup-deps.ps1`、`DEPLOY.md`、`docs/REPRODUCE.md`、`docs/esp32-channel-manual.md`。CLI 与面板共用 `lib/doctor`；文档不写死本机路径与 IP。
 
