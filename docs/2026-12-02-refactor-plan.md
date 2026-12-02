@@ -29,7 +29,7 @@
 | 第四批 | T08 向导与修复面板 | ✅ 已完成（已合入） | `26092a6` → `0dad74a` |
 | 第四批 | T10 实验区 | ✅ 已完成（已合入） | `0c014ba` → `93c62f1` |
 | 收尾 | T12 CI 收口 | ✅ 已完成 | `8d7aa51` |
-| 收尾 | T13 固件文档 | 未开工（可随时做） | — |
+| 收尾 | T13 固件文档 | ✅ 已完成 | 见下 |
 
 当前验证基线（T12 收口后）：**110 套 / 通过 105 / skip 5 / fail 0**；`node scripts/build-client.mjs --check` ✓（27 片段 / 4341 行）；`npm run test:e2e` 13/13；`--measure` 360/420/768/1100 无横向溢出；ui-shots 基线已按 T07–T10 全部合入后的面板重冻，`--compare` 逐字节相等。
 
@@ -157,7 +157,7 @@
 | T10 | 实验区 + selfUpgrade 统一 ✅ | T04,T09 | `tools/lib/config.mjs`、`tools/lib/persona.mjs`、`tools/commands/web.mjs`、`src/client/66-pane-experimental.js` | ✅ 单一 `selfUpgradeAllowed()`；默认关闭 | 两条权限测试 |
 | T11 | ESP32 宿主侧 ✅ | T03,T05 | `lib/esp32/host.js`、`gateway.js`、`lib/routes/esp32-token.js`、`lib/doctor/probes/esp32-network.js` | 令牌轮换（含网关重启与设备断电提示）；网络变化告警 | `npm run test:e2e`；轮换后旧 token 401 |
 | T12 | CI 收口 + 基线重冻结 ✅ | T02,T06,T07–T11 | `tools/run-tests.mjs`、`test/ui-shots/before/**`、`.github/workflows/ci.yml` | ✅ 单一清单；未登记文件检测；Windows CI | 截图人工复核 |
-| T13 | 固件设计与验证清单（仅文档） | — | `docs/firmware-*.md` | 说明 token/网络/重烧边界 | — |
+| T13 | 固件设计与验证清单（仅文档）✅ | — | `docs/firmware-*.md` | ✅ 说明 token/网络/重烧边界 | 逐行核对 `firmware/xiaozhi-esp32/` 源码 |
 
 **争用文件裁决**：`client.js` 只由构建生成，合并后重建；`package.json` 先归 T00（加 `devDependencies` 里的 react/react-dom，仅供 ui-shots）、再归 T01（`files`/`exports`/构建脚本入口）；`lib/index.js` 归 T03，其余任务只在 `lib/routes/` 加文件；`tools/run-tests.mjs` 按 **T00 → T02 → T03（只追加一行 `host-routes-test`）→ T05/T11（各追加自己的一行）→ T12** 的顺序串行改，谁在自己分支里要登记新套件，就等前一个合入后再 append，不重排清单；`tools/lib/config.mjs` 先 T04 后 T10；`tools/feiyu.mjs` 归 T06；`ui-shots/before/**` 先由 T00 重冻一次（修好 React 与陈旧基线），T12 在所有面板泳道合入后再冻一次。
 
@@ -284,9 +284,17 @@
 
 **T13** 只写文档：token 在 NVS 的刷新时机、OTA URL 的编译期约束、无 mDNS、换网络必须重烧。
 
+**T13** ✅ 已完成（2026-12-02），产出 `docs/firmware-boundaries.md`，全部结论逐行核对 `firmware/xiaozhi-esp32/`（v2.6.0 / `4de00ae`）：
+- **token**：只在开机 `ActivationTask → CheckNewVersion → Ota::CheckVersion` 时写 NVS `websocket` 段（`ota.cc:203-222`），WS 建连只读不写（`websocket_protocol.cc:79-101`）；断网重连不重跑激活（`application.cc:344-359`）。轮换要「写新 token → 重启网关 → 设备断电重启」三步，因为网关构造时缓存配置（`gateway.js:199`）。
+- **为什么不能靠 MCP 远程重启设备**：固件有 `self.reboot`（`mcp_server.cc:146-156`），但新 token 生效后旧连接被 401 挡住，宿主发不出工具调用。文档里记了「先 reboot 再切 token」的设计余地，本版没做。
+- **地址/端口**：`CONFIG_OTA_URL` 是 Kconfig 编译期常量（`Kconfig.projbuild:3-9`），NVS `wifi/ota_url` 全仓只有一处读、零处写；无 mDNS（全仓 grep 为空）。失败重试 10 次（10 秒起翻倍，约 85 分钟）后 `return`，协议退到 MQTT 且 endpoint 为空 → 启动失败但不报错，屏幕照样进 idle。
+- **形象包**：更正了草稿里的错误结论。形象包**不走 OTA 响应**（`ota.cc` 无 assets 分支），走 MCP：`self.assets.set_download_url` 只写 NVS `assets/download_url`（`mcp_server.cc:333-341`）→ `self.reboot` → 开机时 `Initialize` 看到该键非空就先跳过、联网后 `ActivationTask` 再下载并 `EraseKey`。所以它是**一次性指令**，可反复推，不需要重烧或恢复出厂。
+- **安全**：固件还注册了 `self.upgrade_firmware`（`mcp_server.cc:159-180`），任何 MCP 客户端都能远程刷机 —— 这是 OTA/WS 只能留局域网的又一条理由。
+- 文档末尾是 5 组真机验证清单（构建烧录 / 令牌轮换 / 网络变化 / 网关重启 / 形象包），本机无 ESP-IDF，未实测。
+
 ## 验证
 
-1. **静态**：先过 T00 的门槛——`node tools/run-tests.mjs` 输出 **`fail 0`**（T00–T07、T11 已完成并合入：当前 **109 套 / 通过 104 / skip 5 / fail 0**；开工前是 6/101 挂且 ui-shots 跑不起来，见「验证基座」）；`node scripts/build-client.mjs --check`。
+1. **静态**：先过 T00 的门槛——`node tools/run-tests.mjs` 输出 **`fail 0`**（T00–T13 全部完成并合入：当前 **110 套 / 通过 105 / skip 5 / fail 0**；开工前是 6/101 挂且 ui-shots 跑不起来，见「验证基座」）；`node scripts/build-client.mjs --check`。
 2. **面板**：`node test/ui-shots/render-html.mjs --out after` + 基线比对；`node test/ui-shots/shoot.mjs --measure` 检查 360/420/768/1100 无横向溢出；人工过一遍首屏、向导、实验区。
 3. **模拟设备**：`npm run test:e2e`（T11 已补齐令牌轮换 / 网关重启 / 网络变化三组，当前 13/13）。
 4. **本机安装**：`dsh plugin --profile desktop add "link:<本仓库路径>"` 装进 DSH，`node tools/feiyu.mjs setup` 备环境，`node tools/feiyu.mjs doctor` 看清单，按面板向导走一遍最小配置（只开大脑 + 一个通道），确认面板状态真实。
