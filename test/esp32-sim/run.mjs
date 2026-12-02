@@ -10,6 +10,9 @@
 //   3. listen → stt   listen start + 16k Opus 帧 + stop 后收到 stt，状态轨迹合法
 //   4. 完整下行时序   tts start → sentence_start → 3×24k 帧 → llm → tts stop
 //   5. 打断           tts 播放中 abort：轮次 signal 中止、tts stop、abort 后无音频，且可再监听
+//   6. 令牌轮换       写新 token → 重启网关 → 旧 token 401，响应不含 token
+//   7. 网关重启       重启后新 token 可完成 hello 握手
+//   8. 网络变化       OTA 上报的 board.ip 换到另一网段 → 网络探针 warn
 //
 // 任一场景失败 → 退出码 1；全部通过 → 退出码 0。
 // 仅本机回环通信，无外部网络、无真实 TTS/ASR/LLM；token 为进程内固定测试值。
@@ -32,8 +35,12 @@ fs.mkdirSync(process.env.FEIYU_DATA_DIR, { recursive: true })
 fs.writeFileSync(process.env.FEIYU_CONFIG, '{}')
 
 const { createGateway } = await import('../../lib/esp32/gateway.js')
+const { createEsp32Host } = await import('../../lib/esp32/host.js')
 const { createEsp32Session } = await import('../../lib/esp32/session.js')
 const { createMcpClient } = await import('../../lib/esp32/mcp-client.js')
+const { createConfigStore } = await import('../../lib/config-store.js')
+const { registerEsp32TokenRoutes } = await import('../../lib/routes/esp32-token.js')
+const { esp32NetworkProbe } = await import('../../lib/doctor/probes/esp32-network.js')
 const { encodeDownlinkFrame, closeSharedOpus } = await import('../../lib/esp32/audio/opus.js')
 const { AUDIO, FIRMWARE_EMOTIONS } = await import('../../lib/esp32/contracts.js')
 const { buildAssetsBin, parseAssetsBin } = await import('../../tools/avatar/pack.mjs')
@@ -746,6 +753,210 @@ const avatarScenario = {
   },
 }
 
+// ── 令牌轮换 / 网络变化场景的宿主装配 ──────────────────────────────────────
+// 用真实 createEsp32Host + 真实 config-store + 真实网关；配置写在独立临时文件里，
+// 每次网关重启都从盘上重新读 esp32 配置（与 lib/index.js 的 getConfig 同源）。
+
+function createRotatableHost(scope, { token = TOKEN, publicHost = '127.0.0.1' } = {}) {
+  const cfgFile = path.join(TMP, `esp32-host-${Date.now()}-${Math.random().toString(36).slice(2)}.json`)
+  fs.writeFileSync(cfgFile, JSON.stringify({
+    platforms: { esp32: true },
+    esp32: { enabled: true, token, port: 0, publicHost, allowDevices: [] },
+  }, null, 2))
+  const store = createConfigStore({ configPath: cfgFile })
+  const host = createEsp32Host({
+    getConfig: () => store.read(),
+    saveConfig: async (patch) => {
+      store.update((cfg) => {
+        const esp32 = cfg.esp32 && typeof cfg.esp32 === 'object' && !Array.isArray(cfg.esp32)
+          ? cfg.esp32
+          : {}
+        cfg.esp32 = { ...esp32, ...(patch?.esp32 ?? {}) }
+      })
+    },
+    isEnabled: () => true,
+    createGateway: (opts) => createGateway({
+      ...opts,
+      host: '127.0.0.1',
+      port: 0,
+      // 每次 start 都从盘上取最新配置；端口 / 对外地址用测试值
+      esp32: { ...store.read().esp32, port: 0, publicHost },
+      interfaces: {},
+      routes: [],
+      addressIndexes: {},
+      getAssetsDir: () => path.join(process.env.FEIYU_DATA_DIR, 'avatar', 'dist'),
+    }),
+    createSession: makeSessionFactory(scope),
+    getSpeechToText: () => null,
+    logger: scope.logSink.logger,
+  })
+  return { host, store, cfgFile }
+}
+
+async function withHost(scope, options, fn) {
+  const { host, store, cfgFile } = createRotatableHost(scope, options)
+  scope.host = host
+  try {
+    const started = await host.start()
+    assert.equal(started.started, true, `测试宿主应启动网关：${started.lastError ?? '未知原因'}`)
+    scope.trace.mark('host.start')
+    return await fn({ ...scope, host, store, cfgFile })
+  } finally {
+    for (const device of scope.devices) {
+      try { await device.close({ timeoutMs: 500 }) } catch { /* 清理失败不影响断言结果 */ }
+    }
+    try { await host.stop() } catch { /* 同上 */ }
+    try { fs.rmSync(cfgFile, { force: true }) } catch { /* 同上 */ }
+  }
+}
+
+/** 直接调用轮换路由（HTTP 契约另有 test/esp32-token-test.mjs 钉死）。 */
+async function callTokenRoute(host, store) {
+  const routes = new Map()
+  registerEsp32TokenRoutes({
+    route: (pathname, handler) => routes.set(pathname, handler),
+    json: (res, code, obj) => { res.statusCode = code; res.body = obj },
+    store,
+    esp32Host: host,
+  })
+  const handler = routes.get('/dsh-feiyu/api/esp32/token')
+  assert.equal(typeof handler, 'function', '轮换路由未注册')
+  const res = { statusCode: 0, body: null }
+  await handler({ method: 'POST', url: '/dsh-feiyu/api/esp32/token', headers: { host: '127.0.0.1' } }, res)
+  return res
+}
+
+async function connectHostDevice(scope, address, token) {
+  const device = await createSimDevice({
+    url: wsUrlFor(address),
+    token,
+    deviceId: DEVICE_ID,
+    clientId: CLIENT_ID,
+    helloTimeoutMs: 3000,
+  })
+  scope.devices.push(device)
+  return device
+}
+
+function httpPostJson(url, body, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const payload = Buffer.from(JSON.stringify(body))
+    const req = http.request(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': payload.length,
+        ...headers,
+      },
+    }, (res) => {
+      const chunks = []
+      res.on('data', (chunk) => chunks.push(chunk))
+      res.on('end', () => resolve({
+        status: res.statusCode,
+        headers: res.headers,
+        body: Buffer.concat(chunks),
+      }))
+    })
+    req.on('error', reject)
+    req.setTimeout(5000, () => req.destroy(new Error('HTTP 超时')))
+    req.end(payload)
+  })
+}
+
+// ── 场景 6：令牌轮换后旧 token 401 ─────────────────────────────────────────
+
+const tokenRotationScenario = {
+  name: '令牌轮换：旧 token 401',
+  hooks: {},
+  async run(scope) {
+    await withHost(scope, { token: TOKEN }, async ({ host, store, trace }) => {
+      // 轮换前旧 token 可用（证明 401 是轮换造成的，不是一开始就连不上）
+      const before = await connectHostDevice(scope, host.address(), TOKEN)
+      await before.close()
+      trace.mark('old token works')
+
+      const res = await callTokenRoute(host, store)
+      assert.equal(res.statusCode, 200, JSON.stringify(res.body))
+      assert.equal(res.body.ok, true)
+      assert.equal(res.body.tokenSet, true)
+      assert.match(String(res.body.nextStep), /断电重启/)
+
+      const newToken = store.read().esp32.token
+      assert.match(newToken, /^[0-9a-f]{48}$/)
+      assert.notEqual(newToken, TOKEN)
+      assert.equal(JSON.stringify(res.body).includes(newToken), false, '轮换响应不得包含 token')
+
+      const rejected = await expectUpgradeRejected({ url: wsUrlFor(host.address()), token: TOKEN })
+      assert.equal(rejected.statusCode, 401, `旧 token 应返回 401（实际 ${rejected.statusCode}）`)
+      assert.equal(rejected.opened, false, '旧 token 不能建立连接')
+      trace.mark('rotate + old 401')
+    })
+  },
+}
+
+// ── 场景 7：网关重启后新 token 可连 ────────────────────────────────────────
+
+const tokenRestartScenario = {
+  name: '网关重启：新 token 可连',
+  hooks: {},
+  async run(scope) {
+    await withHost(scope, { token: TOKEN }, async ({ host, store, trace }) => {
+      const res = await callTokenRoute(host, store)
+      assert.equal(res.statusCode, 200, JSON.stringify(res.body))
+      assert.equal(res.body.restarted, true)
+      assert.equal(res.body.running, true)
+
+      const newToken = store.read().esp32.token
+      const device = await connectHostDevice(scope, host.address(), newToken)
+      assert.ok(device.serverHello, '新 token 应完成 hello 握手')
+      assert.equal(device.serverHello.type, 'hello')
+      assert.equal(typeof device.serverHello.session_id, 'string')
+      trace.mark('restart + new token connect')
+    })
+  },
+}
+
+// ── 场景 8：board.ip 变化触发网络告警 ──────────────────────────────────────
+
+const networkChangeScenario = {
+  name: '网络变化：board.ip 换网段触发告警',
+  hooks: {},
+  async run(scope) {
+    await withHost(scope, { token: TOKEN, publicHost: '192.168.1.10' }, async ({ host, store, trace }) => {
+      const otaUrl = `http://127.0.0.1:${host.address().port}/xiaozhi/ota/`
+      const postBoardIp = (ip) => httpPostJson(otaUrl, {
+        application: { version: 'sim-2.0.0' },
+        board: { ip },
+      }, { 'Device-Id': DEVICE_ID, 'Client-Id': CLIENT_ID })
+
+      // 设备与电脑同一 /24：不告警
+      const first = await postBoardIp('192.168.1.23')
+      assert.equal(first.status, 200)
+      assert.equal(host.status().boardReports.length, 1)
+      assert.equal(host.status().boardReports[0].boardIp, '192.168.1.23')
+      let rows = await esp32NetworkProbe.run({ readToolConfig: () => store.read(), esp32Host: host })
+      assert.deepEqual(rows, [], '同一 /24 不应告警')
+      trace.mark('board.ip same subnet')
+
+      // 设备换到另一个网段：必须告警
+      const second = await postBoardIp('192.168.2.23')
+      assert.equal(second.status, 200)
+      assert.equal(host.status().boardReports[0].boardIp, '192.168.2.23')
+      rows = await esp32NetworkProbe.run({ readToolConfig: () => store.read(), esp32Host: host })
+      assert.equal(rows.length, 1, JSON.stringify(rows))
+      assert.equal(rows[0].id, 'esp32.network.changed')
+      assert.equal(rows[0].severity, 'warn')
+      assert.ok(rows[0].detail.includes('192.168.2.23'))
+      assert.ok(rows[0].detail.includes('192.168.1.10'))
+      assert.equal(rows[0].fix?.kind, 'manual')
+
+      // 状态接口不得泄露 token
+      assert.equal(JSON.stringify(host.status()).includes(store.read().esp32.token), false)
+      trace.mark('board.ip changed → warn')
+    })
+  },
+}
+
 // ── 运行器 ──────────────────────────────────────────────────────────────────
 
 // 火山 mock 服务全程共用一个实例（场景内 mock.reset() 隔离状态）。
@@ -757,6 +968,9 @@ const scenarios = [
   createDownlinkScenario(),
   createAbortScenario(),
   avatarScenario,
+  tokenRotationScenario,
+  tokenRestartScenario,
+  networkChangeScenario,
   ...createVolcScenarios({ withGateway, mock: mockVolc, sinePcm, AUDIO }),
 ]
 

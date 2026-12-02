@@ -23,6 +23,7 @@ const { createFixes } = await load('lib/doctor/fixes.js')
 const { configProbe } = await load('lib/doctor/probes/config.js')
 const { channelsProbe } = await load('lib/doctor/probes/channels.js')
 const { esp32Probe } = await load('lib/doctor/probes/esp32.js')
+const { esp32NetworkProbe } = await load('lib/doctor/probes/esp32-network.js')
 const { selftestProbe } = await load('lib/doctor/probes/selftest.js')
 const { depsProbe } = await load('lib/doctor/probes/deps.js')
 const { dataDirProbe } = await load('lib/doctor/probes/datadir.js')
@@ -190,6 +191,62 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     },
   })
   ok('lastError 过 sanitizeError', idsOf(withErr).includes('esp32.lastError') && !withErr[0].detail.includes('abcdef'), withErr[0]?.detail)
+}
+
+// ── ③b ESP32 网络探针：board.ip 与电脑 LAN IP 不在同一网段才报 ────────────
+{
+  const on = { readToolConfig: () => ({ platforms: { esp32: true } }) }
+  const statusOf = (over = {}) => ({
+    running: true,
+    publicHost: '192.168.1.10',
+    boardReports: [],
+    ...over,
+  })
+
+  const off = await esp32NetworkProbe.run({
+    readToolConfig: () => ({ platforms: { esp32: false } }),
+    esp32Host: { status: () => statusOf({ boardReports: [{ deviceId: 'd1', boardIp: '10.0.0.9' }] }) },
+  })
+  ok('ESP32 关着 → 网络探针不报', off.length === 0)
+
+  const down = await esp32NetworkProbe.run({
+    ...on,
+    esp32Host: { status: () => statusOf({ running: false, boardReports: [{ deviceId: 'd1', boardIp: '10.0.0.9' }] }) },
+  })
+  ok('网关没跑 → 网络探针不报（交给 esp32.gateway.down）', down.length === 0)
+
+  const loop = await esp32NetworkProbe.run({
+    ...on,
+    esp32Host: { status: () => statusOf({ publicHost: '127.0.0.1', boardReports: [{ deviceId: 'd1', boardIp: '10.0.0.9' }] }) },
+  })
+  ok('对外地址是回环 → 网络探针不报（交给 esp32.publicHost）', loop.length === 0)
+
+  const noReport = await esp32NetworkProbe.run({ ...on, esp32Host: { status: () => statusOf() } })
+  ok('设备还没上报 board.ip → 不报', noReport.length === 0)
+
+  const same = await esp32NetworkProbe.run({
+    ...on,
+    esp32Host: { status: () => statusOf({ boardReports: [{ deviceId: 'd1', boardIp: '192.168.1.23' }] }) },
+  })
+  ok('同一 /24 网段 → 不报（两台机器 IP 不同是正常的）', same.length === 0)
+
+  const moved = await esp32NetworkProbe.run({
+    ...on,
+    esp32Host: {
+      status: () => statusOf({
+        boardReports: [{ deviceId: 'd1', boardIp: '192.168.2.23' }],
+      }),
+    },
+  })
+  ok('设备换网段 → esp32.network.changed（warn）', idsOf(moved).join() === 'esp32.network.changed' && moved[0].severity === 'warn', idsOf(moved).join())
+  ok('detail 同时给出设备 board.ip 与电脑 LAN IP', moved[0].detail.includes('192.168.2.23') && moved[0].detail.includes('192.168.1.10'))
+  ok('处方是 manual（重新配网）', moved[0].fix?.kind === 'manual' && moved[0].fix.label.includes('配网'))
+
+  const badIp = await esp32NetworkProbe.run({
+    ...on,
+    esp32Host: { status: () => statusOf({ boardReports: [{ deviceId: 'd1', boardIp: 'not-an-ip' }] }) },
+  })
+  ok('坏 board.ip 不制造假警报', badIp.length === 0)
 }
 
 // ── ④ 体检 / 依赖探针 ───────────────────────────────────────────────────
@@ -545,7 +602,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ── ⑩ 模块自检 ───────────────────────────────────────────────────────────
 {
-  ok('DEFAULT_PROBES 八个探针', DEFAULT_PROBES.length === 8 && DEFAULT_PROBES.every((p) => p.id && typeof p.run === 'function'))
+  ok('DEFAULT_PROBES 九个探针', DEFAULT_PROBES.length === 9 && DEFAULT_PROBES.every((p) => p.id && typeof p.run === 'function'))
   ok('createFixes 返回白名单表', typeof createFixes({ store: {}, channels: {}, esp32Host: {}, bakAvailable: () => false }) === 'object')
   const fixTable = createFixes({ store: {}, channels: {}, esp32Host: {}, bakAvailable: () => false })
   ok('每条修复都有 kind / label / why', Object.values(fixTable).every((f) => ['auto', 'elevated', 'manual'].includes(f.kind) && f.label && f.why))

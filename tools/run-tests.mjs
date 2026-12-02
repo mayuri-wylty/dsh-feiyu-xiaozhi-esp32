@@ -132,6 +132,7 @@ const TESTS = [
   'config-store-test.mjs',
   // 医生（T05）：诊断注册表 + 修复白名单 + verify-by-reprobe + /api/doctor 两条路由。
   'doctor-test.mjs',
+  'esp32-token-test.mjs',
 ]
 
 const filter = process.argv[2] || ''
