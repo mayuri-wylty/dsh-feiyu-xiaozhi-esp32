@@ -354,17 +354,21 @@ assert.ok(String(keyAfter.props.placeholder).includes('已配置'), '保存后�
 
 // ── ESP32 形象行（B6）：包下拉 + 推送；坏包不可选，推送只发一次 POST ──────────
 {
-  const avSel = collect2(tree, (n) => n.type === 'select' && n.props['aria-label'] === 'avatar-pack')[0]
+  const avSel = collect2(tree, (n) => n.type === 'select' && n.props.id === 'fy-avatar-pack')[0]
   assert.ok(avSel, 'ESP32 卡片缺少形象包下拉')
   assert.deepEqual((avSel.props.children || []).map((o) => o.props.value), ['assets-0123456789abcdef', 'assets-fedcba9876543210'])
   assert.equal(avSel.props.children[1].props.disabled, true, '坏包应不可选')
   assert.equal(avSel.props.value, 'assets-0123456789abcdef', '默认选中第一个可用包')
-  assert.ok(String(avSel.props.title).includes('21/21 情绪'), '包详情应在 title 里：' + avSel.props.title)
+  // T09：包详情从 title 改成可聚焦气泡（aria-describedby → role=tooltip），键盘 Tab 到下拉即可看到
+  assert.equal(avSel.props['aria-describedby'], 'fy-tip-avatar-pack', '形象包下拉应关联 tooltip')
+  const avTip = collect2(tree, (n) => n.props && n.props.id === 'fy-tip-avatar-pack')[0]
+  assert.ok(avTip && avTip.props.role === 'tooltip' && String(avTip.children.join('')).includes('21/21 情绪'), '包详情应在 role=tooltip 气泡里：' + (avTip && avTip.children))
 
   const avBtn = () => collect2(tree, (n) => n.type === 'button' && (n.children || []).includes('推送到设备'))[0]
   assert.ok(avBtn(), '缺少「推送到设备」按钮')
   assert.ok(!avBtn().props.disabled, '设备在线时按钮可点')
-  assert.ok(String(avBtn().props.title).includes('重启'), '重启说明应在 title 里，不加段落文字')
+  const pushTip = collect2(tree, (n) => n.props && n.props.id === 'fy-tip-avatar-push')[0]
+  assert.ok(pushTip && pushTip.props.role === 'tooltip' && String(pushTip.children.join('')).includes('重启'), '重启说明应在 tooltip 气泡里，不加段落文字')
   fetchPosts = []
   await avBtn().props.onClick()
   await rerender()
@@ -400,12 +404,13 @@ assert.ok(emptyText.includes('未配置'), 'ESP32 空状态缺少：未配置')
 assert.ok(!emptyText.includes('未启用'), 'ESP32 卡不该再出现「未启用」文字')
 assert.equal(headSwitch('fy-esp32').length, 1, 'ESP32 空状态也要有卡头开关')
 
-// 设备离线：有包但推送按钮置灰，原因在 title
+// 设备离线：有包但推送按钮置灰，原因在可聚焦 tooltip 里
 {
   const offBtn = collect(emptyTree, (n) => n.type === 'button' && (n.children || []).includes('推送到设备'))[0]
   assert.ok(offBtn, '离线时仍应显示「推送到设备」（只是置灰）')
   assert.equal(offBtn.props.disabled, true, '设备离线时按钮必须置灰')
-  assert.ok(String(offBtn.props.title).includes('设备需在线'), '离线原因应在 title 里')
+  const offTip = collect(emptyTree, (n) => n.props && n.props.id === 'fy-tip-avatar-push')[0]
+  assert.ok(offTip && offTip.props.role === 'tooltip' && String(offTip.children.join('')).includes('设备需在线'), '离线原因应在 tooltip 气泡里')
 }
 
 // 还没有产物：空态文字，不渲染下拉/按钮
@@ -497,7 +502,14 @@ await rerender()
 assert.ok(fetchCalls.includes('/dsh-feiyu/api/esp32/selfcheck'), '点击自检应请求 /esp32/selfcheck')
 assert.equal(chkItems().length, 4, '自检分项应渲染 4 个点')
 assert.deepEqual(chkItems().map((n) => n.props['data-chk']), ['gateway', 'ota', 'ws', 'token'])
-assert.equal(chkItems().find((n) => n.props['data-chk'] === 'ws').props.title, '握手超时', '失败项 detail 放 title')
+{
+  const wsItem = chkItems().find((n) => n.props['data-chk'] === 'ws')
+  assert.equal(wsItem.props['data-state'], 'off', '失败项状态在 data-state 上')
+  const wsDot = collect2(wsItem, (n) => n.props && n.props['aria-describedby'] === 'fy-tip-chk-ws')[0]
+  assert.ok(wsDot && wsDot.props.tabIndex === 0, '失败项状态点可聚焦')
+  const wsTip = collect2(wsItem, (n) => n.props && n.props.id === 'fy-tip-chk-ws')[0]
+  assert.ok(wsTip && wsTip.props.role === 'tooltip' && (wsTip.children || []).join('') === '握手超时', '失败项 detail 进可聚焦气泡')
+}
 assert.equal(titleDot(), 'fy-dot-warn', '有失败项 → 卡头状态点降为 warn')
 
 // 自检请求失败（api 抛错）→ err 状态点
@@ -507,7 +519,7 @@ await rerender()
 assert.equal(titleDot(), 'fy-dot-off', '自检失败（接口抛错）→ 状态点为 off')
 
 // 白名单：回车添加（trim + 小写），POST { esp32: { allowDevices } }
-const allowInput = () => inputsOf(tree).find((n) => n.props['aria-label'] === 'allow-device')
+const allowInput = () => inputsOf(tree).find((n) => n.props.id === 'fy-allow-input')
 assert.equal(allowInput().props.placeholder, '添加 Device-Id')
 allowInput().props.onChange({ target: { value: ' AA:BB:EE ' } })
 await rerender()
@@ -537,12 +549,13 @@ fetchPosts.length = 0
 await joinBtns[0].props.onClick()
 await rerender()
 assert.deepEqual(JSON.parse(fetchPosts[0].body), { esp32: { allowDevices: ['aa:bb:ee', 'aa:bb:cc'] } })
-const joinedBtn = collect2(tree, (n) => String(n.props.className || '').includes('fy-esp32-join'))[0]
-assert.ok(joinedBtn.props.className.includes('added') && joinedBtn.props.disabled, '已在白名单的设备显示已加入态')
+const joinedBtns = collect2(tree, (n) => String(n.props.className || '').includes('fy-esp32-join'))
+assert.equal(joinedBtns.length, 1, '已加入的设备不再显示「加入白名单」按钮（白名单 chip 已表达成员关系）')
+assert.ok(collect2(tree, (n) => n.props['aria-label'] === '移除 aa:bb:cc').length === 1, '已加入的设备出现在白名单 chip 里')
 
 // 多台在线：形象推送必须带 deviceId（后端省略 id 只在恰好一台时成立）
 {
-  const devSel = () => collect2(tree, (n) => n.type === 'select' && n.props['aria-label'] === 'avatar-device')[0]
+  const devSel = () => collect2(tree, (n) => n.type === 'select' && n.props.id === 'fy-avatar-device')[0]
   assert.ok(devSel(), '多台在线时应出现推送目标下拉')
   assert.deepEqual((devSel().props.children || []).map((o) => o.props.value), ['aa:bb:cc', 'aa:bb:dd'])
   assert.equal(devSel().props.value, 'aa:bb:cc', '默认选第一台在线设备')
@@ -823,7 +836,7 @@ assert.equal(CT.deriveConnections(null).length, 5, '空输入不抛错')
     await rerender(); await settle(); await rerender()
   }
   const esp = () => byId(tree, 'fy-esp32')
-  const alInput = () => inputsOf(esp()).find((n) => n.props['aria-label'] === 'allow-device')
+  const alInput = () => inputsOf(esp()).find((n) => n.props.id === 'fy-allow-input')
   const addBtn = () => collect(esp(), (n) => n.props['aria-label'] === '添加到白名单')[0]
   const joinBtns = () => collect(esp(), (n) => String(n.props.className || '').includes('fy-esp32-join'))
   const rmBtns = () => collect(esp(), (n) => String(n.props.className || '').includes('fy-esp32-wl-x'))
@@ -967,7 +980,14 @@ assert.equal(CT.deriveConnections(null).length, 5, '空输入不抛错')
   assert.equal(qqSw[1].props['data-key'], 'qqProactive')
   assert.ok(sws.filter((n) => /不限/.test(n.props['aria-label'])).every((n) => n.props['aria-label'] !== '不限'), '「不限」开关带所属标签')
   const dots = collect(tree, (n) => /^fy-dot-(ok|warn|off|idle)$/.test(String(n.props.className || '')))
-  assert.ok(dots.length > 0 && dots.every((n) => n.props.title && n.props['aria-label'] && n.props.role === 'img'), '每个 StatusDot 都有 title + aria-label')
+  assert.ok(dots.length > 0 && dots.every((n) => n.props['aria-label'] && (
+    (n.props.title && n.props.role === 'img') ||
+    (n.props.tabIndex === 0 && n.props['aria-describedby'])
+  )), '每个 StatusDot 都有 aria-label；带原因的聚焦点有 aria-describedby')
+  for (const d of dots.filter((n) => n.props['aria-describedby'])) {
+    const tip = collect(tree, (n) => n.props && n.props.id === d.props['aria-describedby'])[0]
+    assert.ok(tip && tip.props.role === 'tooltip', 'aria-describedby 必须指向 role=tooltip：' + d.props['aria-describedby'])
+  }
   // 断言注入到 <style> 的那份 CSS（useStyles 的产物），不读源码文本
   const css = String((styleTags[0] && styleTags[0].textContent) || '')
   assert.ok(css.length > 1000, '注入的 CSS 不应为空')

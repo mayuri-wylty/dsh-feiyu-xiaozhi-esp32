@@ -128,7 +128,7 @@ async function drive(Comp, baseProps, fill) {
     const el = others()[i]
     if (el.props.onChange) el.props.onChange({ target: { value: firstOption(el) } })
   }
-  for (let i = 0; i < nBtn; i++) await buttons()[i].props.onClick()
+  for (let i = 0; i < nBtn; i++) { const b = buttons()[i]; if (b.props.onClick) await b.props.onClick() }   // T09 起「?」说明按钮只靠 focus/hover，不是动作按钮
   return { reads: [...reads], setKeys: [...setKeys], paths, calls, tree: first }
 }
 

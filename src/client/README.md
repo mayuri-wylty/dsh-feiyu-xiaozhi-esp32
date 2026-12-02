@@ -35,7 +35,7 @@ node scripts/build-client.mjs --check   # 只比对（提交前 / CI）
 | `10-api.js` | `/dsh-feiyu/api` 请求层与重试 |
 | `15-utils.js` | 时间/深合并等纯工具 |
 | `18-css.js` | `CSS` 模板字面量（`@raw`） |
-| `20-primitives.js` | Field / NumberField / Toggle / Segmented / StatusDot / ChannelCard / DangerZone / FreeBrowse / useSave |
+| `20-primitives.js` | Field / NumberField / Toggle / Segmented / StatusDot / Tip / ChannelCard / DangerZone / FreeBrowse / useSave |
 | `25-connections.js` | 连接中心（契约见 `docs/2026-11-12-connection-center-contract.md`） |
 | `30-card-esp32.js` | 小智 ESP32 通道卡 + 云端 ASR/TTS 配置块 |
 | `32-statusbar.js` | 顶部单行状态条 |

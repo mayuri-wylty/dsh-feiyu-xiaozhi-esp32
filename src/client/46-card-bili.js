@@ -18,7 +18,6 @@ function biliPatch(pathArr, v) {
 function BiliCard(props) {
 	const { draft, setDraft, save, busy, startBiliWatch, toggleFreeRoam } = props;
 	const set = (o) => setDraft(Object.assign({}, draft, o));
-	const dykOn = BILI_DYK.filter((d) => draft[d.on]).length;
 
 	// B站
 	return h(ChannelCard, { id: "fy-ch-bili", title: "B站", state: props.state || "off", toggle: props.toggle, action: props.action },
@@ -48,7 +47,7 @@ function BiliCard(props) {
 				busy === "biliwatch" ? "启动中…" : "静默刷一轮")),
 		h(Group, { sub: true, title: "自由刷", defaultOpen: true },
 			h(FreeBrowse, { platform: "bili", draft: draft, setDraft: setDraft, save: save, toggleFreeRoam: toggleFreeRoam })),
-		h(DangerZone, { title: "活人感 · 写通道", summary: "已开 " + dykOn + "/" + BILI_DYK.length },
+		h(DangerZone, { title: "活人感 · 写通道" },
 			BILI_DYK.map((d) => {
 				const toggle = (v) => {
 					set({ [d.on]: v });

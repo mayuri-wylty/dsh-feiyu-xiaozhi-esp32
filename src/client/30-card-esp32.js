@@ -1,7 +1,7 @@
 // ── ESP32 第五通道卡片（T24）──────────────────────────────────────────
 // 数据源：GET /dsh-feiyu/api/esp32/status（T23 host.status()）
 //         GET /dsh-feiyu/api/esp32/log?device=&limit=（T23 host.log()）
-// 安全：token 只显示「已配置 / 未配置」，绝不把明文渲染进 DOM。
+// 安全：token 只以「已配置 / 未配置」的状态点气泡呈现，绝不把明文渲染进 DOM。
 const relTime = (ts) => {
 	const n = Number(ts);
 	if (!Number.isFinite(n) || n <= 0) return "—";
@@ -134,16 +134,18 @@ function Esp32Providers(props) {
 		if (!data || !s) return null;
 		const list = data.providers.filter((p) => p.kind === kind);
 		const meta = list.find((p) => p.id === s.id) || list[0];
+		const providerId = "fy-esp32-" + kind + "-provider";
+		const presetId = "fy-esp32-" + kind + "-preset";
 		return h("div", { key: kind, className: "fy-esp32-kind" },
 			h("div", { className: "fy-esp32-sec" }, PROV_KIND_LABEL[kind]),
-			h(Field, { label: "服务商" },
+			h(Field, { label: "服务商", htmlFor: providerId },
 				h("select", {
-					className: "fy-input", value: s.id, "aria-label": kind + "-provider",
+					id: providerId, className: "fy-input", value: s.id,
 					onChange: (e) => patchKind(kind, provPick(data, kind, e.target.value)),
 				}, list.map((p) => h("option", { key: p.id, value: p.id }, p.label + (p.local ? "（本地）" : "")))),
 				meta.presets && meta.presets.length
 					? h("select", {
-						className: "fy-input", value: s.preset, "aria-label": kind + "-preset",
+						id: presetId, className: "fy-input", value: s.preset, "aria-label": PROV_KIND_LABEL[kind] + "预设",
 						onChange: (e) => {
 							const pr = meta.presets.find((x) => x.id === e.target.value);
 							const form = Object.assign({}, s.form);
@@ -152,25 +154,30 @@ function Esp32Providers(props) {
 						},
 					}, [h("option", { key: "", value: "" }, "选择预设…")].concat(meta.presets.map((x) => h("option", { key: x.id, value: x.id }, x.label))))
 					: null),
-			meta.fields.map((f) => h(Field, { label: f.label + (f.required ? " *" : ""), key: f.key },
-				h("input", {
-					className: "fy-input fy-w-md", type: f.type === "password" ? "password" : (f.type === "number" ? "number" : "text"),
-					autoComplete: "off", value: s.form[f.key] == null ? "" : s.form[f.key], title: f.hint || undefined,
-					placeholder: f.secret ? (s.hasKey ? "已保存，留空保持不变" : "") : (f.placeholder || ""),
-					onChange: (e) => patchKind(kind, { form: Object.assign({}, s.form, { [f.key]: e.target.value }) }),
-				}),
-				f.secret ? h("span", { className: "fy-tag" }, s.hasKey ? "已保存" : "未配置") : null)),
+			meta.fields.map((f) => {
+				const fieldId = "fy-esp32-" + kind + "-" + f.key;
+				return h(Field, { label: f.label + (f.required ? " *" : ""), key: f.key, htmlFor: fieldId },
+					h("input", {
+						id: fieldId,
+						className: "fy-input fy-w-md", type: f.type === "password" ? "password" : (f.type === "number" ? "number" : "text"),
+						autoComplete: "off", value: s.form[f.key] == null ? "" : s.form[f.key], title: f.hint || undefined,
+						placeholder: f.secret ? (s.hasKey ? "已保存，留空保持不变" : "未配置") : (f.placeholder || ""),
+						onChange: (e) => patchKind(kind, { form: Object.assign({}, s.form, { [f.key]: e.target.value }) }),
+					}),
+					f.hint ? h(Tip, { id: "fy-tip-" + kind + "-" + f.key, label: f.label + " 说明", text: f.hint }) : null);
+			}),
 			meta.testable || meta.fields.length ? h(Field, { label: "" },
 				meta.testable ? h("button", { className: "fy-btn primary", disabled: s.busy, title: "通过后自动启用为主", onClick: () => doTest(kind) }, s.busy ? "测试中…" : "测试连接") : null,
+				meta.testable ? h(Tip, { id: "fy-tip-" + kind + "-test", label: "测试连接说明", text: "通过后自动启用为主" }) : null,
 				meta.fields.length ? h("button", { className: "fy-btn", disabled: s.busy, onClick: () => doSave(kind) }, "仅保存") : null) : null,
-			s.res ? h("div", { className: "fy-notice" + (s.res.ok ? "" : " err") }, s.res.text) : null);
+			s.res ? h("div", { className: "fy-notice" + (s.res.ok ? "" : " err"), role: s.res.ok ? "status" : "alert" }, s.res.text) : null);
 	};
 
 	const pd = describePipeline(data && data.pipeline);
 	return h("div", { className: "fy-prov" },
-		err ? h("div", { className: "fy-notice err" }, "云端 ASR/TTS 配置读取失败：" + err) : null,
+		err ? h("div", { className: "fy-notice err", role: "alert" }, "云端 ASR/TTS 配置读取失败：" + err) : null,
 		data ? h(Field, { label: "生效 provider" }, h("span", { className: "fy-mono" }, pd.text)) : null,
-		pd.warn ? h("div", { className: "fy-notice err" }, pd.warn) : null,
+		pd.warn ? h("div", { className: "fy-notice err", role: "status" }, pd.warn) : null,
 		renderKind("asr"),
 		renderKind("tts"));
 }
@@ -180,6 +187,13 @@ const STATE_RANK = { off: 0, warn: 1, ok: 2 };
 const worseState = (a, b) => (a == null ? b : b == null ? a : (STATE_RANK[a] <= STATE_RANK[b] ? a : b));
 const normDeviceId = (v) => String(v == null ? "" : v).trim().toLowerCase();
 const SELFCHECK_ITEMS = [["gateway", "网关"], ["ota", "OTA"], ["ws", "握手"], ["token", "Token"]];
+// 设备上报的原始 state 只进状态点气泡：界面上不再单独挂一行英文状态词
+const DEV_STATE_LABEL = { idle: "空闲", listening: "正在听", speaking: "说话中", connecting: "连接中" };
+const devStateText = (s) => {
+	const raw = String(s || "idle");
+	const label = DEV_STATE_LABEL[raw] || raw;
+	return "设备状态：" + label + (label === raw ? "" : "（" + raw + "）");
+};
 
 function Esp32Card(props) {
 	const [st, setSt] = useState(null);
@@ -366,15 +380,16 @@ function Esp32Card(props) {
 		ws: devices.length ? "ok" : "idle",
 		token: st ? (tokenSet ? "ok" : "off") : "idle",
 	};
-	const dot = (s) => (s === "idle" ? h("span", { className: "fy-esp32-idle" }) : h(StatusDot, { state: s }));
+	const dot = (s, reason, tipId) => h(StatusDot, { state: s, tip: reason, tipId: tipId });
 	const checkItem = (id, label) => {
 		const c = byId[id];
 		const s = c ? (c.ok ? "ok" : "off") : (chk && !chk.error ? "idle" : derived[id]);
-		const text = id === "token" && st ? label + (tokenSet ? " 已配置" : " 未配置") : label;
-		return h("span", { className: "fy-esp32-chk", key: id, "data-chk": id, title: (c && c.detail) || undefined }, dot(s), text);
+		// Token 的「已配置 / 未配置」不再当文字标签：收进状态点的可聚焦气泡，点仍在
+		const reason = id === "token" && st ? (tokenSet ? "Token 已配置" : "Token 未配置") : (c && c.detail);
+		return h("span", { className: "fy-esp32-chk", key: id, "data-chk": id, "data-state": s }, dot(s, reason, "fy-tip-chk-" + id), label);
 	};
 	const asrState = !st ? "idle" : st.asrAvailable ? "ok" : "off";
-	// 「未运行」不再当文字标签：只作为卡头状态点的 title（开关本身已表达启停态）
+	// 「未运行」不再当文字标签：只作为卡头状态点的可聚焦气泡（开关本身已表达启停态）
 	const stateTitle = st && !st.running ? "未运行" : undefined;
 
 	// 形象包：当前选中项 + 推送条件（设备在线、包本身可用）
@@ -392,6 +407,9 @@ function Esp32Card(props) {
 			+ (curPack.missing && curPack.missing.length ? "（缺 " + curPack.missing.length + " 个，固件回退字形）" : "")
 			+ (curPack.warnings && curPack.warnings.length ? "\n" + curPack.warnings.join("\n") : "")
 		: undefined;
+	const pushTip = !online ? "设备需在线：先唤醒它"
+		: (curPack && !curPack.ok) ? (curPack.error || "这个包不可用")
+			: "推送后设备会重启两次：设置下载地址后一次，下载完成后一次；首次约 10 秒进度屏";
 
 	return h(ChannelCard, {
 		id: "fy-esp32",
@@ -403,43 +421,47 @@ function Esp32Card(props) {
 			h("button", { type: "button", className: "fy-btn fy-icon-btn", title: "刷新", "aria-label": "刷新", onClick: refreshAll, disabled: busy }, "↻"),
 			h("button", { className: "fy-btn", onClick: runCheck, disabled: chkBusy || busy }, chkBusy ? "自检中…" : "自检")),
 	},
-		err ? h("div", { className: "fy-notice err" }, "ESP32 状态读取失败：" + err) : null,
+		err ? h("div", { className: "fy-notice err", role: "alert" }, "ESP32 状态读取失败：" + err) : null,
 
-		// 分项状态（颜色表达；失败项的 detail 在 title 里）
+		// 分项状态（颜色 + 可聚焦气泡；失败项的 detail 与 Token 配置态都在气泡里）
 		h(Field, { label: "状态" },
 			h("div", { className: "fy-esp32-checks" },
 				SELFCHECK_ITEMS.map(([id, label]) => checkItem(id, label)),
-				h("span", { className: "fy-esp32-chk", "data-asr": "1" }, dot(asrState), "ASR"))),
+				h("span", { className: "fy-esp32-chk", "data-asr": "1" },
+					dot(asrState, st && !st.asrAvailable ? "ASR 不可用" : undefined, "fy-tip-asr"), "ASR"))),
 
-		// 形象：选包 → 推送。设备离线置灰；重启与风险说明都在 title 里。
-		h(Field, { label: "形象" },
+		// 形象：选包 → 推送。设备离线置灰；包详情、重启与风险说明都进可聚焦气泡。
+		h(Field, { label: "形象", htmlFor: "fy-avatar-pack" },
 			packs === null ? null
 				: packs.length === 0 ? h("span", { className: "fy-suffix" }, "还没有形象包")
 					: h(react.Fragment, null,
-						h("select", {
-							className: "fy-input", value: packId, "aria-label": "avatar-pack", title: avTitle,
-							onChange: (e) => { setPackId(e.target.value); if (avNotice) setAvNotice(null); },
-						}, packs.map((p) => h("option", { key: p.packId, value: p.packId, disabled: !p.ok },
-							p.name + (p.ok ? "" : "（不可用）")))),
+						(() => {
+							const packSelect = h("select", {
+								id: "fy-avatar-pack", className: "fy-input", value: packId, "aria-label": "形象包",
+								"aria-describedby": avTitle ? "fy-tip-avatar-pack" : undefined,
+								onChange: (e) => { setPackId(e.target.value); if (avNotice) setAvNotice(null); },
+							}, packs.map((p) => h("option", { key: p.packId, value: p.packId, disabled: !p.ok },
+								p.name + (p.ok ? "" : "（不可用）"))));
+							return avTitle
+								? h(Tip, { id: "fy-tip-avatar-pack", trigger: false, text: avTitle }, packSelect)
+								: packSelect;
+						})(),
 						// 多台在线才显示目标选择：一台时省略 deviceId，后端按唯一设备处理
 						multiOnline ? h("select", {
-							className: "fy-input", value: avTarget, "aria-label": "avatar-device",
-							title: "推送到哪台设备（多台在线时必须选）",
+							id: "fy-avatar-device", className: "fy-input", value: avTarget,
+							"aria-label": "推送目标设备（多台在线时必须选）",
 							onChange: (e) => { setAvDevice(String(e.target.value || "")); if (avNotice) setAvNotice(null); },
 						}, devices.map((d, i) => {
 							const did = String(d.deviceId || "");
-							return h("option", { key: d.sessionId || did || i, value: did },
-								(d.deviceId || "（未知设备）") + (d.state && d.state !== "idle" ? "" : "（空闲）"));
+							return h("option", { key: d.sessionId || did || i, value: did }, d.deviceId || "（未知设备）");
 						})) : null,
 						h("button", {
 							type: "button", className: "fy-btn",
 							disabled: avBusy || !online || !curPack || !curPack.ok,
-							title: !online ? "设备需在线：先唤醒它"
-								: (curPack && !curPack.ok) ? (curPack.error || "这个包不可用")
-									: "推送后设备会重启两次：设置下载地址后一次，下载完成后一次；首次约 10 秒进度屏",
 							onClick: pushAvatar,
-						}, avBusy ? "推送中…" : "推送到设备"))),
-		avNotice ? h("div", { className: "fy-notice" + (avNotice.ok ? "" : " err") }, avNotice.text) : null,
+						}, avBusy ? "推送中…" : "推送到设备"),
+						h(Tip, { id: "fy-tip-avatar-push", label: "推送说明", text: pushTip }))),
+		avNotice ? h("div", { className: "fy-notice" + (avNotice.ok ? "" : " err"), role: avNotice.ok ? "status" : "alert" }, avNotice.text) : null,
 
 		h(Field, { label: "OTA URL" },
 			h("span", { className: "fy-mono" }, (st && st.otaUrl) || "—"),
@@ -447,21 +469,25 @@ function Esp32Card(props) {
 				copied ? "已复制 ✓" : "复制")),
 
 		// 设备白名单（空 = 不限制）
-		h(Field, { label: "设备白名单" },
+		h(Field, { label: "设备白名单", htmlFor: "fy-allow-input" },
 			h("div", { className: "fy-esp32-allow" },
-				allowOk === false ? h(StatusDot, { state: "off", title: "白名单读取失败：读到之前不能增删（点卡头「刷新」重试）" }) : null,
+				allowOk === false ? h(StatusDot, { state: "off", tip: "白名单读取失败：读到之前不能增删（点卡头「刷新」重试）", tipId: "fy-tip-allow-read" }) : null,
 				allow.map((id) => h("span", { className: "fy-esp32-wl", key: id },
 					id,
 					h("button", { type: "button", className: "fy-esp32-wl-x", "aria-label": "移除 " + id, disabled: allowOk !== true, onClick: () => removeAllow(id) }, "×"))),
 				h("input", {
+					id: "fy-allow-input",
 					className: "fy-input fy-w-md" + (flashAllow ? " fy-flash" : "") + (allowErr ? " fy-input-err" : ""), type: "text", autoComplete: "off",
-					value: allowText, placeholder: allow.length ? "添加 Device-Id" : "任意设备", "aria-label": "allow-device",
-					title: allowErr || undefined, disabled: allowOk !== true,
+					value: allowText, placeholder: allow.length ? "添加 Device-Id" : "任意设备", "aria-label": "新设备标识",
+					"aria-invalid": allowErr ? "true" : undefined,
+					disabled: allowOk !== true,
 					onChange: (e) => { setAllowText(e.target.value); if (allowErr) setAllowErr(""); },
 					onKeyDown: (e) => { if (e.key === "Enter") { if (e.preventDefault) e.preventDefault(); addAllow(allowText); } },
 				}),
+				allowErr ? h(Tip, { id: "fy-tip-allow-error", label: "保存失败原因", text: allowErr }) : null,
+				allowErr ? h("span", { className: "fy-sr-only", role: "alert" }, "保存失败：" + allowErr) : null,
 				h("button", {
-					type: "button", className: "fy-btn fy-icon-btn fy-esp32-add", title: "添加", "aria-label": "添加到白名单",
+					type: "button", className: "fy-btn fy-icon-btn fy-esp32-add", "aria-label": "添加到白名单",
 					disabled: allowOk !== true || !normDeviceId(allowText), onClick: () => addAllow(allowText),
 				}, "＋"))),
 
@@ -475,14 +501,16 @@ function Esp32Card(props) {
 				const did = normDeviceId(d.deviceId);
 				const added = !!did && allow.includes(did);
 				return h("div", { className: "fy-dev", key: d.sessionId || d.deviceId || i },
-					h(StatusDot, { state: d.state && d.state !== "idle" ? "ok" : "off" }),
+					h(StatusDot, {
+						state: d.state && d.state !== "idle" ? "ok" : "off", tip: devStateText(d.state),
+						tipId: "fy-tip-dev-" + String(d.sessionId || d.deviceId || i).replace(/[^A-Za-z0-9_-]/g, "-"),
+					}),
 					h("b", null, d.deviceId || "（未知设备）"),
-					h("span", { className: "fy-tag" }, d.state || "idle"),
 					h("span", { className: "fy-suffix" }, relTime(d.lastSeenAt)),
-					did ? h("button", {
-						type: "button", className: "fy-btn fy-esp32-join" + (added ? " added" : ""),
-						disabled: added || allowOk !== true, onClick: () => addAllow(did),
-					}, added ? "已加入" : "加入白名单") : null);
+					did && !added ? h("button", {
+						type: "button", className: "fy-btn fy-esp32-join",
+						disabled: allowOk !== true, onClick: () => addAllow(did),
+					}, "加入白名单") : null);
 			})),
 
 		// 耗时指标
@@ -501,7 +529,7 @@ function Esp32Card(props) {
 				short(r.text, 200)))) : null,
 
 		// 最近错误（后端已脱敏）
-		lastError ? h("div", { className: "fy-notice err", style: { marginTop: 10 } }, "最近错误：" + lastError) : null);
+		lastError ? h("div", { className: "fy-notice err", role: "alert", style: { marginTop: 10 } }, "最近错误：" + lastError) : null);
 }
 
 // 测试注册表（见 00-shell.js）：云端 ASR/TTS 配置块的纯函数。
