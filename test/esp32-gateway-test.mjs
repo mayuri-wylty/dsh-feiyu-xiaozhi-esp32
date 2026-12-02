@@ -282,6 +282,46 @@ test('OTA：GET/POST、带/不带尾斜杠返回可解析 JSON，不含 mqtt/act
   })
 })
 
+test('OTA POST 的 board.ip 交给 onOtaReport；GET 不回调；回调抛错不影响 OTA', async () => {
+  const reports = []
+  await withGateway({ onOtaReport: (report) => { reports.push(report) } }, async ({ gw }) => {
+    const base = `http://127.0.0.1:${gw.address().port}`
+    const res = await fetch(base + '/xiaozhi/ota/', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'Device-Id': 'AA:BB:CC:DD:EE:01',
+        'Client-Id': 'client-1',
+      },
+      body: JSON.stringify({
+        application: { version: '2.5.2' },
+        board: { ip: '192.168.1.23', name: 'sim-board' },
+      }),
+    })
+    assert.equal(res.status, 200)
+    assert.equal(reports.length, 1)
+    assert.equal(reports[0].deviceId, 'AA:BB:CC:DD:EE:01')
+    assert.equal(reports[0].clientId, 'client-1')
+    assert.equal(reports[0].boardIp, '192.168.1.23')
+    assert.match(String(reports[0].remoteAddress), /127\.0\.0\.1/)
+
+    // GET 没有 body，不产生上报
+    await (await fetch(base + '/xiaozhi/ota/')).json()
+    assert.equal(reports.length, 1)
+  })
+
+  // 宿主回调抛错只记日志，OTA 仍要正常返回
+  await withGateway({ onOtaReport: () => { throw new Error('callback boom') } }, async ({ gw, logsText }) => {
+    const res = await fetch(`http://127.0.0.1:${gw.address().port}/xiaozhi/ota/`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ board: { ip: '192.168.1.23' } }),
+    })
+    assert.equal(res.status, 200)
+    assert.match(logsText(), /OTA 上报处理失败/)
+  })
+})
+
 test('HTTP：未知路径 404，OTA 非 GET/POST 返回 405', async () => {
   await withGateway({}, async ({ gw }) => {
     const base = `http://127.0.0.1:${gw.address().port}`

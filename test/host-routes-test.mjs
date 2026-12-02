@@ -4,15 +4,15 @@
 // import 这个文件。T03 要把 24 个 route() 调用点搬进 lib/routes/，而「路径 / 方法 /
 // 鉴权 / 错误形状完全不变」这句话没有网就无法验证。所以先在这里把契约钉死：
 //
-//   ① 注册顺序与 (kind, path) 集合逐条相等（32 条）
+//   ① 注册顺序与 (kind, path) 集合逐条相等（33 条）
 //   ② 每一条都真的经过信任栅栏（非回环 → 403；栅栏返回码 → 原样透传；栅栏缺失 → 503）
 //   ③ 处理函数抛错时的错误信封形状（500 {ok:false,error}）
 //   ④ GET /api/config 的脱敏（esp32.token / llm.api_key 不进响应）
 //
-// 为什么是 32 而不是 24：24 个 route() 调用点里有一个循环展开成 voice-tryall / sing
+// 为什么是 33 而不是 24：24 个 route() 调用点里有一个循环展开成 voice-tryall / sing
 // 两条；另外 registerConnectionRoutes() 自己还注册了 4 条（connections、connections/check、
-// qq/qrcode、douyin/login）；T04 加了 /api/config/repair；T05 又加了 doctor 与 doctor/fix。
-// 24 + 1 + 4 + 1 + 2 = 32。
+// qq/qrcode、douyin/login）；T04 加了 /api/config/repair；T05 又加了 doctor 与 doctor/fix；
+// T11 加了 esp32/token。24 + 1 + 4 + 1 + 2 + 1 = 33。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -107,6 +107,8 @@ const bodyOf = (res) => { try { return JSON.parse(res.body) } catch { return nul
 const EXPECTED = [
   '/dsh-feiyu/api/esp32/status',
   '/dsh-feiyu/api/esp32/selfcheck',
+  // T11：令牌轮换（写新 token → 重启网关）
+  '/dsh-feiyu/api/esp32/token',
   '/dsh-feiyu/api/connections',
   '/dsh-feiyu/api/connections/check',
   '/dsh-feiyu/api/qq/qrcode',
@@ -142,11 +144,11 @@ const EXPECTED = [
 
 const { default: plugin } = await import('../lib/index.js')
 
-test('apply：注册 32 条 exact 路由，顺序与路径逐条相等', () => {
+test('apply：注册 33 条 exact 路由，顺序与路径逐条相等', () => {
   plugin.apply(ctx)
   assert.deepEqual(registered.map((r) => r.kind), EXPECTED.map(() => 'exact'))
   assert.deepEqual(registered.map((r) => r.path), EXPECTED)
-  assert.equal(registered.length, 32)
+  assert.equal(registered.length, 33)
   for (const r of registered) {
     assert.equal(typeof r.handler, 'function', r.path + ' 缺 handler')
     byPath.set(r.path, r)

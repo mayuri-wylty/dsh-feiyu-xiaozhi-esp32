@@ -567,3 +567,57 @@ test('未传 isEnabled：reconcile 仍按 esp32.enabled 判断（向后兼容）
   assert.equal(host.status().running, true)
   await host.stop()
 })
+
+// ── A6（T11）：OTA board.ip 记录 + 网关重启 ─────────────────────────────────
+test('OTA 上报 board.ip → status().boardReports；status 不泄露 token', async () => {
+  const { factory, state } = makeFakeGateway()
+  const host = createEsp32Host({
+    getConfig: makeConfig(),
+    createGateway: factory,
+    createSession: makeFakeSessionFactory().factory,
+  })
+  await host.start()
+  assert.equal(typeof state.options.onOtaReport, 'function', 'host 应把 onOtaReport 传给网关')
+
+  state.options.onOtaReport({
+    deviceId: 'AA:BB:CC:DD:EE:01',
+    clientId: 'client-1',
+    boardIp: '192.168.1.23',
+    remoteAddress: '192.168.1.23',
+  })
+  const status = host.status()
+  assert.equal(status.boardReports.length, 1)
+  assert.equal(status.boardReports[0].deviceId, 'AA:BB:CC:DD:EE:01')
+  assert.equal(status.boardReports[0].boardIp, '192.168.1.23')
+  assert.equal(typeof status.boardReports[0].reportedAt, 'number')
+  assert.equal(JSON.stringify(status).includes(TOKEN), false, 'status 不得回传 token')
+
+  // 同一设备再次上报只保留最新一条
+  state.options.onOtaReport({ deviceId: 'AA:BB:CC:DD:EE:01', boardIp: '192.168.2.23' })
+  assert.equal(host.status().boardReports.length, 1)
+  assert.equal(host.status().boardReports[0].boardIp, '192.168.2.23')
+  await host.stop()
+})
+
+test('restart：先 stop 再 start，新网关从 getConfig 读到轮换后的 token', async () => {
+  let token = TOKEN
+  const { factory, state } = makeFakeGateway()
+  const host = createEsp32Host({
+    getConfig: () => ({ esp32: { enabled: true, port: 8765, publicHost: '192.168.1.20', token } }),
+    createGateway: factory,
+    createSession: makeFakeSessionFactory().factory,
+  })
+  await host.start()
+  assert.equal(state.starts, 1)
+  assert.equal(state.options.getConfig().esp32.token, TOKEN)
+
+  // 模拟令牌轮换：写配置后 restart 必须重建网关（网关只在构造时读配置）
+  token = 'rotated-token-0123456789abcdef'
+  const out = await host.restart()
+  assert.equal(out.started, true)
+  assert.equal(out.running, true)
+  assert.equal(state.starts, 2)
+  assert.equal(state.stops, 1)
+  assert.equal(state.options.getConfig().esp32.token, token, '新网关必须读到新 token')
+  await host.stop()
+})
