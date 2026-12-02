@@ -249,3 +249,4 @@ pwsh -File <本仓库路径>\scripts-esp32\build-firmware.ps1 -IdfPath <ESP-IDF 
 - 环境与脚本说明：`scripts-esp32/env.md`
 - 功能与开发说明：仓库根目录 `README.md`
 - 部署与依赖：仓库根目录 `DEPLOY.md`；环境复现：`docs/REPRODUCE.md`
+- 固件边界（令牌刷新时机、换 IP 必须重烧、形象包推送）：`docs/firmware-boundaries.md`
