@@ -1,0 +1,39 @@
+# CI：只跑不需要硬件的套件（Windows）。
+#
+# 不跑：e2e（test/esp32-sim 需要本机网络栈与网关端口，本地跑）、ui-shots 截图（需要本机
+# Edge/Chrome 与像素级基线，本地跑 --compare / --measure）、任何依赖 D:/social-auto-upload
+# 或 ffmpeg 的套件（run-tests.mjs 自己会标 SKIP 并打印装法）。
+#
+# 三道门：套件全绿（含「磁盘上的测试文件必须已登记」）、client.js 与 src/client 一致、
+# 以及 test/ 下没有漏登记的套件。
+name: ci
+
+on:
+  push:
+    branches: [mem4/base, feat/esp32-channel]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # 只装测试用的 react/react-dom（ui-shots 与部分 client 套件需要），
+      # 运行期依赖 opusscript/ws 也在 dependencies 里，一并装。
+      - name: 安装依赖
+        run: npm ci --no-audit --no-fund
+
+      - name: 面板构建一致性（client.js 必须等于 src/client 拼接结果）
+        run: node scripts/build-client.mjs --check
+
+      - name: 全量套件（缺外部依赖的会标 SKIP，不算失败）
+        run: node tools/run-tests.mjs
+
+      - name: 模拟设备端到端
+        run: npm run test:e2e

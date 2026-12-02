@@ -146,6 +146,20 @@ if (!picked.length) {
   process.exit(1)
 }
 
+// ── 清单自检：磁盘上的测试文件必须都已登记 ──────────────────────────────────
+// 以前三套 client 测试就是因为「写在 test/ 里但没人登记」长期不跑。这里把
+// 「文件存在但清单里没有」变成一条明确警告并计入失败，避免再长出孤儿套件。
+// 只认 test/ 下一层的 *-test.mjs 与 client-*.mjs；基准/工具（esp32-tts-bench、ui-shots）不算套件。
+const TEST_DIR = path.join(HERE, '..', 'test')
+const isSuiteFile = (f) => /^(client-.+|.+-test)\.mjs$/.test(f) && f !== 'esp32-tts-bench.mjs'
+const onDisk = fs.existsSync(TEST_DIR) ? fs.readdirSync(TEST_DIR).filter(isSuiteFile).sort() : []
+const unregistered = onDisk.filter((f) => !TESTS.includes(f))
+if (unregistered.length) {
+  console.log(`✗ 有 ${unregistered.length} 个测试文件没登记进 TESTS（写在 test/ 里但永远不会跑）：`)
+  for (const f of unregistered) console.log(`    ${f}`)
+  console.log('    把它们加进本文件的 TESTS 数组，或确认它们不是套件后改名/删除。')
+}
+
 // ── 外部依赖探测 ────────────────────────────────────────────────────────────
 // 这些套件测的是真东西（抖音的 python 交互层、ffmpeg 渲染），依赖不在机器上时
 // 它们必然红，但红得没有信息量 —— 那会让"全量绿"这个信号失效。所以缺依赖就 SKIP，
@@ -192,7 +206,7 @@ const REQUIRES = {
 
 // 测试要用同一份"真 node"（Electron 主进程里 process.execPath 不是 node）
 const NODE = process.env.FEIYU_NODE || process.execPath
-let bad = 0
+let bad = unregistered.length ? unregistered.length : 0
 let skipped = 0
 for (const t of picked) {
   const file = path.join(HERE, '..', 'test', t)
@@ -215,6 +229,10 @@ for (const t of picked) {
     bad++
   }
 }
-const tally = [`通过 ${picked.length - bad - skipped}`, ...(skipped ? [`skip ${skipped}`] : []), ...(bad ? [`失败 ${bad}`] : [])].join(' / ')
-console.log(bad ? `\n✗ ${bad}/${picked.length} 套没过（${tally}）` : `\n✓ 全部 ${picked.length} 套通过（${tally}）`)
+const ran = picked.length - skipped
+const failedSuites = bad - unregistered.length
+const tally = [`通过 ${ran - failedSuites}`, ...(skipped ? [`skip ${skipped}`] : []),
+  ...(failedSuites ? [`失败 ${failedSuites}`] : []),
+  ...(unregistered.length ? [`未登记 ${unregistered.length}`] : [])].join(' / ')
+console.log(bad ? `\n✗ ${bad}/${picked.length + unregistered.length} 套没过（${tally}）` : `\n✓ 全部 ${picked.length} 套通过（${tally}）`)
 process.exit(bad ? 1 : 0)
