@@ -455,10 +455,10 @@ function FeiyuSection() {
 			refresh: loadLive, errs: Object.keys(softErr).map((k) => softErr[k]).concat(cx.err ? ["连接状态读取失败：" + cx.err] : []),
 		})),
 
-		S(notice ? h("div", { className: "fy-notice" + (notice.err ? " err" : "") }, notice.msg) : null),
-		S(cx.unavailable ? h("div", { className: "fy-notice err" }, "后端未提供，请重启 DSH") : null),
-		S(cx.err ? h("div", { className: "fy-notice err" }, "连接状态读取失败：" + cx.err) : null),
-		S(cx.msg ? h("div", { className: "fy-notice" + (cx.msg.err ? " err" : "") }, cx.msg.text) : null),
+		S(notice ? h("div", { className: "fy-notice" + (notice.err ? " err" : ""), role: notice.err ? "alert" : "status" }, notice.msg) : null),
+		S(cx.unavailable ? h("div", { className: "fy-notice err", role: "alert" }, "后端未提供，请重启 DSH") : null),
+		S(cx.err ? h("div", { className: "fy-notice err", role: "alert" }, "连接状态读取失败：" + cx.err) : null),
+		S(cx.msg ? h("div", { className: "fy-notice" + (cx.msg.err ? " err" : ""), role: cx.msg.err ? "alert" : "status" }, cx.msg.text) : null),
 
 		// 通道卡：B站、抖音、QQ、微信、小智ESP32
 		S(h(BiliCard, {

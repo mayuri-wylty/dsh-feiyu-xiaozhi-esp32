@@ -64,7 +64,7 @@ function DouyinCard(props) {
 		}),
 		h(Group, { sub: true, title: "自由刷", defaultOpen: true },
 			h(FreeBrowse, { platform: "douyin", draft: draft, setDraft: setDraft, save: save, toggleFreeRoam: toggleFreeRoam })),
-		h(DangerZone, { title: "风控风险", summary: "已开 " + (draft.douyinAt ? 1 : 0) + "/1" },
+		h(DangerZone, { title: "风控风险" },
 			h(Field, { label: "评论带 @" },
 				h(Toggle, {
 					danger: true,

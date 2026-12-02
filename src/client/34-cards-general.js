@@ -5,10 +5,13 @@ function GeneralCards(props) {
 	const { commitProps } = useSave({ save: save });
 	const trim = (v) => String(v == null ? "" : v).trim();
 	const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+	// 输入框 id：由配置路径派生，稳定且可读；Field 的 <label for> 与控件共用它
+	const fieldId = (path) => "fy-in-" + String(path).replace(/[^A-Za-z0-9]+/g, "-");
 	// 文本框：受控值 + 失焦自动保存（commitProps 提供 className/onBlur，含闪色）；guardEmpty = 空值不保存
 	const textProps = (draftKey, value, path, label, cls, placeholder, guardEmpty) => {
 		const cp = commitProps(path, label, { className: cls, parse: trim });
 		return {
+			id: fieldId(path),
 			className: cp.className, value: value, placeholder: placeholder,
 			onChange: (e) => setDraft(Object.assign({}, draft, { [draftKey]: e.target.value })),
 			onBlur: guardEmpty ? (e) => { if (trim(e.target.value)) return cp.onBlur(e); } : cp.onBlur,
@@ -23,6 +26,8 @@ function GeneralCards(props) {
 		},
 			h("textarea", {
 				className: "fy-input",
+				id: "fy-persona",
+				"aria-label": "角色设定",
 				value: persona,
 				placeholder: "写下她是谁、怎么说话、在意什么……",
 				onChange: (e) => setPersona(e.target.value),
@@ -32,42 +37,43 @@ function GeneralCards(props) {
 	return h(react.Fragment, null,
 		// 主人
 		h(Card, { title: "主人" },
-			h(Field, { label: "QQ 号" },
+			h(Field, { label: "QQ 号", htmlFor: fieldId("owner.qq") },
 				h("input", textProps("ownerQQ", draft.ownerQQ, "owner.qq", "主人 QQ 已保存", "fy-input fy-w-md", "3082864371"))),
-			h(Field, { label: "称呼" },
+			h(Field, { label: "称呼", htmlFor: fieldId("owner.name") },
 				h("input", textProps("ownerName", draft.ownerName, "owner.name", "称呼已保存", "fy-input fy-w-md", "她怎么叫你"))),
-			h(Field, { label: "B站 mid" },
+			h(Field, { label: "B站 mid", htmlFor: fieldId("owner.mid") },
 				h("input", textProps("ownerMid", draft.ownerMid, "owner.mid", "B站 mid 已保存", "fy-input fy-w-md", "B站数字 UID"))),
-			h(Field, { label: "微信 wxid" },
+			h(Field, { label: "微信 wxid", htmlFor: fieldId("owner.wechat") },
 				h("input", textProps("ownerWechat", draft.ownerWechat, "owner.wechat", "已保存", "fy-input fy-w-md", "（可选）"))),
-			h(Field, { label: "抖音昵称" },
+			h(Field, { label: "抖音昵称", htmlFor: fieldId("douyin.owner.name") },
 				h("input", textProps("douyinOwner", draft.douyinOwner, "douyin.owner.name", "主人抖音昵称已保存", "fy-input fy-w-md", "私信分享目标")))),
 
 		// 大脑（LLM）
 		h(Card, { title: "大脑（LLM）" },
-			h(Field, { label: "API Key" },
+			h(Field, { label: "API Key", htmlFor: fieldId("llm.api_key") },
 				h("input", {
+					id: fieldId("llm.api_key"),
 					className: "fy-input fy-w-lg", type: "password", autoComplete: "off",
-					title: "环境变量 DEEPSEEK_API_KEY / LLM_API_KEY 优先",
 					value: draft.llmKey,
 					placeholder: (cfg.llm && cfg.llm.hasKey) ? "已配置，留空则保持不变" : "sk-…（未配置）",
 					onChange: (e) => setDraft(Object.assign({}, draft, { llmKey: e.target.value })),
 				}),
-				h("span", { className: "fy-tag" }, (cfg.llm && cfg.llm.hasKey) ? "已配置" : "未配置"),
+				h(Tip, { id: "fy-tip-llm-key", label: "API Key 说明", text: "环境变量 DEEPSEEK_API_KEY / LLM_API_KEY 优先" }),
 				h("button", {
 					className: "fy-btn primary", onClick: saveLlmKey,
 					disabled: !!busy || !String(draft.llmKey || "").trim(),
 				}, busy === "llmkey" ? "保存中…" : "保存 Key")),
-			h(Field, { label: "接口地址" },
+			h(Field, { label: "接口地址", htmlFor: fieldId("llm.base_url") },
 				h("input", textProps("llmBaseUrl", draft.llmBaseUrl, "llm.base_url", "接口地址已保存", "fy-input fy-w-lg", "https://api.deepseek.com/v1", true))),
-			h(Field, { label: "模型" },
+			h(Field, { label: "模型", htmlFor: fieldId("llm.model") },
 				h("input", textProps("llmModel", draft.llmModel, "llm.model", "模型已保存", "fy-input fy-w-lg", "deepseek-chat", true)))),
 
 		// 音色：语音 / 表情包 两个行组
 		h(Card, { title: "音色" },
 			h("div", { className: "fy-general-group" }, "语音"),
-			h(Field, { label: "当前音色" },
+			h(Field, { label: "当前音色", htmlFor: fieldId("voice.ref_audio_path") },
 				h("select", {
+					id: fieldId("voice.ref_audio_path"),
 					className: "fy-input",
 					value: draft.voicePath,
 					onChange: (e) => {
@@ -86,8 +92,9 @@ function GeneralCards(props) {
 					className: "fy-btn", disabled: busy === "voice",
 					onClick: testVoice,
 				}, busy === "voice" ? "合成中…" : "试听")),
-			h(Field, { label: "语音概率", suffix: "0–1" },
+			h(Field, { label: "语音概率", suffix: "0–1", htmlFor: fieldId("qq.voice_chance") },
 				h("input", Object.assign({
+					id: fieldId("qq.voice_chance"),
 					type: "number", min: 0, max: 1, step: 0.05,
 					value: draft.voiceChance,
 					onChange: (e) => setDraft(Object.assign({}, draft, { voiceChance: e.target.value })),
@@ -117,8 +124,9 @@ function GeneralCards(props) {
 				}, busy === "sing" ? "唱着呢…" : "唱一首")),
 
 			h("div", { className: "fy-general-group" }, "表情包"),
-			h(Field, { label: "表情包概率", suffix: "0–1" },
+			h(Field, { label: "表情包概率", suffix: "0–1", htmlFor: fieldId("qq.stickerChance") },
 				h("input", Object.assign({
+					id: fieldId("qq.stickerChance"),
 					type: "number", min: 0, max: 1, step: 0.05,
 					value: draft.stickerChance,
 					onChange: (e) => setDraft(Object.assign({}, draft, { stickerChance: e.target.value })),

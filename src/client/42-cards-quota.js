@@ -6,6 +6,8 @@ function isZeroNum(v) { return v !== null && v !== undefined && String(v).trim()
 // props: label, toggleLabel, on, danger, onToggle(v), value, suffix, dflt, max, onCommit(n)
 function QuotaRow(props) {
 	const [text, setText] = useState(null);
+	const idRef = useRef("");
+	if (!idRef.current) idRef.current = "fy-quota-" + (++__uidSeq);
 	const zero = isZeroNum(props.value);
 	const shown = text === null ? (props.value === null || props.value === undefined ? "" : props.value) : text;
 	const commit = () => {
@@ -15,9 +17,10 @@ function QuotaRow(props) {
 		setText(null);
 		props.onCommit(n);
 	};
-	return h(Field, { label: props.label },
+	return h(Field, { label: props.label, htmlFor: idRef.current },
 		h(Toggle, { on: props.on, name: props.toggleLabel, label: props.label, danger: props.danger, onChange: props.onToggle }),
 		h("input", {
+			id: idRef.current,
 			className: "fy-input fy-w-xs", type: "number", min: 0, max: props.max, value: shown,
 			disabled: zero, onChange: (e) => setText(e.target.value), onBlur: commit,
 		}),

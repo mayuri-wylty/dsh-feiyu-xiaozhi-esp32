@@ -193,12 +193,13 @@ function ChannelAction(props) {
 		const napcatOk = !!(status && status.qqChannel && status.qqChannel.napcat && status.qqChannel.napcat.ok);   // 通道是否真的通：进程活着不等于能收发
 		const napcatQr = (status && status.napcatQr) || null;   // 网关在等扫码登录
 		return h(react.Fragment, null,
-			!napcatOk ? h("button", {
-				className: "fy-btn primary",
-				title: "QQ 网关（NapCat）不通：需 UAC 授权一次（点「是」），网关随 DSH 启停",
-				disabled: busy === "svc:napcat",
-				onClick: startNapcat,
-			}, busy === "svc:napcat" ? "授权中…" : (napcatQr ? "重新拉网关" : "安装并启动 QQ 网关")) : null,
+			!napcatOk ? h(Tip, { id: "fy-tip-qq-gateway", trigger: false, text: "QQ 网关（NapCat）不通：需 UAC 授权一次（点「是」），网关随 DSH 启停" },
+				h("button", {
+					className: "fy-btn primary",
+					"aria-describedby": "fy-tip-qq-gateway",
+					disabled: busy === "svc:napcat",
+					onClick: startNapcat,
+				}, busy === "svc:napcat" ? "授权中…" : (napcatQr ? "重新拉网关" : "安装并启动 QQ 网关"))) : null,
 			h("button", { className: "fy-btn", disabled: busy === "svc:qq", onClick: () => restartService("qq", "restart") },
 				busy === "svc:qq" ? "重启中…" : "重启 QQ"));
 	}
@@ -211,7 +212,7 @@ function ChannelAction(props) {
 
 // 通道卡体顶部：状态摘要行（+ 重新检测）与各通道的登录相关内容（cookie 表单 / 扫码等待 / QQ 二维码）
 function ConnTop(props) {
-	const { id, cx, svc } = props;
+	const { id, cx } = props;
 	const row = connRow(cx, id);
 	const recheck = id !== "wechat"
 		? h("button", { className: "fy-btn", disabled: !!cx.busy, onClick: () => cx.check(id) }, cx.busy === "check:" + id ? "检测中…" : "重新检测")
@@ -224,8 +225,7 @@ function ConnTop(props) {
 			h(Field, { label: "状态" },
 				h("span", { className: "fy-conn-sum" }, row.summary),
 				recheck,
-				h("button", { className: "fy-btn", onClick: cx.loadQr }, "刷新二维码"),
-				svc && svc.qq ? h("span", { className: "fy-tag" }, svc.qq.running ? "进程在跑" : "进程没跑") : null),
+				h("button", { className: "fy-btn", onClick: cx.loadQr }, "刷新二维码")),
 			qq.qr && qq.qr.exists && qr && qr.dataUrl
 				? h(Field, { label: "扫码登录" },
 					h("img", { className: "fy-conn-qr", src: qr.dataUrl, alt: "QQ 登录二维码" }),
@@ -248,9 +248,9 @@ function ConnTop(props) {
 		const login = cx.login;
 		const ls = (login && login.state) || "idle";
 		return h(react.Fragment, null, status,
-			ls === "waiting" ? h("div", { className: "fy-notice" }, "请在弹出的 Chrome 里扫码，剩余 " + (login.remainingSec != null ? login.remainingSec : "?") + " 秒") : null,
-			ls === "timeout" ? h("div", { className: "fy-notice err" }, "扫码超时，请重新点「扫码登录」") : null,
-			ls === "error" ? h("div", { className: "fy-notice err" }, "登录失败：" + ((login && login.error) || "未知错误")) : null);
+			ls === "waiting" ? h("div", { className: "fy-notice", role: "status" }, "请在弹出的 Chrome 里扫码，剩余 " + (login.remainingSec != null ? login.remainingSec : "?") + " 秒") : null,
+			ls === "timeout" ? h("div", { className: "fy-notice err", role: "alert" }, "扫码超时，请重新点「扫码登录」") : null,
+			ls === "error" ? h("div", { className: "fy-notice err", role: "alert" }, "登录失败：" + ((login && login.error) || "未知错误")) : null);
 	}
 	return status;
 }

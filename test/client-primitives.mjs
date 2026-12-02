@@ -67,7 +67,7 @@ const mod = globalThis.__spec.factory((n) => {
   throw new Error('未预期的 require：' + n)
 })
 const P = mod.__test
-for (const k of ['normNum', 'Field', 'NumberField', 'Toggle', 'Segmented', 'StatusDot', 'ChannelCard', 'DangerZone', 'FreeBrowse', 'useSave']) {
+for (const k of ['normNum', 'Field', 'NumberField', 'Toggle', 'Segmented', 'StatusDot', 'Tip', 'ChannelCard', 'DangerZone', 'FreeBrowse', 'useSave']) {
   assert.equal(typeof P[k], 'function', 'exports.__test 应暴露 ' + k)
 }
 
@@ -116,6 +116,11 @@ const texts = (node, acc = []) => {
   assert.ok(!classes(kids[2]).includes('fy-hint'), '后缀不是灰色说明段')
   const t2 = render(() => createElement(P.Field, { label: 'x' }, createElement('input')))
   assert.equal(byClass(t2, 'fy-suffix').length, 0, '无 suffix 不渲染后缀')
+  // T09：传 htmlFor 时标签是 <label for>，控件 id 与之一致
+  const t3 = render(() => createElement(P.Field, { label: '条数', htmlFor: 'ctl-1' }, createElement('input', { id: 'ctl-1' })))
+  assert.equal(t3.children[0].type, 'label', '有 htmlFor 时用 label 元素')
+  assert.equal(t3.children[0].props.htmlFor, 'ctl-1')
+  assert.equal(t3.children[1].props.id, 'ctl-1', '控件 id 与 label for 相同')
 }
 
 // ── Toggle ────────────────────────────────────────────────────────────────
@@ -210,6 +215,38 @@ const texts = (node, acc = []) => {
   }
   assert.equal(render(() => createElement(P.StatusDot, { state: 'off', title: '读取失败' })).props.title, '读取失败', 'title 可覆盖')
   assert.ok(!classes(render(() => createElement(P.StatusDot, { state: 'ok' }))).includes('fy-dot'), '不复用旧 fy-dot')
+  // T09：带原因时状态点可聚焦，aria-describedby 指向常驻的 role=tooltip 气泡
+  resetHooks()
+  const td = render(() => createElement(P.StatusDot, { state: 'off', tip: '握手超时', tipId: 'tip-dot' }))
+  assert.equal(td.props.tabIndex, 0, '带原因的状态点可 Tab 聚焦')
+  assert.equal(td.props['aria-describedby'], 'tip-dot')
+  assert.equal(td.props.title, undefined, '带气泡时不再只靠原生 title')
+  const pop = byClass(td, 'fy-tip-pop')[0]
+  assert.ok(pop, '气泡常驻 DOM')
+  assert.equal(pop.props.role, 'tooltip')
+  assert.equal(pop.props.id, 'tip-dot')
+  assert.equal(pop.children.join(''), '握手超时')
+}
+
+// ── Tip ──────────────────────────────────────────────────────────────────
+{
+  resetHooks()
+  const t = render(() => createElement(P.Tip, { id: 'tip-a', label: '说明', text: '环境变量优先' }))
+  const btn = collect(t, (n) => n.type === 'button')[0]
+  assert.ok(btn, '默认渲染可聚焦的「?」触发按钮')
+  assert.equal(btn.props['aria-label'], '说明')
+  assert.equal(btn.props['aria-describedby'], 'tip-a', '触发按钮用 aria-describedby 关联气泡')
+  const pop = byClass(t, 'fy-tip-pop')[0]
+  assert.equal(pop.props.role, 'tooltip')
+  assert.equal(pop.props.id, 'tip-a')
+  assert.equal(pop.children.join(''), '环境变量优先')
+  // trigger:false 包住已有控件：不额外加按钮，控件自己带 aria-describedby
+  resetHooks()
+  const w = render(() => createElement(P.Tip, { id: 'tip-b', trigger: false, text: '包详情' },
+    createElement('select', { id: 'pack', 'aria-describedby': 'tip-b' })))
+  assert.equal(collect(w, (n) => n.type === 'button').length, 0, '包裹模式不加按钮')
+  assert.equal(collect(w, (n) => n.type === 'select')[0].props['aria-describedby'], 'tip-b')
+  assert.equal(byClass(w, 'fy-tip-pop')[0].children.join(''), '包详情')
 }
 
 // ── ChannelCard ───────────────────────────────────────────────────────────

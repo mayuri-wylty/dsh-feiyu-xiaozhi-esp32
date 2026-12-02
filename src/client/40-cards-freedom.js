@@ -7,36 +7,36 @@ function FreedomZone(props) {
 	if (props.part === "schedule") {
 		// 作息（B站和抖音共用的生物钟窗口）
 		return h(Card, { title: "作息" },
-			h(Field, { label: "醒来窗口" },
+			h(Field, { label: "醒来窗口", htmlFor: "fy-night-start" },
 				h("input", {
-					className: "fy-input fy-w-sm", value: draft.nightStart, placeholder: "20:00",
+					id: "fy-night-start", className: "fy-input fy-w-sm", value: draft.nightStart, placeholder: "20:00",
 					onChange: (e) => setDraft(Object.assign({}, draft, { nightStart: e.target.value })),
 					onBlur: commitNight,
 				}),
 				h("span", { className: "fy-suffix" }, "→"),
 				h("input", {
-					className: "fy-input fy-w-sm", value: draft.nightEnd, placeholder: "24:00",
+					id: "fy-night-end", className: "fy-input fy-w-sm", value: draft.nightEnd, placeholder: "24:00",
+					"aria-label": "醒来窗口结束",
 					onChange: (e) => setDraft(Object.assign({}, draft, { nightEnd: e.target.value })),
 					onBlur: commitNight,
 				})),
-			h(Field, { label: "醒来次数", suffix: "次" },
+			h(Field, { label: "醒来次数", suffix: "次", htmlFor: "fy-night-wakes" },
 				h("input", {
-					className: "fy-input fy-w-sm", type: "number", min: 1, max: 5, value: draft.nightWakes,
+					id: "fy-night-wakes", className: "fy-input fy-w-sm", type: "number", min: 1, max: 5, value: draft.nightWakes,
 					onChange: (e) => setDraft(Object.assign({}, draft, { nightWakes: e.target.value })),
 					onBlur: commitNight,
 				})),
-			h(Field, { label: "观看日报" },
-				h("button", { className: "fy-btn", disabled: busy === "report", onClick: genReport },
+			h(Field, { label: "观看日报", htmlFor: "fy-report-btn" },
+				h("button", { id: "fy-report-btn", className: "fy-btn", disabled: busy === "report", onClick: genReport },
 					busy === "report" ? "生成中…" : "生成今日日报")),
-			h(Field, { label: "复盘日记" },
-				h("button", { className: "fy-btn", disabled: busy === "review", onClick: genReview },
+			h(Field, { label: "复盘日记", htmlFor: "fy-review-btn" },
+				h("button", { id: "fy-review-btn", className: "fy-btn", disabled: busy === "review", onClick: genReview },
 					busy === "review" ? "生成中…" : "写今日复盘")),
 			report ? h("pre", { className: "fy-report" }, report) : null);
 	}
 
-	const openCount = [draft.freedomOn, draft.webRoam, draft.webSelfUp, draft.evoOn].filter(Boolean).length;
 	return h("section", { className: "fy-card" },
-		h(DangerZone, { title: "完全自由与进化", summary: "已开 " + openCount + " 项" },
+		h(DangerZone, { title: "完全自由与进化" },
 			// 完全自由（总开关）：自由上网进程 + B站自由刷自动拉起
 			h(Field, { label: "完全自由" },
 				h(Toggle, {
@@ -81,9 +81,9 @@ function FreedomZone(props) {
 						}
 					},
 				})),
-			h(Field, { label: "轮间休息", suffix: "分钟/轮" },
+			h(Field, { label: "轮间休息", suffix: "分钟/轮", htmlFor: "fy-web-rest" },
 				h("input", Object.assign({
-					type: "number", min: 1, max: 60, value: draft.webRestMin,
+					id: "fy-web-rest", type: "number", min: 1, max: 60, value: draft.webRestMin,
 					onChange: (e) => setDraft(Object.assign({}, draft, { webRestMin: e.target.value })),
 				}, commitProps("web.roam.restMin", "轮间休息已保存", { className: "fy-input fy-w-xs", parse: (v) => Math.max(1, Number(v) || 2) })))),
 
@@ -106,9 +106,9 @@ function FreedomZone(props) {
 					label: "人格进化",
 					onChange: (v) => { setDraft(Object.assign({}, draft, { evoOn: v })); save({ personality: { evolve: { enabled: v } } }, v ? "人格进化已开：她定期复盘并更新自己的人设" : "人格进化已关"); },
 				})),
-			h(Field, { label: "进化间隔", suffix: "天/次" },
+			h(Field, { label: "进化间隔", suffix: "天/次", htmlFor: "fy-evo-days" },
 				h("input", Object.assign({
-					type: "number", min: 1, max: 30, value: draft.evoDays,
+					id: "fy-evo-days", type: "number", min: 1, max: 30, value: draft.evoDays,
 					onChange: (e) => setDraft(Object.assign({}, draft, { evoDays: e.target.value })),
 				}, commitProps("personality.evolve.days", "进化间隔已保存", { className: "fy-input fy-w-xs", parse: (v) => Math.max(1, Number(v) || 2) }))))));
 }

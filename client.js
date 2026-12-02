@@ -243,14 +243,12 @@ textarea.fy-input{width:100%;min-height:136px;resize:vertical;line-height:1.65;f
 .fy-zone-body{flex-direction:column;gap:0}
 .fy-esp32-checks{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:12px}
 .fy-esp32-chk{display:inline-flex;align-items:center;white-space:nowrap}
-.fy-esp32-idle{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;vertical-align:1px;background:var(--dsw-alias-label-tertiary,#9aa4b2);opacity:.5}
 .fy-esp32-allow{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .fy-esp32-wl{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-family:ui-monospace,Consolas,"Courier New",monospace;padding:2px 4px 2px 9px;border-radius:999px;
   background:var(--dsw-alias-bg-l2,color-mix(in srgb,currentColor 6%,transparent));border:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 10%,transparent))}
 .fy-esp32-wl-x{background:transparent;border:0;padding:0 5px;font:inherit;font-size:14px;line-height:1;color:var(--dsw-alias-label-tertiary,#98a2b3);cursor:pointer}
 .fy-esp32-wl-x:hover{color:#c9564d}
 .fy-esp32-join{margin-left:auto;padding:2px 10px;font-size:11.5px}
-.fy-esp32-join.added{color:#2e9e5b;border-color:#2e9e5b}
 .fy-esp32-kind{margin-top:12px;padding-top:8px;border-top:1px dashed var(--dsw-alias-border-l2,rgba(128,128,128,.25))}
 .fy-general-group{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,#8b95a5);margin:12px 0 2px}
 .fy-general-group:first-of-type{margin-top:0}
@@ -347,6 +345,25 @@ span.fy-mp-id{cursor:default}
   .fy-mp-trace-story{margin-left:14px}
   .fy-mp-trace-topic,.fy-mp-trace-fact,.fy-mp-trace-alarm{margin-left:28px}
 }
+/* ── T09：可聚焦提示气泡（tooltip）/ 读屏专用文本 ── */
+.fy-tip{position:relative;display:inline-flex;align-items:center}
+.fy-tip-btn{width:16px;height:16px;padding:0;border-radius:50%;border:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 22%,transparent));
+  background:transparent;color:var(--dsw-alias-label-tertiary,#98a2b3);font:inherit;font-size:10px;line-height:1;cursor:help;flex:none}
+.fy-tip-btn:hover,.fy-tip-btn:focus-visible{color:var(--dsw-alias-brand-primary,#3b6cf6);border-color:var(--dsw-alias-brand-primary,#3b6cf6);outline:none}
+.fy-tip-pop{position:absolute;z-index:30;left:0;top:calc(100% + 6px);min-width:180px;max-width:320px;padding:7px 10px;border-radius:8px;
+  border:1px solid var(--dsw-alias-border-l2,color-mix(in srgb,currentColor 18%,transparent));background:var(--dsw-alias-bg-l1,#fff);
+  box-shadow:0 8px 24px rgba(0,0,0,.18);font-size:12px;font-weight:400;line-height:1.5;color:var(--dsw-alias-label-primary,inherit);
+  white-space:pre-line;text-align:left;opacity:0;visibility:hidden;transition:opacity .12s}
+.fy-tip:hover>.fy-tip-pop,.fy-tip:focus-within>.fy-tip-pop{opacity:1;visibility:visible}
+.fy-dot-ok,.fy-dot-warn,.fy-dot-off,.fy-dot-idle{position:relative}
+.fy-dot-ok[tabindex],.fy-dot-warn[tabindex],.fy-dot-off[tabindex],.fy-dot-idle[tabindex]{cursor:help}
+.fy-dot-ok[tabindex]:focus-visible,.fy-dot-warn[tabindex]:focus-visible,.fy-dot-off[tabindex]:focus-visible,.fy-dot-idle[tabindex]:focus-visible{
+  outline:2px solid var(--dsw-alias-brand-primary,#3b6cf6);outline-offset:2px;border-radius:2px}
+.fy-dot-ok:hover>.fy-tip-pop,.fy-dot-warn:hover>.fy-tip-pop,.fy-dot-off:hover>.fy-tip-pop,.fy-dot-idle:hover>.fy-tip-pop,
+.fy-dot-ok:focus-within>.fy-tip-pop,.fy-dot-warn:focus-within>.fy-tip-pop,.fy-dot-off:focus-within>.fy-tip-pop,.fy-dot-idle:focus-within>.fy-tip-pop{
+  opacity:1;visibility:visible}
+.fy-dot-ok>.fy-tip-pop,.fy-dot-warn>.fy-tip-pop,.fy-dot-off>.fy-tip-pop,.fy-dot-idle>.fy-tip-pop{left:-8px;top:12px}
+.fy-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 `;
 
 		function useStyles() {
@@ -362,6 +379,22 @@ span.fy-mp-id{cursor:default}
 			}, []);
 		}
 
+		// ── 可聚焦提示（T09）──────────────────────────────────────────────────
+		// 说明不再只靠原生 title：气泡常驻 DOM（role="tooltip"，触发元素用 aria-describedby 指向它），
+		// 显隐交给 CSS 的 :hover / :focus-within —— 鼠标悬停、键盘 Tab 聚焦都能看到，失焦即收起。
+		// 触发元素是真实按钮（Tip）或 tabIndex=0 的状态点，键盘可达。
+		let __uidSeq = 0;
+		function Tip(props) {
+			const id = props.id || ("fy-tip-" + (++__uidSeq));
+			const trigger = props.trigger !== false;
+			return h("span", { className: "fy-tip" + (props.className ? " " + props.className : "") },
+				props.children || null,
+				trigger ? h("button", {
+					type: "button", className: "fy-tip-btn", "aria-label": props.label || "说明", "aria-describedby": id,
+				}, "?") : null,
+				h("span", { className: "fy-tip-pop", role: "tooltip", id: id }, props.text));
+		}
+
 		// ── 原子组件 ──────────────────────────────────────────────────────────
 		function Card(props) {
 			return h("section", { className: "fy-card" },
@@ -374,10 +407,12 @@ span.fy-mp-id{cursor:default}
 		// 可折叠分组（现仅用作通道卡内的 sub 子组）：内容始终挂在树里，仅 display 切换（开关/输入状态不受折叠影响）
 		function Group(props) {
 			const [open, setOpen] = useState(!!props.defaultOpen);
+			const bodyId = useRef("");
+			if (!bodyId.current) bodyId.current = "fy-group-" + (++__uidSeq);
 			return h("div", { className: "fy-group" + (props.sub ? " sub" : "") },
-				h("button", { type: "button", className: "fy-group-head", "aria-expanded": open ? "true" : "false", onClick: () => setOpen(!open) },
+				h("button", { type: "button", className: "fy-group-head", "aria-expanded": open ? "true" : "false", "aria-controls": bodyId.current, onClick: () => setOpen(!open) },
 					(open ? "▾ " : "▸ ") + props.title),
-				h("div", { className: "fy-group-body", style: { display: open ? "flex" : "none" } }, props.children));
+				h("div", { id: bodyId.current, className: "fy-group-body", style: { display: open ? "flex" : "none" } }, props.children));
 		}
 
 		// ── UI 原语（T2 新增；暂未接入任何卡片，旧 CSS 类/旧组件不动）────────────────
@@ -393,9 +428,12 @@ span.fy-mp-id{cursor:default}
 
 		// ===== Field =====
 		// 一行 = 标签 + 控件 + 可选单位后缀（后缀在控件右侧同一行）
+		// htmlFor（可选）= 关联控件的 id；传了就用 <label for>，键盘/读屏能读到控件名称
 		function Field(props) {
 			return h("div", { className: "fy-row fy-field" },
-				props.label ? h("span", { className: "fy-label" }, props.label) : null,
+				props.label ? (props.htmlFor
+					? h("label", { className: "fy-label", htmlFor: props.htmlFor }, props.label)
+					: h("span", { className: "fy-label" }, props.label)) : null,
 				props.children,
 				props.suffix ? h("span", { className: "fy-suffix" }, props.suffix) : null);
 		}
@@ -420,6 +458,8 @@ span.fy-mp-id{cursor:default}
 		// 额外可选 props：dflt（空值时的默认，缺省 0）、placeholder
 		function NumberField(props) {
 			const [text, setText] = useState(null);
+			const idRef = useRef("");
+			if (!idRef.current) idRef.current = "fy-num-" + (++__uidSeq);
 			const shown = text === null ? (props.value === null || props.value === undefined ? "" : props.value) : text;
 			const commit = () => {
 				if (text === null) return;
@@ -429,8 +469,9 @@ span.fy-mp-id{cursor:default}
 				setText(null);
 				if (props.onCommit) props.onCommit(n);
 			};
-			return h(Field, { label: props.label, suffix: props.suffix },
+			return h(Field, { label: props.label, suffix: props.suffix, htmlFor: idRef.current },
 				h("input", {
+					id: idRef.current,
 					className: "fy-input fy-w-sm", type: "number", min: props.min, max: props.max,
 					value: shown, placeholder: props.placeholder,
 					disabled: !!props.unlimited,
@@ -460,21 +501,31 @@ span.fy-mp-id{cursor:default}
 
 		// ===== StatusDot =====
 		// state: 'ok' | 'warn' | 'off'（其余按 off）；'unknown' / 'idle' = 还没探测，灰点
+		// tip（可选）= 具体原因：传入后状态点变成可聚焦（tabIndex=0）的展示点，
+		// aria-describedby 指向常驻气泡，聚焦/悬停即显示；不传时保持纯展示 + 原生 title 兜底。
 		function StatusDot(props) {
 			const s = props.state === "ok" || props.state === "warn" ? props.state
 				: (props.state === "unknown" || props.state === "idle") ? "idle" : "off";
 			const txt = { ok: "正常", warn: "注意", off: "异常", idle: "未检测" }[s];
-			return h("span", { className: "fy-dot-" + s, role: "img", title: props.title || txt, "aria-label": txt });
+			const reason = props.tip || "";
+			if (!reason) {
+				return h("span", { className: "fy-dot-" + s, role: "img", title: props.title || txt, "aria-label": txt });
+			}
+			const id = props.tipId || ("fy-tip-" + (++__uidSeq));
+			return h("span", {
+				className: "fy-dot-" + s, role: "img", tabIndex: 0,
+				"aria-label": txt, "aria-describedby": id,
+			}, h("span", { className: "fy-tip-pop", role: "tooltip", id: id }, reason));
 		}
 
 		// ===== ChannelCard =====
 		// 卡头 = 名称 + StatusDot ｜ 右侧：启用开关槽(toggle) + 主动作槽(action)；root 带 id 供状态条锚点滚动；无 hint/footer 槽
-		// stateTitle（可选）= 状态点的具体原因（如「未运行」），只进 title，不额外显示文字
+		// stateTitle（可选）= 状态点的具体原因（如「未运行」）：只进可聚焦气泡，不额外显示文字
 		function ChannelCard(props) {
 			return h("section", { className: "fy-card fy-channel", id: props.id },
 				h("div", { className: "fy-card-head" },
 					h("div", { className: "fy-card-title" }, props.title,
-						props.state ? h(StatusDot, { state: props.state, title: props.stateTitle }) : null),
+						props.state ? h(StatusDot, { state: props.state, tip: props.stateTitle, tipId: props.id ? props.id + "-state-tip" : undefined }) : null),
 					props.toggle
 						? h("div", { className: "fy-card-act" }, props.toggle, props.action || null)
 						: (props.action || null)),
@@ -485,11 +536,13 @@ span.fy-mp-id{cursor:default}
 		// 折叠头显示 summary（调用方传字符串，如"已开 2 项"）；内容始终挂在树里，仅 display 切换
 		function DangerZone(props) {
 			const [open, setOpen] = useState(!!props.defaultOpen);
+			const bodyId = useRef("");
+			if (!bodyId.current) bodyId.current = "fy-zone-" + (++__uidSeq);
 			return h("div", { className: "fy-zone" },
-				h("button", { type: "button", className: "fy-zone-head", "aria-expanded": open ? "true" : "false", onClick: () => setOpen(!open) },
+				h("button", { type: "button", className: "fy-zone-head", "aria-expanded": open ? "true" : "false", "aria-controls": bodyId.current, onClick: () => setOpen(!open) },
 					h("span", null, (open ? "▾ " : "▸ ") + props.title),
 					props.summary ? h("span", { className: "fy-zone-summary" }, props.summary) : null),
-				h("div", { className: "fy-zone-body", style: { display: open ? "flex" : "none" } }, props.children));
+				h("div", { id: bodyId.current, className: "fy-zone-body", style: { display: open ? "flex" : "none" } }, props.children));
 		}
 
 		// ===== useSave =====
@@ -583,6 +636,7 @@ span.fy-mp-id{cursor:default}
 		__test.Toggle = Toggle;
 		__test.Segmented = Segmented;
 		__test.StatusDot = StatusDot;
+		__test.Tip = Tip;
 		__test.ChannelCard = ChannelCard;
 		__test.DangerZone = DangerZone;
 		__test.FreeBrowse = FreeBrowse;
@@ -783,12 +837,13 @@ span.fy-mp-id{cursor:default}
 				const napcatOk = !!(status && status.qqChannel && status.qqChannel.napcat && status.qqChannel.napcat.ok);   // 通道是否真的通：进程活着不等于能收发
 				const napcatQr = (status && status.napcatQr) || null;   // 网关在等扫码登录
 				return h(react.Fragment, null,
-					!napcatOk ? h("button", {
-						className: "fy-btn primary",
-						title: "QQ 网关（NapCat）不通：需 UAC 授权一次（点「是」），网关随 DSH 启停",
-						disabled: busy === "svc:napcat",
-						onClick: startNapcat,
-					}, busy === "svc:napcat" ? "授权中…" : (napcatQr ? "重新拉网关" : "安装并启动 QQ 网关")) : null,
+					!napcatOk ? h(Tip, { id: "fy-tip-qq-gateway", trigger: false, text: "QQ 网关（NapCat）不通：需 UAC 授权一次（点「是」），网关随 DSH 启停" },
+						h("button", {
+							className: "fy-btn primary",
+							"aria-describedby": "fy-tip-qq-gateway",
+							disabled: busy === "svc:napcat",
+							onClick: startNapcat,
+						}, busy === "svc:napcat" ? "授权中…" : (napcatQr ? "重新拉网关" : "安装并启动 QQ 网关"))) : null,
 					h("button", { className: "fy-btn", disabled: busy === "svc:qq", onClick: () => restartService("qq", "restart") },
 						busy === "svc:qq" ? "重启中…" : "重启 QQ"));
 			}
@@ -801,7 +856,7 @@ span.fy-mp-id{cursor:default}
 
 		// 通道卡体顶部：状态摘要行（+ 重新检测）与各通道的登录相关内容（cookie 表单 / 扫码等待 / QQ 二维码）
 		function ConnTop(props) {
-			const { id, cx, svc } = props;
+			const { id, cx } = props;
 			const row = connRow(cx, id);
 			const recheck = id !== "wechat"
 				? h("button", { className: "fy-btn", disabled: !!cx.busy, onClick: () => cx.check(id) }, cx.busy === "check:" + id ? "检测中…" : "重新检测")
@@ -814,8 +869,7 @@ span.fy-mp-id{cursor:default}
 					h(Field, { label: "状态" },
 						h("span", { className: "fy-conn-sum" }, row.summary),
 						recheck,
-						h("button", { className: "fy-btn", onClick: cx.loadQr }, "刷新二维码"),
-						svc && svc.qq ? h("span", { className: "fy-tag" }, svc.qq.running ? "进程在跑" : "进程没跑") : null),
+						h("button", { className: "fy-btn", onClick: cx.loadQr }, "刷新二维码")),
 					qq.qr && qq.qr.exists && qr && qr.dataUrl
 						? h(Field, { label: "扫码登录" },
 							h("img", { className: "fy-conn-qr", src: qr.dataUrl, alt: "QQ 登录二维码" }),
@@ -838,9 +892,9 @@ span.fy-mp-id{cursor:default}
 				const login = cx.login;
 				const ls = (login && login.state) || "idle";
 				return h(react.Fragment, null, status,
-					ls === "waiting" ? h("div", { className: "fy-notice" }, "请在弹出的 Chrome 里扫码，剩余 " + (login.remainingSec != null ? login.remainingSec : "?") + " 秒") : null,
-					ls === "timeout" ? h("div", { className: "fy-notice err" }, "扫码超时，请重新点「扫码登录」") : null,
-					ls === "error" ? h("div", { className: "fy-notice err" }, "登录失败：" + ((login && login.error) || "未知错误")) : null);
+					ls === "waiting" ? h("div", { className: "fy-notice", role: "status" }, "请在弹出的 Chrome 里扫码，剩余 " + (login.remainingSec != null ? login.remainingSec : "?") + " 秒") : null,
+					ls === "timeout" ? h("div", { className: "fy-notice err", role: "alert" }, "扫码超时，请重新点「扫码登录」") : null,
+					ls === "error" ? h("div", { className: "fy-notice err", role: "alert" }, "登录失败：" + ((login && login.error) || "未知错误")) : null);
 			}
 			return status;
 		}
@@ -853,7 +907,7 @@ span.fy-mp-id{cursor:default}
 		// ── ESP32 第五通道卡片（T24）──────────────────────────────────────────
 		// 数据源：GET /dsh-feiyu/api/esp32/status（T23 host.status()）
 		//         GET /dsh-feiyu/api/esp32/log?device=&limit=（T23 host.log()）
-		// 安全：token 只显示「已配置 / 未配置」，绝不把明文渲染进 DOM。
+		// 安全：token 只以「已配置 / 未配置」的状态点气泡呈现，绝不把明文渲染进 DOM。
 		const relTime = (ts) => {
 			const n = Number(ts);
 			if (!Number.isFinite(n) || n <= 0) return "—";
@@ -986,16 +1040,18 @@ span.fy-mp-id{cursor:default}
 				if (!data || !s) return null;
 				const list = data.providers.filter((p) => p.kind === kind);
 				const meta = list.find((p) => p.id === s.id) || list[0];
+				const providerId = "fy-esp32-" + kind + "-provider";
+				const presetId = "fy-esp32-" + kind + "-preset";
 				return h("div", { key: kind, className: "fy-esp32-kind" },
 					h("div", { className: "fy-esp32-sec" }, PROV_KIND_LABEL[kind]),
-					h(Field, { label: "服务商" },
+					h(Field, { label: "服务商", htmlFor: providerId },
 						h("select", {
-							className: "fy-input", value: s.id, "aria-label": kind + "-provider",
+							id: providerId, className: "fy-input", value: s.id,
 							onChange: (e) => patchKind(kind, provPick(data, kind, e.target.value)),
 						}, list.map((p) => h("option", { key: p.id, value: p.id }, p.label + (p.local ? "（本地）" : "")))),
 						meta.presets && meta.presets.length
 							? h("select", {
-								className: "fy-input", value: s.preset, "aria-label": kind + "-preset",
+								id: presetId, className: "fy-input", value: s.preset, "aria-label": PROV_KIND_LABEL[kind] + "预设",
 								onChange: (e) => {
 									const pr = meta.presets.find((x) => x.id === e.target.value);
 									const form = Object.assign({}, s.form);
@@ -1004,25 +1060,30 @@ span.fy-mp-id{cursor:default}
 								},
 							}, [h("option", { key: "", value: "" }, "选择预设…")].concat(meta.presets.map((x) => h("option", { key: x.id, value: x.id }, x.label))))
 							: null),
-					meta.fields.map((f) => h(Field, { label: f.label + (f.required ? " *" : ""), key: f.key },
-						h("input", {
-							className: "fy-input fy-w-md", type: f.type === "password" ? "password" : (f.type === "number" ? "number" : "text"),
-							autoComplete: "off", value: s.form[f.key] == null ? "" : s.form[f.key], title: f.hint || undefined,
-							placeholder: f.secret ? (s.hasKey ? "已保存，留空保持不变" : "") : (f.placeholder || ""),
-							onChange: (e) => patchKind(kind, { form: Object.assign({}, s.form, { [f.key]: e.target.value }) }),
-						}),
-						f.secret ? h("span", { className: "fy-tag" }, s.hasKey ? "已保存" : "未配置") : null)),
+					meta.fields.map((f) => {
+						const fieldId = "fy-esp32-" + kind + "-" + f.key;
+						return h(Field, { label: f.label + (f.required ? " *" : ""), key: f.key, htmlFor: fieldId },
+							h("input", {
+								id: fieldId,
+								className: "fy-input fy-w-md", type: f.type === "password" ? "password" : (f.type === "number" ? "number" : "text"),
+								autoComplete: "off", value: s.form[f.key] == null ? "" : s.form[f.key], title: f.hint || undefined,
+								placeholder: f.secret ? (s.hasKey ? "已保存，留空保持不变" : "未配置") : (f.placeholder || ""),
+								onChange: (e) => patchKind(kind, { form: Object.assign({}, s.form, { [f.key]: e.target.value }) }),
+							}),
+							f.hint ? h(Tip, { id: "fy-tip-" + kind + "-" + f.key, label: f.label + " 说明", text: f.hint }) : null);
+					}),
 					meta.testable || meta.fields.length ? h(Field, { label: "" },
 						meta.testable ? h("button", { className: "fy-btn primary", disabled: s.busy, title: "通过后自动启用为主", onClick: () => doTest(kind) }, s.busy ? "测试中…" : "测试连接") : null,
+						meta.testable ? h(Tip, { id: "fy-tip-" + kind + "-test", label: "测试连接说明", text: "通过后自动启用为主" }) : null,
 						meta.fields.length ? h("button", { className: "fy-btn", disabled: s.busy, onClick: () => doSave(kind) }, "仅保存") : null) : null,
-					s.res ? h("div", { className: "fy-notice" + (s.res.ok ? "" : " err") }, s.res.text) : null);
+					s.res ? h("div", { className: "fy-notice" + (s.res.ok ? "" : " err"), role: s.res.ok ? "status" : "alert" }, s.res.text) : null);
 			};
 
 			const pd = describePipeline(data && data.pipeline);
 			return h("div", { className: "fy-prov" },
-				err ? h("div", { className: "fy-notice err" }, "云端 ASR/TTS 配置读取失败：" + err) : null,
+				err ? h("div", { className: "fy-notice err", role: "alert" }, "云端 ASR/TTS 配置读取失败：" + err) : null,
 				data ? h(Field, { label: "生效 provider" }, h("span", { className: "fy-mono" }, pd.text)) : null,
-				pd.warn ? h("div", { className: "fy-notice err" }, pd.warn) : null,
+				pd.warn ? h("div", { className: "fy-notice err", role: "status" }, pd.warn) : null,
 				renderKind("asr"),
 				renderKind("tts"));
 		}
@@ -1032,6 +1093,13 @@ span.fy-mp-id{cursor:default}
 		const worseState = (a, b) => (a == null ? b : b == null ? a : (STATE_RANK[a] <= STATE_RANK[b] ? a : b));
 		const normDeviceId = (v) => String(v == null ? "" : v).trim().toLowerCase();
 		const SELFCHECK_ITEMS = [["gateway", "网关"], ["ota", "OTA"], ["ws", "握手"], ["token", "Token"]];
+		// 设备上报的原始 state 只进状态点气泡：界面上不再单独挂一行英文状态词
+		const DEV_STATE_LABEL = { idle: "空闲", listening: "正在听", speaking: "说话中", connecting: "连接中" };
+		const devStateText = (s) => {
+			const raw = String(s || "idle");
+			const label = DEV_STATE_LABEL[raw] || raw;
+			return "设备状态：" + label + (label === raw ? "" : "（" + raw + "）");
+		};
 
 		function Esp32Card(props) {
 			const [st, setSt] = useState(null);
@@ -1218,15 +1286,16 @@ span.fy-mp-id{cursor:default}
 				ws: devices.length ? "ok" : "idle",
 				token: st ? (tokenSet ? "ok" : "off") : "idle",
 			};
-			const dot = (s) => (s === "idle" ? h("span", { className: "fy-esp32-idle" }) : h(StatusDot, { state: s }));
+			const dot = (s, reason, tipId) => h(StatusDot, { state: s, tip: reason, tipId: tipId });
 			const checkItem = (id, label) => {
 				const c = byId[id];
 				const s = c ? (c.ok ? "ok" : "off") : (chk && !chk.error ? "idle" : derived[id]);
-				const text = id === "token" && st ? label + (tokenSet ? " 已配置" : " 未配置") : label;
-				return h("span", { className: "fy-esp32-chk", key: id, "data-chk": id, title: (c && c.detail) || undefined }, dot(s), text);
+				// Token 的「已配置 / 未配置」不再当文字标签：收进状态点的可聚焦气泡，点仍在
+				const reason = id === "token" && st ? (tokenSet ? "Token 已配置" : "Token 未配置") : (c && c.detail);
+				return h("span", { className: "fy-esp32-chk", key: id, "data-chk": id, "data-state": s }, dot(s, reason, "fy-tip-chk-" + id), label);
 			};
 			const asrState = !st ? "idle" : st.asrAvailable ? "ok" : "off";
-			// 「未运行」不再当文字标签：只作为卡头状态点的 title（开关本身已表达启停态）
+			// 「未运行」不再当文字标签：只作为卡头状态点的可聚焦气泡（开关本身已表达启停态）
 			const stateTitle = st && !st.running ? "未运行" : undefined;
 
 			// 形象包：当前选中项 + 推送条件（设备在线、包本身可用）
@@ -1244,6 +1313,9 @@ span.fy-mp-id{cursor:default}
 					+ (curPack.missing && curPack.missing.length ? "（缺 " + curPack.missing.length + " 个，固件回退字形）" : "")
 					+ (curPack.warnings && curPack.warnings.length ? "\n" + curPack.warnings.join("\n") : "")
 				: undefined;
+			const pushTip = !online ? "设备需在线：先唤醒它"
+				: (curPack && !curPack.ok) ? (curPack.error || "这个包不可用")
+					: "推送后设备会重启两次：设置下载地址后一次，下载完成后一次；首次约 10 秒进度屏";
 
 			return h(ChannelCard, {
 				id: "fy-esp32",
@@ -1255,43 +1327,47 @@ span.fy-mp-id{cursor:default}
 					h("button", { type: "button", className: "fy-btn fy-icon-btn", title: "刷新", "aria-label": "刷新", onClick: refreshAll, disabled: busy }, "↻"),
 					h("button", { className: "fy-btn", onClick: runCheck, disabled: chkBusy || busy }, chkBusy ? "自检中…" : "自检")),
 			},
-				err ? h("div", { className: "fy-notice err" }, "ESP32 状态读取失败：" + err) : null,
+				err ? h("div", { className: "fy-notice err", role: "alert" }, "ESP32 状态读取失败：" + err) : null,
 
-				// 分项状态（颜色表达；失败项的 detail 在 title 里）
+				// 分项状态（颜色 + 可聚焦气泡；失败项的 detail 与 Token 配置态都在气泡里）
 				h(Field, { label: "状态" },
 					h("div", { className: "fy-esp32-checks" },
 						SELFCHECK_ITEMS.map(([id, label]) => checkItem(id, label)),
-						h("span", { className: "fy-esp32-chk", "data-asr": "1" }, dot(asrState), "ASR"))),
+						h("span", { className: "fy-esp32-chk", "data-asr": "1" },
+							dot(asrState, st && !st.asrAvailable ? "ASR 不可用" : undefined, "fy-tip-asr"), "ASR"))),
 
-				// 形象：选包 → 推送。设备离线置灰；重启与风险说明都在 title 里。
-				h(Field, { label: "形象" },
+				// 形象：选包 → 推送。设备离线置灰；包详情、重启与风险说明都进可聚焦气泡。
+				h(Field, { label: "形象", htmlFor: "fy-avatar-pack" },
 					packs === null ? null
 						: packs.length === 0 ? h("span", { className: "fy-suffix" }, "还没有形象包")
 							: h(react.Fragment, null,
-								h("select", {
-									className: "fy-input", value: packId, "aria-label": "avatar-pack", title: avTitle,
-									onChange: (e) => { setPackId(e.target.value); if (avNotice) setAvNotice(null); },
-								}, packs.map((p) => h("option", { key: p.packId, value: p.packId, disabled: !p.ok },
-									p.name + (p.ok ? "" : "（不可用）")))),
+								(() => {
+									const packSelect = h("select", {
+										id: "fy-avatar-pack", className: "fy-input", value: packId, "aria-label": "形象包",
+										"aria-describedby": avTitle ? "fy-tip-avatar-pack" : undefined,
+										onChange: (e) => { setPackId(e.target.value); if (avNotice) setAvNotice(null); },
+									}, packs.map((p) => h("option", { key: p.packId, value: p.packId, disabled: !p.ok },
+										p.name + (p.ok ? "" : "（不可用）"))));
+									return avTitle
+										? h(Tip, { id: "fy-tip-avatar-pack", trigger: false, text: avTitle }, packSelect)
+										: packSelect;
+								})(),
 								// 多台在线才显示目标选择：一台时省略 deviceId，后端按唯一设备处理
 								multiOnline ? h("select", {
-									className: "fy-input", value: avTarget, "aria-label": "avatar-device",
-									title: "推送到哪台设备（多台在线时必须选）",
+									id: "fy-avatar-device", className: "fy-input", value: avTarget,
+									"aria-label": "推送目标设备（多台在线时必须选）",
 									onChange: (e) => { setAvDevice(String(e.target.value || "")); if (avNotice) setAvNotice(null); },
 								}, devices.map((d, i) => {
 									const did = String(d.deviceId || "");
-									return h("option", { key: d.sessionId || did || i, value: did },
-										(d.deviceId || "（未知设备）") + (d.state && d.state !== "idle" ? "" : "（空闲）"));
+									return h("option", { key: d.sessionId || did || i, value: did }, d.deviceId || "（未知设备）");
 								})) : null,
 								h("button", {
 									type: "button", className: "fy-btn",
 									disabled: avBusy || !online || !curPack || !curPack.ok,
-									title: !online ? "设备需在线：先唤醒它"
-										: (curPack && !curPack.ok) ? (curPack.error || "这个包不可用")
-											: "推送后设备会重启两次：设置下载地址后一次，下载完成后一次；首次约 10 秒进度屏",
 									onClick: pushAvatar,
-								}, avBusy ? "推送中…" : "推送到设备"))),
-				avNotice ? h("div", { className: "fy-notice" + (avNotice.ok ? "" : " err") }, avNotice.text) : null,
+								}, avBusy ? "推送中…" : "推送到设备"),
+								h(Tip, { id: "fy-tip-avatar-push", label: "推送说明", text: pushTip }))),
+				avNotice ? h("div", { className: "fy-notice" + (avNotice.ok ? "" : " err"), role: avNotice.ok ? "status" : "alert" }, avNotice.text) : null,
 
 				h(Field, { label: "OTA URL" },
 					h("span", { className: "fy-mono" }, (st && st.otaUrl) || "—"),
@@ -1299,21 +1375,25 @@ span.fy-mp-id{cursor:default}
 						copied ? "已复制 ✓" : "复制")),
 
 				// 设备白名单（空 = 不限制）
-				h(Field, { label: "设备白名单" },
+				h(Field, { label: "设备白名单", htmlFor: "fy-allow-input" },
 					h("div", { className: "fy-esp32-allow" },
-						allowOk === false ? h(StatusDot, { state: "off", title: "白名单读取失败：读到之前不能增删（点卡头「刷新」重试）" }) : null,
+						allowOk === false ? h(StatusDot, { state: "off", tip: "白名单读取失败：读到之前不能增删（点卡头「刷新」重试）", tipId: "fy-tip-allow-read" }) : null,
 						allow.map((id) => h("span", { className: "fy-esp32-wl", key: id },
 							id,
 							h("button", { type: "button", className: "fy-esp32-wl-x", "aria-label": "移除 " + id, disabled: allowOk !== true, onClick: () => removeAllow(id) }, "×"))),
 						h("input", {
+							id: "fy-allow-input",
 							className: "fy-input fy-w-md" + (flashAllow ? " fy-flash" : "") + (allowErr ? " fy-input-err" : ""), type: "text", autoComplete: "off",
-							value: allowText, placeholder: allow.length ? "添加 Device-Id" : "任意设备", "aria-label": "allow-device",
-							title: allowErr || undefined, disabled: allowOk !== true,
+							value: allowText, placeholder: allow.length ? "添加 Device-Id" : "任意设备", "aria-label": "新设备标识",
+							"aria-invalid": allowErr ? "true" : undefined,
+							disabled: allowOk !== true,
 							onChange: (e) => { setAllowText(e.target.value); if (allowErr) setAllowErr(""); },
 							onKeyDown: (e) => { if (e.key === "Enter") { if (e.preventDefault) e.preventDefault(); addAllow(allowText); } },
 						}),
+						allowErr ? h(Tip, { id: "fy-tip-allow-error", label: "保存失败原因", text: allowErr }) : null,
+						allowErr ? h("span", { className: "fy-sr-only", role: "alert" }, "保存失败：" + allowErr) : null,
 						h("button", {
-							type: "button", className: "fy-btn fy-icon-btn fy-esp32-add", title: "添加", "aria-label": "添加到白名单",
+							type: "button", className: "fy-btn fy-icon-btn fy-esp32-add", "aria-label": "添加到白名单",
 							disabled: allowOk !== true || !normDeviceId(allowText), onClick: () => addAllow(allowText),
 						}, "＋"))),
 
@@ -1327,14 +1407,16 @@ span.fy-mp-id{cursor:default}
 						const did = normDeviceId(d.deviceId);
 						const added = !!did && allow.includes(did);
 						return h("div", { className: "fy-dev", key: d.sessionId || d.deviceId || i },
-							h(StatusDot, { state: d.state && d.state !== "idle" ? "ok" : "off" }),
+							h(StatusDot, {
+								state: d.state && d.state !== "idle" ? "ok" : "off", tip: devStateText(d.state),
+								tipId: "fy-tip-dev-" + String(d.sessionId || d.deviceId || i).replace(/[^A-Za-z0-9_-]/g, "-"),
+							}),
 							h("b", null, d.deviceId || "（未知设备）"),
-							h("span", { className: "fy-tag" }, d.state || "idle"),
 							h("span", { className: "fy-suffix" }, relTime(d.lastSeenAt)),
-							did ? h("button", {
-								type: "button", className: "fy-btn fy-esp32-join" + (added ? " added" : ""),
-								disabled: added || allowOk !== true, onClick: () => addAllow(did),
-							}, added ? "已加入" : "加入白名单") : null);
+							did && !added ? h("button", {
+								type: "button", className: "fy-btn fy-esp32-join",
+								disabled: allowOk !== true, onClick: () => addAllow(did),
+							}, "加入白名单") : null);
 					})),
 
 				// 耗时指标
@@ -1353,7 +1435,7 @@ span.fy-mp-id{cursor:default}
 						short(r.text, 200)))) : null,
 
 				// 最近错误（后端已脱敏）
-				lastError ? h("div", { className: "fy-notice err", style: { marginTop: 10 } }, "最近错误：" + lastError) : null);
+				lastError ? h("div", { className: "fy-notice err", role: "alert", style: { marginTop: 10 } }, "最近错误：" + lastError) : null);
 		}
 
 		// 测试注册表（见 00-shell.js）：云端 ASR/TTS 配置块的纯函数。
@@ -1422,10 +1504,13 @@ span.fy-mp-id{cursor:default}
 			const { commitProps } = useSave({ save: save });
 			const trim = (v) => String(v == null ? "" : v).trim();
 			const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+			// 输入框 id：由配置路径派生，稳定且可读；Field 的 <label for> 与控件共用它
+			const fieldId = (path) => "fy-in-" + String(path).replace(/[^A-Za-z0-9]+/g, "-");
 			// 文本框：受控值 + 失焦自动保存（commitProps 提供 className/onBlur，含闪色）；guardEmpty = 空值不保存
 			const textProps = (draftKey, value, path, label, cls, placeholder, guardEmpty) => {
 				const cp = commitProps(path, label, { className: cls, parse: trim });
 				return {
+					id: fieldId(path),
 					className: cp.className, value: value, placeholder: placeholder,
 					onChange: (e) => setDraft(Object.assign({}, draft, { [draftKey]: e.target.value })),
 					onBlur: guardEmpty ? (e) => { if (trim(e.target.value)) return cp.onBlur(e); } : cp.onBlur,
@@ -1440,6 +1525,8 @@ span.fy-mp-id{cursor:default}
 				},
 					h("textarea", {
 						className: "fy-input",
+						id: "fy-persona",
+						"aria-label": "角色设定",
 						value: persona,
 						placeholder: "写下她是谁、怎么说话、在意什么……",
 						onChange: (e) => setPersona(e.target.value),
@@ -1449,42 +1536,43 @@ span.fy-mp-id{cursor:default}
 			return h(react.Fragment, null,
 				// 主人
 				h(Card, { title: "主人" },
-					h(Field, { label: "QQ 号" },
+					h(Field, { label: "QQ 号", htmlFor: fieldId("owner.qq") },
 						h("input", textProps("ownerQQ", draft.ownerQQ, "owner.qq", "主人 QQ 已保存", "fy-input fy-w-md", "3082864371"))),
-					h(Field, { label: "称呼" },
+					h(Field, { label: "称呼", htmlFor: fieldId("owner.name") },
 						h("input", textProps("ownerName", draft.ownerName, "owner.name", "称呼已保存", "fy-input fy-w-md", "她怎么叫你"))),
-					h(Field, { label: "B站 mid" },
+					h(Field, { label: "B站 mid", htmlFor: fieldId("owner.mid") },
 						h("input", textProps("ownerMid", draft.ownerMid, "owner.mid", "B站 mid 已保存", "fy-input fy-w-md", "B站数字 UID"))),
-					h(Field, { label: "微信 wxid" },
+					h(Field, { label: "微信 wxid", htmlFor: fieldId("owner.wechat") },
 						h("input", textProps("ownerWechat", draft.ownerWechat, "owner.wechat", "已保存", "fy-input fy-w-md", "（可选）"))),
-					h(Field, { label: "抖音昵称" },
+					h(Field, { label: "抖音昵称", htmlFor: fieldId("douyin.owner.name") },
 						h("input", textProps("douyinOwner", draft.douyinOwner, "douyin.owner.name", "主人抖音昵称已保存", "fy-input fy-w-md", "私信分享目标")))),
 
 				// 大脑（LLM）
 				h(Card, { title: "大脑（LLM）" },
-					h(Field, { label: "API Key" },
+					h(Field, { label: "API Key", htmlFor: fieldId("llm.api_key") },
 						h("input", {
+							id: fieldId("llm.api_key"),
 							className: "fy-input fy-w-lg", type: "password", autoComplete: "off",
-							title: "环境变量 DEEPSEEK_API_KEY / LLM_API_KEY 优先",
 							value: draft.llmKey,
 							placeholder: (cfg.llm && cfg.llm.hasKey) ? "已配置，留空则保持不变" : "sk-…（未配置）",
 							onChange: (e) => setDraft(Object.assign({}, draft, { llmKey: e.target.value })),
 						}),
-						h("span", { className: "fy-tag" }, (cfg.llm && cfg.llm.hasKey) ? "已配置" : "未配置"),
+						h(Tip, { id: "fy-tip-llm-key", label: "API Key 说明", text: "环境变量 DEEPSEEK_API_KEY / LLM_API_KEY 优先" }),
 						h("button", {
 							className: "fy-btn primary", onClick: saveLlmKey,
 							disabled: !!busy || !String(draft.llmKey || "").trim(),
 						}, busy === "llmkey" ? "保存中…" : "保存 Key")),
-					h(Field, { label: "接口地址" },
+					h(Field, { label: "接口地址", htmlFor: fieldId("llm.base_url") },
 						h("input", textProps("llmBaseUrl", draft.llmBaseUrl, "llm.base_url", "接口地址已保存", "fy-input fy-w-lg", "https://api.deepseek.com/v1", true))),
-					h(Field, { label: "模型" },
+					h(Field, { label: "模型", htmlFor: fieldId("llm.model") },
 						h("input", textProps("llmModel", draft.llmModel, "llm.model", "模型已保存", "fy-input fy-w-lg", "deepseek-chat", true)))),
 
 				// 音色：语音 / 表情包 两个行组
 				h(Card, { title: "音色" },
 					h("div", { className: "fy-general-group" }, "语音"),
-					h(Field, { label: "当前音色" },
+					h(Field, { label: "当前音色", htmlFor: fieldId("voice.ref_audio_path") },
 						h("select", {
+							id: fieldId("voice.ref_audio_path"),
 							className: "fy-input",
 							value: draft.voicePath,
 							onChange: (e) => {
@@ -1503,8 +1591,9 @@ span.fy-mp-id{cursor:default}
 							className: "fy-btn", disabled: busy === "voice",
 							onClick: testVoice,
 						}, busy === "voice" ? "合成中…" : "试听")),
-					h(Field, { label: "语音概率", suffix: "0–1" },
+					h(Field, { label: "语音概率", suffix: "0–1", htmlFor: fieldId("qq.voice_chance") },
 						h("input", Object.assign({
+							id: fieldId("qq.voice_chance"),
 							type: "number", min: 0, max: 1, step: 0.05,
 							value: draft.voiceChance,
 							onChange: (e) => setDraft(Object.assign({}, draft, { voiceChance: e.target.value })),
@@ -1534,8 +1623,9 @@ span.fy-mp-id{cursor:default}
 						}, busy === "sing" ? "唱着呢…" : "唱一首")),
 
 					h("div", { className: "fy-general-group" }, "表情包"),
-					h(Field, { label: "表情包概率", suffix: "0–1" },
+					h(Field, { label: "表情包概率", suffix: "0–1", htmlFor: fieldId("qq.stickerChance") },
 						h("input", Object.assign({
+							id: fieldId("qq.stickerChance"),
 							type: "number", min: 0, max: 1, step: 0.05,
 							value: draft.stickerChance,
 							onChange: (e) => setDraft(Object.assign({}, draft, { stickerChance: e.target.value })),
@@ -2205,36 +2295,36 @@ span.fy-mp-id{cursor:default}
 			if (props.part === "schedule") {
 				// 作息（B站和抖音共用的生物钟窗口）
 				return h(Card, { title: "作息" },
-					h(Field, { label: "醒来窗口" },
+					h(Field, { label: "醒来窗口", htmlFor: "fy-night-start" },
 						h("input", {
-							className: "fy-input fy-w-sm", value: draft.nightStart, placeholder: "20:00",
+							id: "fy-night-start", className: "fy-input fy-w-sm", value: draft.nightStart, placeholder: "20:00",
 							onChange: (e) => setDraft(Object.assign({}, draft, { nightStart: e.target.value })),
 							onBlur: commitNight,
 						}),
 						h("span", { className: "fy-suffix" }, "→"),
 						h("input", {
-							className: "fy-input fy-w-sm", value: draft.nightEnd, placeholder: "24:00",
+							id: "fy-night-end", className: "fy-input fy-w-sm", value: draft.nightEnd, placeholder: "24:00",
+							"aria-label": "醒来窗口结束",
 							onChange: (e) => setDraft(Object.assign({}, draft, { nightEnd: e.target.value })),
 							onBlur: commitNight,
 						})),
-					h(Field, { label: "醒来次数", suffix: "次" },
+					h(Field, { label: "醒来次数", suffix: "次", htmlFor: "fy-night-wakes" },
 						h("input", {
-							className: "fy-input fy-w-sm", type: "number", min: 1, max: 5, value: draft.nightWakes,
+							id: "fy-night-wakes", className: "fy-input fy-w-sm", type: "number", min: 1, max: 5, value: draft.nightWakes,
 							onChange: (e) => setDraft(Object.assign({}, draft, { nightWakes: e.target.value })),
 							onBlur: commitNight,
 						})),
-					h(Field, { label: "观看日报" },
-						h("button", { className: "fy-btn", disabled: busy === "report", onClick: genReport },
+					h(Field, { label: "观看日报", htmlFor: "fy-report-btn" },
+						h("button", { id: "fy-report-btn", className: "fy-btn", disabled: busy === "report", onClick: genReport },
 							busy === "report" ? "生成中…" : "生成今日日报")),
-					h(Field, { label: "复盘日记" },
-						h("button", { className: "fy-btn", disabled: busy === "review", onClick: genReview },
+					h(Field, { label: "复盘日记", htmlFor: "fy-review-btn" },
+						h("button", { id: "fy-review-btn", className: "fy-btn", disabled: busy === "review", onClick: genReview },
 							busy === "review" ? "生成中…" : "写今日复盘")),
 					report ? h("pre", { className: "fy-report" }, report) : null);
 			}
 
-			const openCount = [draft.freedomOn, draft.webRoam, draft.webSelfUp, draft.evoOn].filter(Boolean).length;
 			return h("section", { className: "fy-card" },
-				h(DangerZone, { title: "完全自由与进化", summary: "已开 " + openCount + " 项" },
+				h(DangerZone, { title: "完全自由与进化" },
 					// 完全自由（总开关）：自由上网进程 + B站自由刷自动拉起
 					h(Field, { label: "完全自由" },
 						h(Toggle, {
@@ -2279,9 +2369,9 @@ span.fy-mp-id{cursor:default}
 								}
 							},
 						})),
-					h(Field, { label: "轮间休息", suffix: "分钟/轮" },
+					h(Field, { label: "轮间休息", suffix: "分钟/轮", htmlFor: "fy-web-rest" },
 						h("input", Object.assign({
-							type: "number", min: 1, max: 60, value: draft.webRestMin,
+							id: "fy-web-rest", type: "number", min: 1, max: 60, value: draft.webRestMin,
 							onChange: (e) => setDraft(Object.assign({}, draft, { webRestMin: e.target.value })),
 						}, commitProps("web.roam.restMin", "轮间休息已保存", { className: "fy-input fy-w-xs", parse: (v) => Math.max(1, Number(v) || 2) })))),
 
@@ -2304,9 +2394,9 @@ span.fy-mp-id{cursor:default}
 							label: "人格进化",
 							onChange: (v) => { setDraft(Object.assign({}, draft, { evoOn: v })); save({ personality: { evolve: { enabled: v } } }, v ? "人格进化已开：她定期复盘并更新自己的人设" : "人格进化已关"); },
 						})),
-					h(Field, { label: "进化间隔", suffix: "天/次" },
+					h(Field, { label: "进化间隔", suffix: "天/次", htmlFor: "fy-evo-days" },
 						h("input", Object.assign({
-							type: "number", min: 1, max: 30, value: draft.evoDays,
+							id: "fy-evo-days", type: "number", min: 1, max: 30, value: draft.evoDays,
 							onChange: (e) => setDraft(Object.assign({}, draft, { evoDays: e.target.value })),
 						}, commitProps("personality.evolve.days", "进化间隔已保存", { className: "fy-input fy-w-xs", parse: (v) => Math.max(1, Number(v) || 2) }))))));
 		}
@@ -2322,6 +2412,8 @@ span.fy-mp-id{cursor:default}
 		// props: label, toggleLabel, on, danger, onToggle(v), value, suffix, dflt, max, onCommit(n)
 		function QuotaRow(props) {
 			const [text, setText] = useState(null);
+			const idRef = useRef("");
+			if (!idRef.current) idRef.current = "fy-quota-" + (++__uidSeq);
 			const zero = isZeroNum(props.value);
 			const shown = text === null ? (props.value === null || props.value === undefined ? "" : props.value) : text;
 			const commit = () => {
@@ -2331,9 +2423,10 @@ span.fy-mp-id{cursor:default}
 				setText(null);
 				props.onCommit(n);
 			};
-			return h(Field, { label: props.label },
+			return h(Field, { label: props.label, htmlFor: idRef.current },
 				h(Toggle, { on: props.on, name: props.toggleLabel, label: props.label, danger: props.danger, onChange: props.onToggle }),
 				h("input", {
+					id: idRef.current,
 					className: "fy-input fy-w-xs", type: "number", min: 0, max: props.max, value: shown,
 					disabled: zero, onChange: (e) => setText(e.target.value), onBlur: commit,
 				}),
@@ -2413,7 +2506,7 @@ span.fy-mp-id{cursor:default}
 				}),
 				h(Group, { sub: true, title: "自由刷", defaultOpen: true },
 					h(FreeBrowse, { platform: "douyin", draft: draft, setDraft: setDraft, save: save, toggleFreeRoam: toggleFreeRoam })),
-				h(DangerZone, { title: "风控风险", summary: "已开 " + (draft.douyinAt ? 1 : 0) + "/1" },
+				h(DangerZone, { title: "风控风险" },
 					h(Field, { label: "评论带 @" },
 						h(Toggle, {
 							danger: true,
@@ -2450,7 +2543,6 @@ span.fy-mp-id{cursor:default}
 		function BiliCard(props) {
 			const { draft, setDraft, save, busy, startBiliWatch, toggleFreeRoam } = props;
 			const set = (o) => setDraft(Object.assign({}, draft, o));
-			const dykOn = BILI_DYK.filter((d) => draft[d.on]).length;
 
 			// B站
 			return h(ChannelCard, { id: "fy-ch-bili", title: "B站", state: props.state || "off", toggle: props.toggle, action: props.action },
@@ -2480,7 +2572,7 @@ span.fy-mp-id{cursor:default}
 						busy === "biliwatch" ? "启动中…" : "静默刷一轮")),
 				h(Group, { sub: true, title: "自由刷", defaultOpen: true },
 					h(FreeBrowse, { platform: "bili", draft: draft, setDraft: setDraft, save: save, toggleFreeRoam: toggleFreeRoam })),
-				h(DangerZone, { title: "活人感 · 写通道", summary: "已开 " + dykOn + "/" + BILI_DYK.length },
+				h(DangerZone, { title: "活人感 · 写通道" },
 					BILI_DYK.map((d) => {
 						const toggle = (v) => {
 							set({ [d.on]: v });
@@ -2958,10 +3050,10 @@ span.fy-mp-id{cursor:default}
 					refresh: loadLive, errs: Object.keys(softErr).map((k) => softErr[k]).concat(cx.err ? ["连接状态读取失败：" + cx.err] : []),
 				})),
 
-				S(notice ? h("div", { className: "fy-notice" + (notice.err ? " err" : "") }, notice.msg) : null),
-				S(cx.unavailable ? h("div", { className: "fy-notice err" }, "后端未提供，请重启 DSH") : null),
-				S(cx.err ? h("div", { className: "fy-notice err" }, "连接状态读取失败：" + cx.err) : null),
-				S(cx.msg ? h("div", { className: "fy-notice" + (cx.msg.err ? " err" : "") }, cx.msg.text) : null),
+				S(notice ? h("div", { className: "fy-notice" + (notice.err ? " err" : ""), role: notice.err ? "alert" : "status" }, notice.msg) : null),
+				S(cx.unavailable ? h("div", { className: "fy-notice err", role: "alert" }, "后端未提供，请重启 DSH") : null),
+				S(cx.err ? h("div", { className: "fy-notice err", role: "alert" }, "连接状态读取失败：" + cx.err) : null),
+				S(cx.msg ? h("div", { className: "fy-notice" + (cx.msg.err ? " err" : ""), role: cx.msg.err ? "alert" : "status" }, cx.msg.text) : null),
 
 				// 通道卡：B站、抖音、QQ、微信、小智ESP32
 				S(h(BiliCard, {
