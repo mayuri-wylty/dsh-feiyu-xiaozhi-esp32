@@ -27,7 +27,7 @@
 
 | 环节 | 源码位置 | 行为 |
 |---|---|---|
-| 开机联网 → 激活任务 | `main/application.cc:317-335` | 进入 `kDeviceStateActivating` 后启动 `ActivationTask()` |
+| 开机联网 → 激活任务 | `main/application.cc:317-342` | 进入 `kDeviceStateActivating` 后启动 `ActivationTask()` |
 | 激活任务顺序 | `main/application.cc:397-412` | 检查形象包 → **`CheckNewVersion()`（这里请求 OTA）** → 初始化协议 |
 | OTA 请求 | `main/ota.cc:59-69`、`ota.cc:92-105` | 读 NVS `wifi/ota_url`，无效或为空时退回 `CONFIG_OTA_URL` |
 | 写入 `websocket` 段 | `main/ota.cc:203-222` | OTA 响应里的 `websocket` 对象逐键写进 NVS（`url` / `token` / `version`） |
