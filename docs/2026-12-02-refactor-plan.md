@@ -71,7 +71,7 @@
 
 ### 1. 面板：源码拆分 + 确定性拼接构建
 
-- 新目录 `src/client/`，按**文件名排序自动拼接**（`00-shell.js`、`10-api.js`、`20-primitives.js`、`30-css.js`、`40-panes/10-pending.js`、`50-cards/*.js`、`60-memory/*.js`），避免共享索引文件成为合并热点。
+- 新目录 `src/client/`，按**文件名排序自动拼接**（`00-shell.js`、`10-api.js`、`20-primitives.js`、`18-css.js`、`30-card-*.js`、`3*-cards-*.js`、`5*-pane-*.js`），避免共享索引文件成为合并热点。T01 实际落地时把顺序定为**原 `client.js` 的行序**（见任务简报 T01），因为三套按源码标记切片的测试还依赖它。
 - `scripts/build-client.mjs` 输出 `header + body + footer`，body 每行统一前缀两个 tab。**不用 esbuild**：会引入 devDependency、产物跨版本不稳定，还可能引入 `process`/`global` shim 破坏「工厂内只允许 `require("react")`」的契约。
 - 构建脚本必须做两项检查：**顶层重复声明**（`const|let|function|class` 撞名直接失败，现有 `API`/`CSS`/`Card` 等都在同一作用域）与**顶层可执行语句**（只在文件顺序确定时允许）。注意 `node --check` 本身就能抓出顶层重复声明（实测：给 `const API` 加一个同名声明，`node --check` 直接报 `Identifier 'API' has already been declared`），可以直接复用而不是自己写解析器。
 - **`--check` 必须先归一化换行再比较**：仓库 blob 是 LF、工作区是 CRLF（`core.autocrlf=true`），CSS 模板字面量里的换行是**字面量内容**（会进 DOM 的 `<style>`），不能靠"统一 LF 输出"绕过——要么生成物里的模板字面量保持 LF、要么比较前对两侧都做 CRLF→LF，且规则写进构建脚本注释。否则 `--check` 在别人的检出上必然误报。
@@ -122,16 +122,16 @@
 | ID | 任务 | 依赖 | 独占文件 | 完成标准 | 验证 |
 |---|---|---|---|---|---|
 | T00 | **验证基座修复** ✅ | — | `tools/brain/record.mjs`、`tools/brain/legacy-projector.mjs`、`tools/lib/memory.mjs`、`tools/lib/owner-facts.mjs`、`test/recall-push-test.mjs`、`test/voice-emotion-test.mjs`、`test/ui-shots/**`、`tools/run-tests.mjs`、`package.json` | **0 fail**（5 个环境依赖套件显式 `SKIP` 并打印原因与安装方式，不是删）；`ui-shots` 能跑通且基线可复现 | `node tools/run-tests.mjs`（`fail 0`）`&& node test/ui-shots/render-html.mjs --out base2 --compare test/ui-shots/before/baseline.html`（逐字节相等） |
-| T01 | 面板拆分 + 确定性构建 + 面板注册表 | T00 | `client.js`(生成物)、`src/client/**`、`scripts/build-client.mjs`、`package.json` | `--check` 通过（换行已归一化）；现有套件 + `ui-shots` 基线通过 | `node scripts/build-client.mjs --check && node tools/run-tests.mjs client` |
+| T01 | 面板拆分 + 确定性构建 + 面板注册表 | T00 | `client.js`(生成物)、`src/client/**`、`scripts/build-client.mjs`、`package.json` | ✅ `--check` 通过（换行已归一化）；现有套件 + `ui-shots` 基线通过 | `node scripts/build-client.mjs --check && node tools/run-tests.mjs client` |
 | T02 | 测试接缝迁移 + 登记孤儿套件 | T01 | `test/client-*.mjs`、`test/esp32-settings-test.mjs`、`test/ui-shots/render-html.mjs`、`tools/run-tests.mjs` | 不再有标记/缩进切片；三套孤儿测试已登记 | `node tools/run-tests.mjs` |
 | T03 | 宿主路由模块化 | T00 | `lib/routes/**`、`lib/index.js`、`test/host-routes-test.mjs` | 先产出路由契约快照测试（24 个调用点 → 25 条路径），搬迁后快照不变 | `node test/host-routes-test.mjs && node tools/run-tests.mjs` |
 | T04 | 配置服务 | T01,T03 | `lib/config-store.js`、`lib/routes/config.js`、`tools/commands/focus.mjs`、`tools/lib/config.mjs`、`src/client/10-api.js` | 损坏 JSON 有结构化返回**且前端能渲染修复入口**；并发写不丢更新 | 新增损坏/并发/前端契约测试 |
 | T05 | 诊断注册表 + `/api/doctor(/fix)` | T03,T04 | `lib/doctor/**`、`lib/routes/doctor.js` | 修复白名单；verify-by-reprobe | 新增 `test/doctor-test.mjs` |
 | T06 | `feiyu doctor`/`setup` + 依赖探测 + 文档 | T05 | `tools/commands/doctor.mjs`、`setup.mjs`、`tools/feiyu.mjs`、`DEPLOY.md`、`README.md`、`docs/REPRODUCE.md`、`docs/esp32-channel-manual.md` | `feiyu doctor --json` 可被面板消费 | 本机按新文档走一遍最小安装 |
-| T07 | 面板壳 + 待处理面板 | T01,T02,**T05** | `src/client/00-shell.js`、`src/client/05-statusbar.js`、`src/client/40-panes/10-pending.js` | 首屏「待处理 + 状态总览」；卡片仍挂载 | 渲染测试覆盖三态 |
-| T08 | 向导与修复面板 | T01,T02,T05 | `src/client/40-panes/20-wizard.js`、`src/client/45-wizard/*.js` | 修复 → 重探 → 清除 | UI 测试覆盖三种失败路径 |
-| T09 | 卡片去噪与 tooltip | T01,T02 | `src/client/50-cards/**`、`src/client/20-primitives.js` | 删除冗余文案；tooltip 键盘可达 | 行为断言不变 |
-| T10 | 实验区 + selfUpgrade 统一 | T04,T09 | `tools/lib/config.mjs`、`tools/lib/persona.mjs`、`tools/commands/web.mjs`、`src/client/40-panes/30-experimental.js` | 单一 `selfUpgradeAllowed()`；默认关闭 | 两条权限测试 |
+| T07 | 面板壳 + 待处理面板 | T01,T02,**T05** | `src/client/00-shell.js`、`src/client/32-statusbar.js`、`src/client/36-pending.js`（新建） | 首屏「待处理 + 状态总览」；卡片仍挂载 | 渲染测试覆盖三态 |
+| T08 | 向导与修复面板 | T01,T02,T05 | `src/client/62-pane-wizard.js`、`src/client/64-wizard/*.js` | 修复 → 重探 → 清除 | UI 测试覆盖三种失败路径 |
+| T09 | 卡片去噪与 tooltip | T01,T02 | `src/client/3*-cards-*.js`、`src/client/4*-card-*.js`、`src/client/20-primitives.js` | 删除冗余文案；tooltip 键盘可达 | 行为断言不变 |
+| T10 | 实验区 + selfUpgrade 统一 | T04,T09 | `tools/lib/config.mjs`、`tools/lib/persona.mjs`、`tools/commands/web.mjs`、`src/client/66-pane-experimental.js` | 单一 `selfUpgradeAllowed()`；默认关闭 | 两条权限测试 |
 | T11 | ESP32 宿主侧 | T03,T05 | `lib/esp32/host.js`、`gateway.js`、`lib/routes/esp32-token.js`、`lib/doctor/probes/esp32-network.js` | 令牌轮换（含网关重启与设备断电提示）；网络变化告警 | `npm run test:e2e`；轮换后旧 token 401 |
 | T12 | CI 收口 + 基线重冻结 | T02,T06,T07–T11 | `tools/run-tests.mjs`、`test/ui-shots/before/**` | 单一清单；未登记文件检测；Windows CI | 截图人工复核 |
 | T13 | 固件设计与验证清单（仅文档） | — | `docs/firmware-*.md` | 说明 token/网络/重烧边界 | — |
@@ -151,9 +151,15 @@
 ② **环境套件标 skip** ✅：`tools/run-tests.mjs` 新增 `REQUIRES` 表（套件 → 缺失依赖的探测函数），缺依赖时打印 `SKIP：缺 <什么>` + 安装方式并计为 skip，**条目一条没删**。探测的是 `D:/social-auto-upload/.venv/Scripts/python.exe`、`D:/social-auto-upload/douyin_interact.py`、`ffmpeg`（PATH 或 `D:/rvc/bin/ffmpeg.exe`）。`voice-emotion-test` 的 `/const ref = pool\[0\]/` 文本断言已换成行为断言：同一句话在 candidates=1/3/默认三种情况下拿到的 `ref_audio_path`/`prompt_text` 必须相同（候选只换采样运气，不换嗓子）。
 ③ **修 ui-shots** ✅：`findReactBase()` 的候选列表第一位改成仓库根（`<root>/node_modules`），`npm i -D react@18 react-dom@18` 已落进 `devDependencies`（仅测试用，不进 `files`，不影响「构建零依赖」）。`before/baseline.html` 已用当前 `client.js` 重冻（现在含 `avatar-device` 多设备选择器），落盘前统一 CRLF→LF；`render-html.mjs` 新增 `--compare <基线>`：脚本内逐字节比对，两侧都先归一化换行，不一致时打印首个差异的行号、偏移与上下文并退出 1。`desktop.png`/`narrow.png` 已一并重截。实测 `--measure` 在 360/420/768/1100 四个宽度都无横向溢出。
 
-**T01** 先读 `client.js:1-30`、`133-346`、`2877-2908`、`test/ui-shots/render-html.mjs`。约束：工厂内只允许 `require("react")`；产物与现文件行为等价；顶层撞名与顶层可执行语句必须由构建脚本报错。不做任何文案/布局/功能改动。
+**T01** ✅ 已完成（2026-12-02，`29bb03b`），实际做法记录如下：
+- `client.js` 切成 `src/client/` 下 **18 个片段**，`scripts/build-client.mjs` 按文件名排序拼回。片段内不写模块体缩进（构建统一补两 tab）；`// @raw` 首行的片段（`00-shell.js`、`18-css.js`、`99-footer.js`）原样拼接。产物**一律 LF**：CSS 模板字面量的换行是字面量内容，不能随 `core.autocrlf` 漂移；`--check` 两侧先 CRLF→LF 再比（实测在 LF 与 CRLF 两种检出下都通过）。
+- 两道闸门都实测过：加一个 `const API = ...` 撞名片段 → `Identifier 'API' has already been declared`（复用 `vm.Script` 编译，不自写解析器）；加一行 `doSomething();` → 报「顶层可执行语句」并指出文件名与行号。
+- `__test` 改注册表：`00-shell.js` 建 `const __test = {}`，各片段末尾 `__test.X = X;`（构建器只认这一种顶层语句），`99-footer.js` 统一 `exports.__test = __test`。产物与旧文件的差异因此只有 28 行新增 / 6 行删除，全是注册表相关。
+- **拼接顺序刻意保持原行序**（`00-shell → 10-api → 15-utils → 18-css → 20-primitives → 25-connections → 30-card-esp32 → 32-statusbar → 34-cards-general → 36-memory-page → 38-cards-qq-wechat → 40-cards-freedom → 42-cards-quota → 44-card-douyin → 46-card-bili → 50-pane-feiyu → 60-pane-memory → 99-footer`）。原因：`test/client-general.mjs` 与 `test/client-bili-douyin.mjs` 按 `// ===== XxxCard =====` 标记在**产物**里切片，`test/esp32-settings-test.mjs` 按两 tab 缩进切函数——重排不改行为但会让这三套错位（实测重排后 client-general 的 api 路径集合、client-bili-douyin 的 QuotaRow 段落都找不到）。T02 把接缝迁到 `__test` 后，顺序就只剩可读性意义。
+- `package.json`：`files` 补 `feiyu.config.example.json`/`docs`/`scripts`，新增 `build:client`/`check:client`；`exports["./client"]` 仍指向根 `client.js`。`src/client/README.md` 记录了拼接规则与「新代码怎么注册 `__test`」。
+- 验证：`--check` ✓；`node tools/run-tests.mjs` → 101 套 / 通过 96 / skip 5 / fail 0；`ui-shots --compare` 与基线逐字节相等；七套 client 测试（含三套未登记的）全绿。
 
-**T02** 先读 `test/esp32-settings-test.mjs:12-27`、`client-general.mjs:23-70`、`client-qq-wechat.mjs:15-28`、`client-bili-douyin.mjs:146-175`、`client-memory.mjs:454-458`、`client-render.mjs:940-942`。断言意图不能降级：`39 个开关` 改成遍历计数，`toDraft` 键数改成集合断言。把三套孤儿测试登记进 `tools/run-tests.mjs`。
+**T02** 先读 `test/esp32-settings-test.mjs:12-27`、`client-general.mjs:23-70`、`client-qq-wechat.mjs:15-28`、`client-bili-douyin.mjs:146-175`、`client-memory.mjs:454-458`、`client-render.mjs:940-942`。断言意图不能降级：`39 个开关` 改成遍历计数，`toDraft` 键数改成集合断言。把三套孤儿测试登记进 `tools/run-tests.mjs`。注意 T01 刻意保留了原行序就是为了让这三套还能跑——T02 把它们改成读 `__test` 之后，`src/client/` 的文件顺序才可以自由重排。
 
 **T03** 先读 `lib/index.js:150-207`、`196-215`（`route()` 与 `rejected()` 包装）、全部 24 个 `route(` 调用点（`grep -n '^\s*route(' lib/index.js`）。**先写 `test/host-routes-test.mjs` 再动手搬**：构造假 ctx（`{ get, webServer: { register }, effect, connection: { requestRejection } }`）把插件 `apply` 一遍，断言注册到的 `(method, path)` 集合（**25 条**：23 条静态 + 循环展开的 `voice-tryall`/`sing`）、每条是否经过信任栅栏、非法请求的错误形状，与搬迁前逐条相等；这张快照是搬迁的入场券与出场判据。然后把路由按域抽到 `lib/routes/`，保持路径、方法、鉴权、错误形状完全不变；`rejected()` 与 `route()` 包装原样复用。
 
