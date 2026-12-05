@@ -182,6 +182,20 @@ const readText = (f) => fs.readFileSync(f, 'utf8')
   ok('接管后锁已释放', !fs.existsSync(lockFile))
 }
 
+// ── ⑨b 释放时锁文件解析失败：不能误删别人的锁 ─────────────────────────────
+{
+  const f = freshFile()
+  writeFile(f, '{"a":1}')
+  const lockFile = f + '.lock'
+  const s = mk(f, { lockTimeoutMs: 500 })
+  // 模拟另一个进程刚 openSync('wx')、还没 writeSync 的空锁窗口：
+  // 持锁进程在 update 的 finally 里读到空文件，解析失败也不能 unlink。
+  s.update((c) => { c.a = 2; fs.writeFileSync(lockFile, '') })
+  ok('锁文件被写坏 → release 不误删', fs.existsSync(lockFile))
+  ok('配置本身仍然写入成功', JSON.parse(readText(f)).a === 2)
+  try { fs.unlinkSync(lockFile) } catch {}
+}
+
 // ── ⑩ 并发写不丢更新：真子进程，各 +1，最终必须恰好 N ────────────────────
 {
   const f = freshFile()

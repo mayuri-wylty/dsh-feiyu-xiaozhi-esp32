@@ -40,11 +40,12 @@ function makeConfig(esp32 = {}) {
 }
 
 /** fake 网关：记录 start/stop 次数，暴露 createSession 供测试模拟设备接入。 */
-function makeFakeGateway({ failStart = null, port = 8765, publicHost = '192.168.1.20' } = {}) {
+function makeFakeGateway({ failStart = null, port = 8765, publicHost = '192.168.1.20', startBarrier = null } = {}) {
   const state = { starts: 0, stops: 0, createSession: null, options: null }
   const gateway = {
     async start() {
       state.starts += 1
+      if (startBarrier) await startBarrier
       if (failStart) throw failStart
       return { address: '0.0.0.0', family: 'IPv4', port }
     },
@@ -129,6 +130,35 @@ test('enabled=true：启动网关并暴露地址 / OTA URL', async () => {
   assert.equal(status.otaUrl, 'http://192.168.1.20:9123/xiaozhi/ota/')
   assert.deepEqual(status.address, { address: '0.0.0.0', family: 'IPv4', port: 9123 })
   assert.equal(status.lastError, null)
+  await host.stop()
+})
+
+// ── 2b. 启动在途时 stop：不能让 running 在 stop 之后被重新打开 ─────────────
+test('启动中 stop：running 保持 false，下一次 start 能重建', async () => {
+  let releaseStart
+  const barrier = new Promise((resolve) => { releaseStart = resolve })
+  const { factory, state } = makeFakeGateway({ startBarrier: barrier })
+  const host = createEsp32Host({
+    getConfig: makeConfig(),
+    createGateway: factory,
+    createSession: makeFakeSessionFactory().factory,
+  })
+  const starting = host.start()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(state.starts, 1)
+
+  const stopping = host.stop()
+  releaseStart()
+  const startResult = await starting
+  await stopping
+
+  assert.equal(startResult.started, true)
+  assert.equal(state.stops, 1)
+  assert.equal(host.status().running, false)
+
+  const again = await host.start()
+  assert.equal(again.started, true)
+  assert.equal(state.starts, 2)
   await host.stop()
 })
 

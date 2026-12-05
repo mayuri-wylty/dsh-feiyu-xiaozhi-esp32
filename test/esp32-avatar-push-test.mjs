@@ -40,7 +40,7 @@ const PACK_URL = `http://192.168.1.20:8765/xiaozhi/assets/${PACK_ID}.bin`
  * 假网关 + 假底层会话。
  * host 的 sessionFactory 返回包装对象（含 mcpHandle），这里把它交给测试模拟设备回包。
  */
-function makeHarness({ mcpTimeoutMs = 300 } = {}) {
+function makeHarness({ mcpTimeoutMs = 300, publicHost: gatewayHost = '192.168.1.20' } = {}) {
   const state = { createSession: null, getAssetsDir: null, starts: 0, stops: 0 }
   const sessions = []
 
@@ -51,7 +51,7 @@ function makeHarness({ mcpTimeoutMs = 300 } = {}) {
       async start() { state.starts += 1 },
       async stop() { state.stops += 1 },
       address() { return { address: '0.0.0.0', family: 'IPv4', port: 8765 } },
-      publicHost() { return '192.168.1.20' },
+      publicHost() { return gatewayHost },
       publicHostInfo() { return { address: '192.168.1.20', method: 'test' } },
     }
   }
@@ -181,6 +181,20 @@ test('pushAssets：url 省略时按 packId + publicHost/端口拼下载地址', 
   const result = await host.pushAssets({ deviceId: 'dev-1', packId: PACK_ID })
   assert.equal(result.ok, true)
   assert.equal(result.url, PACK_URL)
+  await host.stop()
+})
+
+test('pushAssets：publicHost 是回环 → E_BAD_REQUEST，不碰设备', async () => {
+  const { host, state } = makeHarness({ publicHost: '127.0.0.1' })
+  await host.start()
+  const dev = connect(state, 'dev-loopback')
+
+  const result = await host.pushAssets({ deviceId: 'dev-loopback', packId: PACK_ID })
+  assert.equal(result.ok, false)
+  assert.equal(result.stage, 'url')
+  assert.equal(result.code, 'E_BAD_REQUEST')
+  assert.equal(result.url, `http://127.0.0.1:8765/xiaozhi/assets/${PACK_ID}.bin`)
+  assert.equal(dev.sent.length, 0)
   await host.stop()
 })
 

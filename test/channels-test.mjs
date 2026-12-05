@@ -133,6 +133,22 @@ function fiveFakes(opts = {}) {
   const r = await rig.registry.reconcile('esp32', { force: true })
   ok('probe 为真 → action:external', r.action === 'external' && r.running === true)
   ok('probe 为真 → 没 start', chans.esp32.calls.length === 0)
+  ok('probe 为真 → status 也报 running（医生与面板同一口径）', rig.registry.status().esp32.running === true)
+}
+
+// ⑤b set 走 updateCfg：锁内读-改-写（不再自己 read + 整份 write 覆盖）
+{
+  const chans = fiveFakes()
+  let updates = 0, writes = 0
+  const registry = createChannelRegistry({
+    readCfg: () => ({ platforms: { qq: true } }),
+    writeCfg: () => { writes++ },
+    updateCfg: (fn) => { updates++; const cfg = { platforms: {} }; fn(cfg); return { changed: true, cfg } },
+    channels: chans,
+    log: () => {},
+  })
+  const r = await registry.set('qq', true)
+  ok('set 优先走 updateCfg', r.ok === true && updates === 1 && writes === 0)
 }
 
 // ⑥ 启动失败 → 3 分钟退避，退避期内不再重试

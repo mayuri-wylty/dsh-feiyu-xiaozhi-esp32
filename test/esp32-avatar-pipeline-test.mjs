@@ -117,6 +117,21 @@ test('buildEncodeArgs：给了窗口先 trim 再 scale（取循环接缝最小�
   assert.match(filter, /^\[0:v\]trim=start_frame=7:end_frame=37,setpts=PTS-STARTPTS,scale=120:120/)
 })
 
+test('buildEncodeArgs：窗口从第 0 帧开始也要 trim（否则会把导入帧全编进去）', () => {
+  const args = buildEncodeArgs({
+    framesPattern: 'C:\\tmp\\frames\\neutral\\frame-%04d.png',
+    outFile: 'C:\\tmp\\gif\\neutral.gif',
+    width: 120,
+    height: 120,
+    fps: 12,
+    colors: 64,
+    startFrame: 0,
+    frameCount: 30,
+  })
+  const filter = args[args.indexOf('-filter_complex') + 1]
+  assert.match(filter, /^\[0:v\]trim=start_frame=0:end_frame=30,setpts=PTS-STARTPTS,scale=120:120/)
+})
+
 test('pickLoopWindow：在整段帧里挑末帧→首帧帧差最小的窗口', async () => {
   const { pickLoopWindow, adjacentStats, madGray } = await import('../tools/avatar/seam.mjs')
   const loop = [0, 10, 20, 30, 40, 30, 20, 10, 0, 1, 2, 3].map((v) => Uint8Array.of(v))

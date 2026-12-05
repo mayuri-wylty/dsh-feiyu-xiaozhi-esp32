@@ -102,7 +102,9 @@ export function buildEncodeArgs({ framesPattern, outFile, width, height, fps, co
   const palette = Math.max(2, Math.min(256, Math.round(Number(colors) || 64)))
   const start = Number.isInteger(startFrame) && startFrame > 0 ? startFrame : 0
   const count = Number.isInteger(frameCount) && frameCount > 0 ? frameCount : 0
-  const trim = start > 0 && count > 0
+  // 窗口从第 0 帧开始（start=0）时也必须 trim：否则会把渲染多出来的导入帧
+  // 全部编进 GIF，帧数/循环点都不对。count>0 表示调用方明确要一个窗口。
+  const trim = count > 0
     ? `trim=start_frame=${start}:end_frame=${start + count},setpts=PTS-STARTPTS,`
     : ''
   const filter =

@@ -194,6 +194,6 @@ export async function run(argv = []) {
   // 装完立刻用同一套探针复检 —— 不另写一份「装好了没有」的判断
   console.log('── 复检（与面板同一套探针）──')
   console.log('')
-  const d = spawnSync(process.execPath, [path.join(HERE, 'doctor.mjs')], { stdio: 'inherit', cwd: REPO })
+  const d = spawnSync(process.execPath, [path.join(REPO, 'feiyu.mjs'), 'doctor'], { stdio: 'inherit', cwd: REPO })
   process.exit(d.status ?? 0)
 }

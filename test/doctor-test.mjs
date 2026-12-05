@@ -28,7 +28,7 @@ const { selftestProbe } = await load('lib/doctor/probes/selftest.js')
 const { depsProbe } = await load('lib/doctor/probes/deps.js')
 const { dataDirProbe } = await load('lib/doctor/probes/datadir.js')
 const { bilibiliProbe } = await load('lib/doctor/probes/bilibili.js')
-const { firewallProbe, FIREWALL_RULE_NAME } = await load('lib/doctor/probes/firewall.js')
+const { firewallProbe, defaultQuery, FIREWALL_RULE_NAME } = await load('lib/doctor/probes/firewall.js')
 const { createConfigStore } = await load('lib/config-store.js')
 const { registerDoctorRoutes } = await load('lib/routes/doctor.js')
 
@@ -90,6 +90,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   ok('微信关着 → 不报', !idsOf(rows).some((i) => i.startsWith('channel.wechat')))
   ok('抖音跑着 → 不报 down', !idsOf(rows).includes('channel.douyin.down'))
   ok('条目带 platform 供面板定位', rows.find((r) => r.id === 'channel.qq.down')?.platform === 'qq')
+
+  // douyin 平台开着但 dm 子功能关着：startDouyinDm 主动 skip，不该报「进程没跑」
+  const dmOff = await channelsProbe.run({
+    readToolConfig: () => ({ platforms: { douyin: true } }),
+    channels: { status: () => ({ douyin: { enabled: true, running: false, error: null } }) },
+  })
+  ok('抖音 dm 子功能关着 → 不报 channel.douyin.down', dmOff.length === 0, idsOf(dmOff).join())
 
   const degraded = await channelsProbe.run({
     ...base,
@@ -376,6 +383,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     queryFirewallRule: () => '',
   })
   ok('ESP32 关着时不查防火墙', off.length === 0)
+
+  // 回归：defaultQuery 以前把 args 传成字符串，execFileSync 直接抛 TypeError，
+  // 探针的 catch 把它当成「没有 PowerShell」静默吞掉。这里跑真实路径。
+  if (process.platform === 'win32') {
+    let real
+    try { real = defaultQuery(18800) } catch (e) { real = `THREW:${e?.message ?? e}` }
+    ok('真实 defaultQuery 返回字符串（args 形状正确）', typeof real === 'string' && !String(real).startsWith('THREW:'), String(real))
+  }
 }
 
 // ── ⑤ 注册表：形状、排序、坏条目、探针抛错 ───────────────────────────────
@@ -607,6 +622,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   const fixTable = createFixes({ store: {}, channels: {}, esp32Host: {}, bakAvailable: () => false })
   ok('每条修复都有 kind / label / why', Object.values(fixTable).every((f) => ['auto', 'elevated', 'manual'].includes(f.kind) && f.label && f.why))
   ok('auto 修复都有 apply', Object.values(fixTable).filter((f) => f.kind === 'auto').every((f) => typeof f.apply === 'function'))
+
+  let restarts = 0
+  const tokenTable = createFixes({
+    store: {}, channels: {}, bakAvailable: () => false,
+    esp32Host: { restart: async () => { restarts++; return { running: true } } },
+  })
+  const tokenFix = await tokenTable['esp32.token.unset'].apply()
+  ok('token 修复走 restart（reconcile 在运行中是 no-op）', tokenFix.ok === true && restarts === 1)
+
+  const douyinTable = createFixes({
+    store: {}, esp32Host: {}, bakAvailable: () => false,
+    channels: { reconcile: async () => ({ running: false, skipped: 'dm-disabled' }) },
+  })
+  const douyinFix = await douyinTable['channel.douyin.down'].apply()
+  ok('douyin skipped 视为修复成功（重探会跳过）', douyinFix.ok === true)
 }
 
 console.log(fail ? `\n✗ ${fail} 条没过（通过 ${pass}）` : `\n✓ 全部 ${pass} 条通过`)

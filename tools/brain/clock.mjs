@@ -113,7 +113,12 @@ export function resolveRelative(text, now = Date.now()) {
   // 24 小时写法（19:30、13 点）或 h>=13 不动；dayOf 已处理"今晚/明晚"的日期，这里只改小时。
   const adjustHour = (h) => {
     if (h >= 13) return h
-    if (/下午|晚上|今晚|明晚|昨晚|傍晚|夜里|半夜/.test(s)) return h < 12 ? h + 12 : h
+    // 晚上/今晚/明晚的 12 点是午夜（次日 00:00），不是中午；"下午12点"仍是 12:00。
+    if (/晚上|今晚|明晚|昨晚|傍晚|夜里|半夜/.test(s)) {
+      if (h === 12) return 24
+      return h < 12 ? h + 12 : h
+    }
+    if (/下午/.test(s)) return h < 12 ? h + 12 : h
     if (/中午/.test(s)) return h <= 2 ? h + 12 : h        // 中午12点/1点 → 12:00/13:00
     if (/凌晨/.test(s)) return h === 12 ? 0 : h           // 凌晨12点=0点，凌晨1~5点保持
     return h                                              // 上午/早上/明早等：保持
