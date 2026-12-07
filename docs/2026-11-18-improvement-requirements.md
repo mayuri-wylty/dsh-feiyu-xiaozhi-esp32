@@ -1,6 +1,6 @@
 # dsh-feiyu 改进需求清单
 
-> 来源：[2026-11-18 插件功能设计评估](2026-11-18-plugin-feature-design-review.md)
+> 来源：[2026-11-18 插件功能设计评估](archive/2026-11-18-plugin-feature-design-review.md)
 > 日期：2026-11-18　｜　分支：feat/esp32-channel（HEAD c95955e）
 > 范围：把评估报告中的 100 条发现归并为 20 项可验收的改进需求；不含新功能。
 > 原则：先收口安全与数据边界，再补 live 记忆与成本治理，最后做架构与工程演进。
