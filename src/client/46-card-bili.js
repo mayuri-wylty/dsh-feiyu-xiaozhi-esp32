@@ -16,11 +16,11 @@ function biliPatch(pathArr, v) {
 	return { bilibili: o };
 }
 function BiliCard(props) {
-	const { draft, setDraft, save, busy, startBiliWatch, toggleFreeRoam } = props;
+	const { draft, setDraft, save, toggleFreeRoam } = props;
 	const set = (o) => setDraft(Object.assign({}, draft, o));
 
-	// B站
-	return h(ChannelCard, { id: "fy-ch-bili", title: "B站", wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
+	// B站（静默刷一轮等运行时动作在「大肥鱼 · 世界」，这里只留配置）
+	return h(ChannelCard, { id: "fy-ch-bili", title: "B站", channel: "bilibili", enabled: props.enabled, wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
 		props.top || null,
 		h(Field, { label: "分享（@ 你）" },
 			h(Toggle, {
@@ -42,12 +42,9 @@ function BiliCard(props) {
 			onUnlimited: (on) => { set({ shareDaily: on ? 0 : 3 }); save({ quota: { shareDaily: on ? 0 : 3 } }, "分享上限已保存"); },
 			onCommit: (n) => { set({ shareDaily: n }); save({ quota: { shareDaily: n } }, "分享上限已保存"); },
 		}),
-		h(Field, { label: "静默自助刷" },
-			h("button", { className: "fy-btn", disabled: busy === "biliwatch", onClick: startBiliWatch },
-				busy === "biliwatch" ? "启动中…" : "静默刷一轮")),
 		h(Group, { sub: true, title: "自由刷", defaultOpen: true },
 			h(FreeBrowse, { platform: "bili", draft: draft, setDraft: setDraft, save: save, toggleFreeRoam: toggleFreeRoam })),
-		h(DangerZone, { title: "活人感 · 写通道" },
+		h(DangerZone, { title: "活人感 · 写通道", active: BILI_DYK.some((d) => !!draft[d.on]) },
 			BILI_DYK.map((d) => {
 				const toggle = (v) => {
 					set({ [d.on]: v });

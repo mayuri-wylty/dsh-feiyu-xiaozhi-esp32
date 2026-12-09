@@ -130,6 +130,8 @@ const EXPECTED = [
   '/dsh-feiyu/api/bili-watch',
   '/dsh-feiyu/api/memory',
   '/dsh-feiyu/api/memory/v2',
+  '/dsh-feiyu/api/memory/alarm',
+  '/dsh-feiyu/api/memory/review/touch',
   '/dsh-feiyu/api/brain',
   '/dsh-feiyu/api/persona',
   '/dsh-feiyu/api/voice-test',
@@ -137,18 +139,23 @@ const EXPECTED = [
   '/dsh-feiyu/api/sing',
   '/dsh-feiyu/api/platforms',
   '/dsh-feiyu/api/services',
-  // T05：医生（待处理清单 + 一键修复），注册在最后
+  // T05：医生（待处理清单 + 一键修复）
   '/dsh-feiyu/api/doctor',
   '/dsh-feiyu/api/doctor/fix',
+  // Phase 2：活体栖境（21 情绪动图 / 聚合快照 / 互动引擎 / SSE 实时流）
+  '/dsh-feiyu/api/avatar/emotion',
+  '/dsh-feiyu/api/world',
+  '/dsh-feiyu/api/interact',
+  '/dsh-feiyu/api/stream',
 ]
 
 const { default: plugin } = await import('../lib/index.js')
 
-test('apply：注册 33 条 exact 路由，顺序与路径逐条相等', () => {
+test('apply：注册 39 条 exact 路由，顺序与路径逐条相等', () => {
   plugin.apply(ctx)
   assert.deepEqual(registered.map((r) => r.kind), EXPECTED.map(() => 'exact'))
   assert.deepEqual(registered.map((r) => r.path), EXPECTED)
-  assert.equal(registered.length, 33)
+  assert.equal(registered.length, 39)
   for (const r of registered) {
     assert.equal(typeof r.handler, 'function', r.path + ' 缺 handler')
     byPath.set(r.path, r)

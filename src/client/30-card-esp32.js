@@ -1,6 +1,6 @@
 // ── ESP32 第五通道卡片（T24）──────────────────────────────────────────
 // 数据源：GET /dsh-feiyu/api/esp32/status（T23 host.status()）
-//         GET /dsh-feiyu/api/esp32/log?device=&limit=（T23 host.log()）
+// 对话记录与耗时指标（/esp32/log）属运行时观察，已迁到「大肥鱼 · 世界」的 ESP32 语音舱；设置页只管配置与诊断。
 // 安全：token 只以「已配置 / 未配置」的状态点气泡呈现，绝不把明文渲染进 DOM。
 const relTime = (ts) => {
 	const n = Number(ts);
@@ -12,11 +12,6 @@ const relTime = (ts) => {
 	if (sec < 86400) return Math.round(sec / 3600) + " 小时前";
 	return Math.round(sec / 86400) + " 天前";
 };
-
-const LATENCY_FIELDS = [
-	["vadMs", "VAD"], ["asrMs", "ASR"], ["llmFirstMs", "LLM首字"],
-	["ttsFirstMs", "TTS首帧"], ["totalMs", "总耗时"],
-];
 
 // ── ESP32 云端 ASR / TTS 配置（动态表单，来源 GET /esp32/providers）──
 const PROV_KIND_LABEL = { asr: "语音识别（ASR）", tts: "语音合成（TTS）" };
@@ -178,8 +173,10 @@ function Esp32Providers(props) {
 		err ? h("div", { className: "fy-notice err", role: "alert" }, "云端 ASR/TTS 配置读取失败：" + err) : null,
 		data ? h(Field, { label: "生效 provider" }, h("span", { className: "fy-mono" }, pd.text)) : null,
 		pd.warn ? h("div", { className: "fy-notice err", role: "status" }, pd.warn) : null,
-		renderKind("asr"),
-		renderKind("tts"));
+		// 桌面端（>=820px）ASR / TTS 并排两列，窄屏自然落回单列
+		data ? h("div", { className: "fy-prov-cols" },
+			renderKind("asr"),
+			renderKind("tts")) : null);
 }
 
 // 状态点取值：off < warn < ok，两个来源（状态接口 / 自检结果）取更差的
@@ -197,7 +194,6 @@ const devStateText = (s) => {
 
 function Esp32Card(props) {
 	const [st, setSt] = useState(null);
-	const [rows, setRows] = useState([]);
 	const [err, setErr] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [copied, setCopied] = useState(false);
@@ -220,15 +216,7 @@ function Esp32Card(props) {
 		setBusy(true);
 		setErr("");
 		try {
-			const s = await apiRetry("/esp32/status");
-			setSt(s);
-			const first = (s.devices || [])[0];
-			if (first && first.deviceId) {
-				const l = await apiRetry("/esp32/log?device=" + encodeURIComponent(first.deviceId) + "&limit=20");
-				setRows(Array.isArray(l.rows) ? l.rows : []);
-			} else {
-				setRows([]);
-			}
+			setSt(await apiRetry("/esp32/status"));
 		} catch (e) {
 			setErr(String((e && e.message) || e));
 		} finally {
@@ -357,13 +345,6 @@ function Esp32Card(props) {
 	const devices = (st && st.devices) || [];
 	const tokenSet = !!(st && st.tokenSet);
 	const lastError = st && st.lastError;
-	// 最近一条带 latency 的日志行（T22 管线写入 meta.latency）
-	let latency = null;
-	for (let i = rows.length - 1; i >= 0; i--) {
-		const m = rows[i] && rows[i].meta;
-		if (m && m.latency && typeof m.latency === "object") { latency = m.latency; break; }
-	}
-
 	// 状态点：通道/网关/Token/ASR 的合并结论，自检失败时再降一级
 	const baseState = !st ? null
 		: !(st.enabled && st.running) ? "off"
@@ -414,6 +395,8 @@ function Esp32Card(props) {
 	return h(ChannelCard, {
 		id: "fy-esp32",
 		title: "小智 ESP32 通道",
+		channel: "esp32",
+		enabled: props.enabled,
 		wbGroup: "channels",
 		bento: "full",
 		state: state || undefined,
@@ -514,21 +497,6 @@ function Esp32Card(props) {
 						disabled: allowOk !== true, onClick: () => addAllow(did),
 					}, "加入白名单") : null);
 			})),
-
-		// 耗时指标
-		latency ? h("div", { className: "fy-stats", style: { marginTop: 10 } },
-			LATENCY_FIELDS.filter(([k]) => latency[k] != null).map(([k, label]) =>
-				h("div", { className: "fy-chip", key: k }, label + " ", h("b", null, latency[k] + "ms")))) : null,
-
-		// 对话气泡
-		h("div", { className: "fy-esp32-sec", style: { marginTop: 10 } }, "最近对话"),
-		rows.length ? h("div", { className: "fy-mem" },
-			rows.slice().reverse().map((r, i) => h("div", {
-				className: "fy-bubble " + (r.role === "assistant" ? "assistant" : r.role === "user" ? "user" : ""),
-				key: i,
-			},
-				h("b", null, r.role === "assistant" ? "她" : r.role === "user" ? "用户" : (r.role || "系统")),
-				short(r.text, 200)))) : null,
 
 		// 最近错误（后端已脱敏）
 		lastError ? h("div", { className: "fy-notice err", role: "alert", style: { marginTop: 10 } }, "最近错误：" + lastError) : null);

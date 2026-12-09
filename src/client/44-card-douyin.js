@@ -1,14 +1,11 @@
 // ===== DouyinCard =====
 function DouyinCard(props) {
-	const { draft, setDraft, save, busy, startWatch, restartService, toggleFreeRoam } = props;
+	const { draft, setDraft, save, restartService, toggleFreeRoam } = props;
 	const set = (o) => setDraft(Object.assign({}, draft, o));
 
-	// 抖音
-	return h(ChannelCard, { id: "fy-ch-douyin", title: "抖音", wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
+	// 抖音（「开始看」等运行时动作在「大肥鱼 · 世界」，这里只留配置）
+	return h(ChannelCard, { id: "fy-ch-douyin", title: "抖音", channel: "douyin", enabled: props.enabled, wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
 		props.top || null,
-		h(Field, { label: "自主观看" },
-			h("button", { className: "fy-btn primary", disabled: busy === "watch", onClick: startWatch },
-				busy === "watch" ? "启动中…" : "开始看（10 分钟）")),
 		h(Field, { label: "静默模式" },
 			h(Toggle, {
 				on: draft.douyinSilent,
@@ -64,7 +61,7 @@ function DouyinCard(props) {
 		}),
 		h(Group, { sub: true, title: "自由刷", defaultOpen: true },
 			h(FreeBrowse, { platform: "douyin", draft: draft, setDraft: setDraft, save: save, toggleFreeRoam: toggleFreeRoam })),
-		h(DangerZone, { title: "风控风险" },
+		h(DangerZone, { title: "风控风险", active: !!draft.douyinAt },
 			h(Field, { label: "评论带 @" },
 				h(Toggle, {
 					danger: true,

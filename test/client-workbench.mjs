@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 
 const require = createRequire(import.meta.url)
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-const clientPath = path.join(root, 'client.js')
+const clientPath = process.env.FEIYU_CLIENT_PATH || path.join(root, 'client.js')
 
 // ── 假数据：与真实 /dsh-feiyu/api/* 响应形状一致 ────────────────────────────
 const CONFIG = {
@@ -238,14 +238,25 @@ const hero = byCls(tree, 'fy-hero')[0]
 assert.ok(hero, '应有 .fy-hero')
 assert.equal(hero.props['data-wb-group'], 'always')
 assert.equal(hero.props['data-bento'], 'full')
-assert.equal(textOf(byCls(hero, 'fy-avatar')[0]), '🐟')
+{
+  const av = byCls(hero, 'fy-avatar')[0]
+  assert.equal(textOf(av), '', '头像不再是 emoji 文本')
+  assert.ok(av.children[0] && av.children[0].type === 'svg' && hasCls(av.children[0], 'fy-koi-glyph'), '头像应为 KoiIcon（.fy-koi-glyph）')
+}
 assert.equal(textOf(byCls(hero, 'fy-h1')[0]), '大肥鱼 · 私享版')
 const kbdBtn = byCls(hero, 'fy-wb-kbd-btn')[0]
 assert.ok(kbdBtn && hasCls(kbdBtn, 'fy-btn'), 'Hero 右侧应有 .fy-btn.fy-wb-kbd-btn')
 assert.equal(kbdBtn.props['aria-label'], '打开快捷命令舱')
 assert.ok(textOf(kbdBtn).includes('指令') && byCls(kbdBtn, 'fy-cmd-kbd').length === 1, '触发钮应含「指令」与 Ctrl K 键帽')
-const stageTip = collect(hero, (n) => n.props.role === 'tooltip')[0]
-assert.ok(stageTip && textOf(stageTip).includes('生命中枢'), 'Hero 应含指向生命中枢的 Tooltip')
+assert.equal(collect(hero, (n) => n.props.role === 'tooltip').length, 0, '被动的生命中枢 Tooltip 已被「前往大肥鱼世界」入口取代')
+{
+  const portal = byCls(hero, 'fy-portal-btn')[0]
+  assert.ok(portal && portal.type === 'button' && hasCls(portal, 'fy-btn'), 'Hero 右侧应有 .fy-btn.fy-portal-btn 入口')
+  assert.ok(textOf(portal).includes('前往大肥鱼世界'), '入口文案')
+  assert.equal(byCls(portal, 'fy-portal-dot').length, 1, '入口带状态点')
+  const kids = flatKids(byCls(hero, 'fy-hero-act')[0].children || [])
+  assert.ok(kids.findIndex((n) => hasCls(n, 'fy-wb-kbd-btn')) < kids.findIndex((n) => hasCls(n, 'fy-portal-btn')), '指令钮在前、入口在后')
+}
 
 // 黏性分类坞位置：紧跟 Hero、位于 PendingPanel 之前
 const topKids = flatKids(tree.children || [])
@@ -323,7 +334,22 @@ assert.equal(collect(tree, (n) => String(n.props.className || '').includes('fy-s
 
 const cmdInput = () => byCls(tree, 'fy-cmd-input')[0]
 const cmdItems = () => byCls(tree, 'fy-cmd-item')
-assert.ok(cmdInput() && cmdItems().length >= 20, '命令舱打开时应渲染全部工作台指令')
+assert.ok(cmdInput(), '命令舱应有输入框')
+{
+  const ids = cmdItems().map((n) => n.props['data-cmd-id'])
+  // 纯设置工作台：只留「跳转 / 前往 / 配置动作」；日报 / 复盘 / 观看 / 静默刷属运行时动作，已迁到「大肥鱼 · 世界」
+  for (const want of ['jump-bili', 'jump-douyin', 'jump-qq', 'jump-wechat', 'jump-esp32', 'jump-owner', 'jump-llm', 'jump-voice', 'jump-persona',
+    'jump-freedom', 'jump-experimental', 'jump-schedule', 'nav-world', 'nav-memory', 'act-wizard', 'act-refresh', 'act-selftest', 'act-dryrun', 'act-voice-test']) {
+    assert.ok(ids.includes(want), '命令舱应含指令 ' + want + '，实际：' + ids.join(','))
+  }
+  for (const gone of ['act-bili-watch', 'act-douyin-watch', 'act-report', 'act-review']) {
+    assert.ok(!ids.includes(gone), '运行时动作指令应已删除：' + gone)
+  }
+  assert.equal(ids.length, 19, '命令舱指令总数应为 19，实际 ' + ids.length)
+  assert.ok(textOf(cmdItems()[ids.indexOf('jump-schedule')]).includes('生物钟作息'), '作息跳转更名为「前往 生物钟作息」')
+  assert.ok(textOf(cmdItems()[ids.indexOf('nav-world')]).includes('前往大肥鱼世界'))
+  assert.ok(textOf(cmdItems()[ids.indexOf('nav-memory')]).includes('大肥鱼 · 记忆'))
+}
 
 // 过滤 "ESP32"
 cmdInput().props.onChange({ target: { value: 'ESP32' } })

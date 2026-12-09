@@ -92,7 +92,7 @@ const render = (fn) => { hookIndex = 0; return fn() }
 globalThis.window = { __ModuleLoader__: { load(spec) { globalThis.__spec = spec } } }
 globalThis.document = { head: { appendChild() {} }, getElementById: () => null, createElement: () => ({ dataset: {}, textContent: '', remove() {} }) }
 globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => '{}' })
-require(path.join(root, 'client.js'))
+require(process.env.FEIYU_CLIENT_PATH || path.join(root, 'client.js'))
 const P = globalThis.__spec.factory((n) => { if (n === 'react') return reactStub; throw new Error('未预期的 require：' + n) }).__test
 assert.equal(typeof P.ExperimentalZone, 'function', 'exports.__test 应暴露 ExperimentalZone')
 
@@ -165,7 +165,11 @@ const renderZone = (draftOver, extra) => {
   ok('确认后保存 qq.sing=true', saves.length === 1 && saves[0].patch.qq.sing === true, JSON.stringify(saves))
   ok('确认后开关为开', store.singOn === true)
   tree = render(() => createElement(P.ExperimentalZone, props))
-  ok('解锁后出现「唱一首」', allText(tree).includes('唱一首'))
+  // 「唱一首」属运行时动作，已迁到「大肥鱼 · 世界」；设置页即使唱歌已开也只管开关与风险确认
+  ok('解锁后设置页仍没有「唱一首」（动作台已迁走）', !allText(tree).includes('唱一首'))
+  ok('开启提示指路大肥鱼世界', saves[0].msg.includes('大肥鱼世界') && saves[0].msg.includes('唱一首'), String(saves[0].msg))
+  const zoneActive = collect(tree, (n) => String(n.props.className || '').split(/\s+/).includes('fy-zone'))[0]
+  ok('任一实验项开着 → DangerZone data-active', zoneActive && zoneActive.props['data-active'] === 'true')
 }
 {
   // 取消：不落盘

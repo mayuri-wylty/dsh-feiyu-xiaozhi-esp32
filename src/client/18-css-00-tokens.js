@@ -1,6 +1,7 @@
 // @raw —— 原样拼接（缩进即产物缩进），构建脚本剥掉本行、不再缩进
-		// ── 设计系统 Token · 动效物理曲线 · 光学基础原语（Abyssal Bioluminescence × Optical Glass）──
+		// ── 设计系统 Token · 动效物理曲线 · 光学基础原语（Liquid Glass Sanctuary × Optical Glass）──
 		const CSS_TOKENS = `
+@property --fy-prism-deg{syntax:'<angle>';inherits:false;initial-value:125deg}
 :root{
   --fy-ease-spring:cubic-bezier(0.34,1.56,0.64,1);
   --fy-ease-expo:cubic-bezier(0.16,1,0.3,1);
@@ -27,6 +28,12 @@
   --fy-shadow-hover:0 2px 6px rgba(15,23,42,.06),0 14px 32px -14px rgba(37,99,235,.16),inset 0 1px 0 rgba(255,255,255,.85);
   --fy-shadow-pop:0 12px 36px -8px rgba(15,23,42,.18),0 2px 8px rgba(15,23,42,.06);
   --fy-blur:blur(14px) saturate(140%);
+  --fy-glass-bg:rgba(255,255,255,.74);
+  --fy-glass-pod:rgba(255,255,255,.84);
+  --fy-specular-top:rgba(255,255,255,.88);
+  --fy-glass-shadow:0 10px 32px -12px rgba(15,23,42,.14),0 2px 6px rgba(15,23,42,.05);
+  --fy-water-0:#f3f8fc;
+  --fy-water-1:#e1eff9;
   --fy-radius-lg:16px;
   --fy-radius-md:12px;
   --fy-radius-sm:9px;
@@ -53,6 +60,12 @@
   --fy-shadow-card:0 2px 8px rgba(0,0,0,.28),0 10px 28px -14px rgba(0,0,0,.46),inset 0 1px 0 rgba(255,255,255,.06);
   --fy-shadow-hover:0 4px 14px rgba(0,0,0,.36),0 18px 40px -14px rgba(34,211,238,.20),inset 0 1px 0 rgba(255,255,255,.11);
   --fy-shadow-pop:0 18px 48px -8px rgba(0,0,0,.62),0 0 0 1px rgba(255,255,255,.06);
+  --fy-glass-bg:rgba(13,20,36,.64);
+  --fy-glass-pod:rgba(14,22,38,.78);
+  --fy-specular-top:rgba(255,255,255,.14);
+  --fy-glass-shadow:0 18px 46px -12px rgba(0,0,0,.62),0 0 0 1px rgba(255,255,255,.06);
+  --fy-water-0:#060b16;
+  --fy-water-1:#0d1a30;
 }}
 html[data-theme=dark],.dark{
   --fy-accent:#5b93ff;
@@ -76,6 +89,12 @@ html[data-theme=dark],.dark{
   --fy-shadow-card:0 2px 8px rgba(0,0,0,.28),0 10px 28px -14px rgba(0,0,0,.46),inset 0 1px 0 rgba(255,255,255,.06);
   --fy-shadow-hover:0 4px 14px rgba(0,0,0,.36),0 18px 40px -14px rgba(34,211,238,.20),inset 0 1px 0 rgba(255,255,255,.11);
   --fy-shadow-pop:0 18px 48px -8px rgba(0,0,0,.62),0 0 0 1px rgba(255,255,255,.06);
+  --fy-glass-bg:rgba(13,20,36,.64);
+  --fy-glass-pod:rgba(14,22,38,.78);
+  --fy-specular-top:rgba(255,255,255,.14);
+  --fy-glass-shadow:0 18px 46px -12px rgba(0,0,0,.62),0 0 0 1px rgba(255,255,255,.06);
+  --fy-water-0:#060b16;
+  --fy-water-1:#0d1a30;
 }
 
 /* ── 全局关键帧动效库 ── */
@@ -150,14 +169,46 @@ textarea.fy-input{width:100%;min-height:136px;resize:vertical;line-height:1.65;f
 .fy-danger{--fy-danger-local:var(--fy-danger);color:var(--fy-danger)}
 .fy-switch.fy-danger.on{background:linear-gradient(135deg,var(--fy-danger),#f07167);border-color:transparent;box-shadow:0 0 14px -2px var(--fy-danger-glow)}
 
-.fy-seg{display:inline-flex;padding:2px;gap:2px;background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);border-radius:10px;overflow:hidden}
-.fy-seg-opt{background:transparent;border:0;border-radius:7px;
+.fy-seg{position:relative;display:inline-flex;padding:2px;gap:2px;background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);border-radius:10px;overflow:hidden}
+.fy-seg-thumb{position:absolute;top:2px;bottom:2px;left:0;border-radius:7px;pointer-events:none;opacity:0;
+  width:var(--seg-w,0px);transform:translateX(var(--seg-x,0px));
+  background:linear-gradient(135deg,var(--fy-accent),color-mix(in srgb,var(--fy-accent) 82%,var(--fy-accent-2)));
+  box-shadow:0 2px 8px -2px var(--fy-accent-glow);
+  transition:transform .3s var(--fy-ease-spring),width .24s var(--fy-ease-expo),background .22s,opacity .15s}
+.fy-seg.has-thumb .fy-seg-thumb{opacity:1}
+.fy-seg-thumb.danger{background:linear-gradient(135deg,var(--fy-danger),#e85d5d);box-shadow:0 2px 10px -2px var(--fy-danger-glow)}
+.fy-seg-opt{position:relative;z-index:1;background:transparent;border:0;border-radius:7px;
   color:var(--dsw-alias-label-secondary,#6b7480);padding:4px 13px;font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;
   transition:background .22s var(--fy-ease-expo),color .18s,box-shadow .22s,transform .16s var(--fy-ease-spring)}
 .fy-seg-opt:hover:not(.on){color:var(--dsw-alias-label-primary,inherit);background:color-mix(in srgb,currentColor 6%,transparent)}
 .fy-seg-opt:active{transform:scale(.96)}
 .fy-seg-opt.on{background:linear-gradient(135deg,var(--fy-accent),color-mix(in srgb,var(--fy-accent) 82%,var(--fy-accent-2)));color:#fff;box-shadow:0 2px 8px -2px var(--fy-accent-glow)}
 .fy-seg-opt.danger.on{background:linear-gradient(135deg,var(--fy-danger),#e85d5d);color:#fff;box-shadow:0 2px 10px -2px var(--fy-danger-glow)}
+.fy-seg.has-thumb .fy-seg-opt.on,.fy-seg.has-thumb .fy-seg-opt.danger.on{background:transparent;box-shadow:none}
+
+/* ── 触感概率滑条与棱镜玻璃原语 ── */
+.fy-prob{display:inline-flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0;flex:1 1 220px}
+.fy-range-wrap{position:relative;display:inline-flex;align-items:center;flex:1 1 116px;min-width:100px;max-width:210px;height:24px}
+.fy-range{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:999px;outline:none;cursor:pointer;
+  background:linear-gradient(90deg,var(--fy-accent) 0%,var(--fy-accent-2) var(--pct,50%),var(--fy-surface-well) var(--pct,50%));
+  border:1px solid color-mix(in srgb,var(--fy-border-subtle) 85%,transparent);transition:box-shadow .2s}
+.fy-range:focus-visible{box-shadow:0 0 0 3px var(--fy-accent-glow)}
+.fy-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;border-radius:50%;
+  background:#fff;border:2px solid var(--fy-accent);box-shadow:0 2px 8px -1px var(--fy-accent-glow),0 0 0 1px rgba(255,255,255,.6);
+  transition:transform .2s var(--fy-ease-spring),box-shadow .2s}
+.fy-range:hover::-webkit-slider-thumb{transform:scale(1.14);box-shadow:0 3px 12px var(--fy-accent-glow)}
+.fy-range:active::-webkit-slider-thumb{transform:scale(1.22)}
+.fy-range-val{min-width:40px;text-align:center;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;
+  padding:2px 7px;border-radius:999px;background:color-mix(in srgb,var(--fy-accent) 12%,var(--fy-surface-well));
+  color:var(--fy-accent);border:1px solid color-mix(in srgb,var(--fy-accent) 24%,transparent)}
+@keyframes fy-prism-spin{0%{--fy-prism-deg:0deg}100%{--fy-prism-deg:360deg}}
+.fy-prism-glass{position:relative;background:var(--fy-glass-bg);backdrop-filter:blur(16px) saturate(160%);-webkit-backdrop-filter:blur(16px) saturate(160%);
+  box-shadow:inset 0 1px 0 var(--fy-specular-top),var(--fy-glass-shadow)}
+.fy-prism-glass::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
+  background:conic-gradient(from var(--fy-prism-deg) at var(--mx,50%) var(--my,50%),
+    transparent 0deg 55deg,rgba(56,217,255,.58) 115deg,rgba(255,168,224,.46) 160deg,rgba(255,226,130,.44) 205deg,transparent 265deg 360deg);
+  -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+  -webkit-mask-composite:xor;mask-composite:exclude;opacity:calc(.34 + var(--spot-o,0) * .54);transition:opacity .28s var(--fy-ease-expo)}
 
 /* ── 呼吸状态点与光学胶囊 ── */
 .fy-dot-ok,.fy-dot-warn,.fy-dot-off,.fy-dot-idle{position:relative;display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px;flex:none}

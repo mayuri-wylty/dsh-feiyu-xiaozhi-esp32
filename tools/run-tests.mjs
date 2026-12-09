@@ -143,6 +143,8 @@ const TESTS = [
   'client-workbench.mjs',
   // 「大肥鱼 · 生命中枢」沉浸主舞台与演示态零写守卫（T08）
   'client-stage.mjs',
+  // Phase 2 活体栖境与记忆宇宙扩展路由（avatar/emotion、world、interact、stream、galaxy、self、alarm、review/touch）
+  'world-routes-test.mjs',
 ]
 
 const filter = process.argv[2] || ''

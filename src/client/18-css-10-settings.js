@@ -48,6 +48,21 @@
   box-shadow:0 6px 20px -6px var(--fy-accent-glow),0 0 0 1px color-mix(in srgb,var(--fy-accent-2) 14%,transparent),inset 0 1px 0 rgba(255,255,255,.42);
   transition:transform .24s var(--fy-ease-spring),box-shadow .26s var(--fy-ease-expo)}
 .fy-avatar:hover{transform:translateY(-1px) scale(1.04);box-shadow:0 10px 24px -6px var(--fy-accent-glow),0 0 16px -4px var(--fy-cyan-glow),inset 0 1px 0 rgba(255,255,255,.55)}
+.fy-avatar::after{content:"";position:absolute;inset:1px;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(160deg,rgba(255,255,255,.34),transparent 46%);mix-blend-mode:soft-light}
+.fy-avatar .fy-koi-glyph{position:relative;color:var(--fy-accent);filter:drop-shadow(0 1px 5px var(--fy-accent-glow));
+  transform-origin:68% 50%;transition:transform .5s var(--fy-ease-spring),color .24s,filter .26s}
+.fy-avatar:hover .fy-koi-glyph{color:var(--fy-accent-2);transform:rotate(-9deg) translateX(1px);filter:drop-shadow(0 2px 8px var(--fy-cyan-glow))}
+/* 前往大肥鱼世界：状态点随生物钟呼吸（ok 绿 / warn 琥珀 / idle 灰） */
+.fy-portal-btn{gap:7px;padding:5px 12px 5px 10px;font-weight:600;white-space:nowrap;
+  border-color:color-mix(in srgb,var(--fy-accent) 30%,var(--fy-border-subtle));
+  background:linear-gradient(135deg,color-mix(in srgb,var(--fy-accent) 12%,var(--fy-surface-elevated)),color-mix(in srgb,var(--fy-accent-2) 8%,var(--fy-surface-well)))}
+.fy-portal-btn:hover:not(:disabled){border-color:var(--fy-accent);box-shadow:0 6px 18px -6px var(--fy-accent-glow),0 0 14px -4px var(--fy-cyan-glow)}
+.fy-portal-btn svg{flex:none;transition:transform .24s var(--fy-ease-spring)}
+.fy-portal-btn:hover svg{transform:translate(2px,-2px)}
+.fy-portal-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#98a2b3)}
+.fy-portal-btn[data-state="ok"] .fy-portal-dot{background:var(--fy-ok);box-shadow:0 0 8px var(--fy-ok-glow);animation:fy-pulse-ring 2.8s var(--fy-ease-expo) infinite}
+.fy-portal-btn[data-state="warn"] .fy-portal-dot{background:var(--fy-warn);box-shadow:0 0 8px var(--fy-warn-glow);animation:fy-pulse-warn 2.4s var(--fy-ease-expo) infinite}
 .fy-h1{font-size:16px;font-weight:700;letter-spacing:-.02em;line-height:1.25}
 
 /* ── 黏性工作台分类导航坞（供 T07 总装与设置页共用）── */
@@ -57,7 +72,15 @@
   backdrop-filter:var(--fy-blur);-webkit-backdrop-filter:var(--fy-blur);
   box-shadow:var(--fy-shadow-card);transition:border-color .2s var(--fy-ease-snappy),box-shadow .24s var(--fy-ease-expo)}
 .fy-wb-nav:hover{border-color:var(--fy-border-strong)}
-.fy-wb-pills{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0}
+.fy-wb-pills{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0}
+/* 滑动光学胶囊：ref 回调写 --pill-x/y/w/h；有滑块时选中胶囊自身变透明，由滑块承载渐变 */
+.fy-wb-slider{position:absolute;left:0;top:0;width:var(--pill-w,0);height:var(--pill-h,0);border-radius:999px;pointer-events:none;
+  transform:translate(var(--pill-x,0),var(--pill-y,0));opacity:0;
+  background:linear-gradient(135deg,var(--fy-accent),color-mix(in srgb,var(--fy-accent) 76%,var(--fy-accent-2)));
+  box-shadow:0 3px 12px -3px var(--fy-accent-glow),inset 0 1px 0 rgba(255,255,255,.28)}
+.fy-wb-pills.has-slider .fy-wb-slider{opacity:1;transition:transform .34s var(--fy-ease-spring),width .28s var(--fy-ease-expo),height .28s var(--fy-ease-expo),opacity .18s}
+.fy-wb-pills.has-slider .fy-wb-pill{position:relative;z-index:1}
+.fy-wb-pills.has-slider .fy-wb-pill.on{background:transparent;box-shadow:none}
 .fy-wb-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;
   border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary,#6b7480);
   font:inherit;font-size:12.5px;font-weight:500;line-height:1.25;cursor:pointer;white-space:nowrap;
@@ -119,11 +142,90 @@
 .fy-conn-ck{padding:8px 10px;border-radius:var(--fy-radius-md);background:color-mix(in srgb,var(--fy-surface-well) 68%,transparent);
   border:1px solid color-mix(in srgb,var(--fy-border-subtle) 80%,transparent)}
 .fy-mem{max-height:232px;overflow:auto;margin-top:8px;font-size:12px;line-height:1.7;padding-right:2px}
-.fy-report{max-height:260px;overflow:auto;margin-top:10px;font-size:12px;line-height:1.7;
-  background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);border-radius:10px;
-  padding:10px 12px;white-space:pre-wrap;word-break:break-word}
 .fy-mem-item{padding:4px 0;border-bottom:1px dashed var(--fy-border-subtle);color:var(--dsw-alias-label-secondary,#8b95a5)}
 .fy-mem-item b{color:var(--dsw-alias-label-primary,inherit);font-weight:500;margin-right:6px}
+
+/* ── 通道卡：每个通道一条 2px 色相发丝线 + 同色聚光，关闭的通道整体淡出 ── */
+.fy-channel{--ch-a:var(--fy-accent);--ch-b:var(--fy-accent-2)}
+.fy-channel[data-channel="bilibili"]{--ch-a:#fb7299;--ch-b:#23ade5}
+.fy-channel[data-channel="douyin"]{--ch-a:#00d4e5;--ch-b:#fe2c55}
+.fy-channel[data-channel="qq"]{--ch-a:#12b7f5;--ch-b:#3b82f6}
+.fy-channel[data-channel="wechat"]{--ch-a:#07c160;--ch-b:#10b981}
+.fy-channel[data-channel="esp32"]{--ch-a:#f59e0b;--ch-b:#fb923c}
+.fy-channel[data-channel]::after{content:"";position:absolute;left:14px;right:14px;top:-1px;height:2px;border-radius:2px;pointer-events:none;
+  background:linear-gradient(90deg,var(--ch-a),var(--ch-b));opacity:.82;transition:opacity .26s var(--fy-ease-snappy)}
+.fy-channel[data-channel]::before{background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),color-mix(in srgb,var(--ch-a) 16%,transparent),transparent 72%)}
+.fy-channel[data-channel]:hover::after{opacity:1}
+.fy-channel[data-enabled="false"]{border-color:color-mix(in srgb,var(--fy-border-subtle) 80%,transparent)}
+.fy-channel[data-enabled="false"]::after{opacity:.2}
+.fy-channel[data-enabled="false"] .fy-card-title{color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-channel[data-enabled="false"] .fy-ch-glyph{opacity:.45;color:inherit}
+.fy-ch-glyph{flex:none;margin-right:7px;color:var(--ch-a,var(--fy-accent));vertical-align:-2px;
+  filter:drop-shadow(0 0 4px color-mix(in srgb,var(--ch-a,var(--fy-accent)) 38%,transparent));
+  transition:opacity .22s,color .22s,filter .24s}
+.fy-channel .fy-card-title{display:flex;align-items:center}
+/* ESP32 云端 ASR / TTS 两列并排（宽屏），窄屏纵向堆叠 */
+.fy-prov-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+.fy-prov-cols > *{min-width:0}
+@media (min-width:820px){
+  .fy-prov-cols{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  .fy-prov-cols .fy-esp32-kind{margin-top:12px}
+}
+
+/* ── 生物钟 24h 天文轨道 · 步进器 · 角色设定遥测 ── */
+.fy-circ{display:flex;flex-direction:column;gap:9px;margin:2px 0 12px;min-width:0}
+.fy-circ-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0}
+.fy-circ-win{font-size:15px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums;
+  font-family:ui-monospace,Consolas,"Courier New",monospace}
+.fy-circ[data-valid="false"] .fy-circ-win{font-family:inherit;font-size:12.5px;font-weight:600;color:var(--fy-warn)}
+.fy-circ-badge{display:inline-flex;align-items:center;padding:2px 10px;border-radius:999px;font-size:11.5px;font-weight:600;
+  font-variant-numeric:tabular-nums;color:var(--fy-accent);
+  background:color-mix(in srgb,var(--fy-accent) 11%,transparent);border:1px solid color-mix(in srgb,var(--fy-accent) 26%,transparent)}
+.fy-circ-rail{position:relative;height:56px;margin:6px 12px 0;border-radius:14px;touch-action:none;user-select:none;-webkit-user-select:none}
+.fy-circ-sky{position:absolute;left:-12px;right:-12px;top:0;bottom:18px;border-radius:14px;overflow:hidden;
+  border:1px solid var(--fy-border-subtle);
+  background:linear-gradient(90deg,#141a3a 0%,#1c2a5c 14%,#f2a65a 27%,#8fd0ff 38%,#bfe6ff 50%,#8fd0ff 62%,#f08a5d 74%,#2a2f66 87%,#141a3a 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -10px 18px -10px rgba(10,14,40,.5);opacity:.9}
+.fy-circ-sky::after{content:"";position:absolute;inset:0;
+  background:linear-gradient(180deg,rgba(255,255,255,.16),transparent 40%,rgba(8,12,34,.22))}
+.fy-circ-span{position:absolute;top:10px;height:20px;border-radius:999px;pointer-events:none;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--fy-accent) 88%,#fff),var(--fy-accent-2));
+  box-shadow:0 0 0 1px rgba(255,255,255,.4),0 0 16px -2px var(--fy-accent-glow),inset 0 1px 0 rgba(255,255,255,.5);
+  transition:left .2s var(--fy-ease-expo),width .2s var(--fy-ease-expo)}
+.fy-circ-pip{position:absolute;top:20px;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;transform:rotate(45deg);pointer-events:none;
+  background:#fff;border:1.5px solid var(--fy-accent);border-radius:2px;box-shadow:0 0 8px var(--fy-accent-glow);
+  transition:left .2s var(--fy-ease-expo)}
+.fy-circ-handle{position:absolute;top:20px;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;cursor:grab;outline:none;
+  background:var(--fy-surface-elevated);border:2px solid var(--fy-accent);
+  box-shadow:0 2px 10px -2px var(--fy-accent-glow),0 0 0 3px color-mix(in srgb,var(--fy-accent) 18%,transparent);
+  touch-action:none;transition:transform .18s var(--fy-ease-spring),box-shadow .2s}
+.fy-circ-handle.end{border-color:var(--fy-accent-2);box-shadow:0 2px 10px -2px var(--fy-cyan-glow),0 0 0 3px color-mix(in srgb,var(--fy-accent-2) 18%,transparent)}
+.fy-circ-handle:hover{transform:scale(1.12)}
+.fy-circ-handle:active{cursor:grabbing;transform:scale(1.18)}
+.fy-circ-handle:focus-visible{box-shadow:0 0 0 3px var(--fy-surface-elevated),0 0 0 5px var(--fy-accent)}
+.fy-circ-handle-time{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%) translateY(3px);padding:1px 7px;border-radius:6px;
+  font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;opacity:0;
+  color:var(--dsw-alias-label-primary,inherit);background:var(--fy-surface-elevated);border:1px solid var(--fy-border-strong);
+  box-shadow:var(--fy-shadow-card);transition:opacity .16s,transform .2s var(--fy-ease-spring)}
+.fy-circ-handle:hover .fy-circ-handle-time,.fy-circ-handle:focus-visible .fy-circ-handle-time,.fy-circ-handle:active .fy-circ-handle-time{opacity:1;transform:translateX(-50%)}
+.fy-circ-ticks{position:absolute;left:0;right:0;bottom:0;height:16px;pointer-events:none}
+.fy-circ-tick{position:absolute;bottom:0;transform:translateX(-50%);font-size:10.5px;font-variant-numeric:tabular-nums;
+  color:var(--dsw-alias-label-tertiary,#98a2b3)}
+.fy-circ-tick::before{content:"";position:absolute;left:50%;top:-4px;width:1px;height:4px;background:var(--fy-border-strong)}
+.fy-circ-presets{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.fy-circ-preset{padding:3px 11px;border-radius:999px;font-size:12px}
+.fy-circ-preset.on{color:var(--fy-accent);border-color:var(--fy-accent);font-weight:600;
+  background:color-mix(in srgb,var(--fy-accent) 11%,var(--fy-surface-well));box-shadow:0 0 0 1px color-mix(in srgb,var(--fy-accent) 28%,transparent)}
+.fy-stepper{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.fy-step-btn{width:28px;height:28px;padding:0;border-radius:50%;font-size:15px;font-weight:600}
+.fy-stepper input.fy-input{text-align:center}
+.fy-persona-act{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:6px 10px;min-width:0}
+.fy-persona-count{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-variant-numeric:tabular-nums;white-space:nowrap;
+  color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-persona-count[data-dirty="true"]{color:var(--fy-warn)}
+.fy-persona-dirty{flex:none;width:7px;height:7px;border-radius:50%;background:var(--fy-warn);box-shadow:0 0 8px var(--fy-warn-glow);
+  animation:fy-pulse-warn 2.4s var(--fy-ease-expo) infinite}
+.fy-btn-compact{padding:3px 9px;font-size:12px}
 
 /* ── 危险安全区（发光珊瑚左边界）与实验区二次确认 ── */
 .fy-zone{display:flex;flex-direction:column;gap:6px;margin-top:6px;
@@ -145,6 +247,11 @@
 .fy-exp-confirm-title{font-size:13px;font-weight:600;color:var(--fy-danger)}
 .fy-exp-confirm-risk{font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary,#6b7480)}
 .fy-exp-confirm .fy-row{margin:4px 0 0}
+/* 危险区 active：对应开关为开时，珊瑚边界升级为呼吸脉冲 */
+.fy-zone[data-active="true"]{border-left-width:4px;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--fy-danger) 14%,transparent),transparent 72%);
+  animation:fy-zone-pulse 2.8s ease-in-out infinite}
+@keyframes fy-zone-pulse{0%,100%{box-shadow:-3px 0 12px -5px var(--fy-danger-glow)}50%{box-shadow:-4px 0 18px -3px var(--fy-danger-glow)}}
 
 /* ── ESP32 遥测胶囊 · 耗时指标 · 白名单与云端管线子卡 ── */
 .fy-esp32-checks{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:12px;min-width:0}

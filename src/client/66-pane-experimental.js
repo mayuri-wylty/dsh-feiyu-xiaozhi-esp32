@@ -24,25 +24,9 @@ const EXP_ITEMS = [
 	},
 ];
 
-// 唱歌/RVC 的入口（以前在「音色」卡里，默认开着）。只有解锁后才出现。
-function SingAction(props) {
-	const { busy, setBusy, flash } = props;
-	return h(Field, { label: "唱歌 / RVC" },
-		h("button", {
-			className: "fy-btn", disabled: busy === "sing",
-			onClick: async () => {
-				setBusy("sing");
-				try {
-					const r = await api("/sing", { method: "POST", body: JSON.stringify({ theme: "白饭" }) });
-					flash(r.ok ? "写词合成中，唱完发你 QQ 🎵" : "启动失败", !r.ok);
-				} catch (e) { flash("唱歌失败：" + ((e && e.message) || e), true); }
-				finally { setBusy(""); }
-			},
-		}, busy === "sing" ? "唱着呢…" : "唱一首"));
-}
-
+// 「唱一首」属运行时动作，已迁到「大肥鱼 · 世界」的动作台；这里只管开关与风险确认。
 function ExperimentalZone(props) {
-	const { draft, setDraft, save, setSvc, flash, busy, setBusy } = props;
+	const { draft, setDraft, save, setSvc, flash } = props;
 	const { commitProps } = useSave({ save: save });
 	const [pending, setPending] = useState("");   // 待二次确认的实验项（draft 键）
 
@@ -69,7 +53,7 @@ function ExperimentalZone(props) {
 	const applyOn = async (key) => {
 		setPending("");
 		setKey(key, true);
-		if (key === "singOn") { await save({ qq: { sing: true } }, "唱歌已开：在实验区点「唱一首」试试"); return; }
+		if (key === "singOn") { await save({ qq: { sing: true } }, "唱歌已开：前往大肥鱼世界可随时点「唱一首」"); return; }
 		if (key === "webSelfUp") { await save({ web: { selfUpgrade: { enabled: true } } }, "自我升级已开：改代码前强制备份，改完强制测试+日志"); return; }
 		if (key === "evoOn") { await save({ personality: { evolve: { enabled: true } } }, "人格进化已开：她定期复盘并更新自己的人设"); return; }
 		if (key === "webRoam") {
@@ -97,7 +81,7 @@ function ExperimentalZone(props) {
 		"data-wb-group": "freedom",
 		"data-bento": "half",
 	}, spotlightProps()),
-		h(DangerZone, { title: "实验功能" },
+		h(DangerZone, { title: "实验功能", active: !!(draft.singOn || draft.webSelfUp || draft.webRoam || draft.evoOn) },
 			EXP_ITEMS.map((it) => h(Field, { key: it.key, label: it.label },
 				h(Tip, { label: it.label + " 风险说明", text: it.risk }),
 				h(Toggle, {
@@ -117,7 +101,6 @@ function ExperimentalZone(props) {
 					id: "fy-evo-days", type: "number", min: 1, max: 30, value: draft.evoDays,
 					onChange: (e) => setDraft(Object.assign({}, draft, { evoDays: e.target.value })),
 				}, commitProps("personality.evolve.days", "进化间隔已保存", { className: "fy-input fy-w-xs", parse: (v) => Math.max(1, Number(v) || 2) })))) : null,
-			draft.singOn ? h(SingAction, { busy: busy, setBusy: setBusy, flash: flash }) : null,
 			pendingItem ? h("div", { className: "fy-exp-confirm", role: "group", "aria-label": "确认开启实验功能" },
 				h("div", { className: "fy-exp-confirm-title" }, "确认开启「" + pendingItem.label + "」？"),
 				h("div", { className: "fy-exp-confirm-risk" }, pendingItem.risk),

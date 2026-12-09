@@ -17,7 +17,7 @@ import assert from 'node:assert/strict'
 
 const require = createRequire(import.meta.url)
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-const clientPath = path.join(root, 'client.js')
+const clientPath = process.env.FEIYU_CLIENT_PATH || path.join(root, 'client.js')
 
 // ── 极小 React（同 client-primitives.mjs）────────────────────────────────
 const Fragment = Symbol.for('fragment')
@@ -136,7 +136,11 @@ for (const name of ['DouyinCard', 'BiliCard']) {
   assert.deepEqual(n.reads, oLive.reads, name + '：渲染期读取的 draft 键集合应与旧版一致（扣除退役键）')
   assert.deepEqual(n.setKeys, oLive.setKeys, name + '：setDraft 写入的键集合应与旧版一致（扣除退役键）')
   assert.deepEqual(n.paths, oLive.paths, name + '：save 路径集合应与旧版一致（扣除退役键）')
-  assert.deepEqual(n.calls, o.calls, name + '：服务回调（启停/刷视频）应与旧版一致')
+  // 「自主观看 / 静默自助刷」属运行时动作，已迁到「大肥鱼 · 世界」：卡片不再触发 startWatch / startBiliWatch，其余服务回调不变
+  const RETIRED_CALLS = new Set(['startWatch', 'startBiliWatch'])
+  assert.ok(o.calls.some((c) => RETIRED_CALLS.has(c)), name + '：旧版应触发过 startWatch/startBiliWatch（否则这条对比失去意义）')
+  assert.deepEqual(n.calls, o.calls.filter((c) => !RETIRED_CALLS.has(c)), name + '：服务回调（启停/自由刷）应与旧版一致（扣除已迁走的观看动作）')
+  assert.ok(!n.calls.some((c) => RETIRED_CALLS.has(c)), name + '：不得再有运行时观看动作')
   console.log(`${name} ✓ reads=${n.reads.length} setKeys=${n.setKeys.length} savePaths=${n.paths.length} calls=${n.calls.length}`)
 }
 
@@ -186,6 +190,23 @@ for (const name of ['DouyinCard', 'BiliCard']) {
   assert.ok(texts(cls(dyTree, 'fy-zone-head')[0]).join('').includes('风控风险'), '风控风险组头只剩标题')
   assert.equal(collect(cls(dyTree, 'fy-zone')[0], (x) => x.type === 'button' && x.props.role === 'switch' && classes(x).includes('on')).length, 1, '评论 @ 开关本身仍反映已开')
   assert.equal(cls(dyTree, 'fy-hint').length + cls(dyTree, 'fy-sub').length + cls(dyTree, 'fy-sw-desc').length, 0, '抖音卡无灰字说明')
+
+  // Team 3：通道属性 + 危险区 active + 运行时动作行已迁走
+  assert.equal(cls(biliTree, 'fy-channel')[0].props['data-channel'], 'bilibili')
+  assert.equal(cls(dyTree, 'fy-channel')[0].props['data-channel'], 'douyin')
+  assert.equal(cls(biliTree, 'fy-channel')[0].props['data-enabled'], undefined, '未传 enabled 时不写 data-enabled')
+  const enabledOf = (C, on) => cls(render(() => createElement(C, Object.assign(mk(), { enabled: on }))), 'fy-channel')[0].props['data-enabled']
+  assert.equal(enabledOf(P.BiliCard, false), 'false')
+  assert.equal(enabledOf(P.DouyinCard, true), 'true')
+  assert.equal(cls(biliTree, 'fy-zone')[0].props['data-active'], 'true', '活人感有开关为开 → active')
+  assert.equal(cls(dyTree, 'fy-zone')[0].props['data-active'], 'true', '评论 @ 开着 → 风控风险 active')
+  const idleBili = render(() => createElement(P.BiliCard, mk(Object.fromEntries(Object.keys(full).map((k) => [k, false])))))
+  assert.equal(cls(idleBili, 'fy-zone')[0].props['data-active'], undefined, '活人感全关 → 不 active')
+  assert.equal(cls(render(() => createElement(P.DouyinCard, mk({ douyinAt: false }))), 'fy-zone')[0].props['data-active'], undefined, '评论 @ 关 → 不 active')
+  for (const [tag, t] of [['B站', biliTree], ['抖音', dyTree]]) {
+    const all = texts(t).join('|')
+    for (const gone of ['静默自助刷', '静默刷一轮', '自主观看', '开始看']) assert.ok(!all.includes(gone), tag + '卡不应再有：' + gone)
+  }
   assert.ok(!texts(dyTree).some((t) => /0\s*=\s*不限/.test(t)), '抖音卡无 "0 = 不限" 句子')
 }
 

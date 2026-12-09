@@ -50,7 +50,7 @@ globalThis.document = { head: { appendChild() {} }, getElementById: () => null, 
 globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => '{}' })
 const requireReact = (n) => { if (n === 'react') return reactStub; throw new Error('未预期的 require：' + n) }
 
-require(path.join(root, 'client.js'))
+require(process.env.FEIYU_CLIENT_PATH || path.join(root, 'client.js'))
 const N = globalThis.__spec.factory(requireReact).__test
 const oldSrc = execFileSync('git', ['show', `${BASE}:client.js`], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26 })
 const patched = oldSrc.replace('exports.name = name;',

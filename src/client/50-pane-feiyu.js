@@ -77,7 +77,8 @@ const WB_CATS = [
 ];
 const WB_CH_STATE_LABEL = { ok: "正常", warn: "注意", off: "异常", unknown: "未检测" };
 
-function FeiyuSection() {
+// props.close：DSH 设置弹窗的关闭回调（跳去会话页侧栏的「大肥鱼 · 世界 / 记忆」前要先收起设置弹窗）。
+function FeiyuSection(props) {
 	useStyles();
 
 	const [cfg, setCfg] = useState(null);
@@ -98,7 +99,6 @@ function FeiyuSection() {
 	// 存下来渲染「从备份恢复」入口，而不是落进 catch 显示一句「载入失败」。
 	const [corrupt, setCorrupt] = useState(null);
 	const [notice, setNotice] = useState(null);
-	const [report, setReport] = useState("");
 	const [wbCat, setWbCat] = useState("all");
 	const [cmdOpen, setCmdOpen] = useState(false);
 	const [wizardOpenSeq, setWizardOpenSeq] = useState(0);
@@ -345,47 +345,7 @@ function FeiyuSection() {
 		} finally { setBusy(""); }
 	}, [draft, flash]);
 
-	const genReport = useCallback(async () => {
-		setBusy("report");
-		try {
-			const r = await api("/report", { method: "POST", body: JSON.stringify({ days: 1 }) });
-			if (r.ok) { setReport(r.markdown || ""); flash("日报已生成：" + (r.path || "")); }
-			else flash((r.errors || []).join("；") || "生成失败", true);
-		} catch (e) {
-			flash("生成日报失败：" + ((e && e.message) || e), true);
-		} finally { setBusy(""); }
-	}, [flash]);
-
-	const startWatch = useCallback(async () => {
-		setBusy("watch");
-		try {
-			const r = await api("/watch", { method: "POST", body: JSON.stringify({ duration: 10, max: 3 }) });
-			flash(r.ok ? (r.note || "自主观看已开始") : (r.errors || []).join("；") || "启动失败", !r.ok);
-		} catch (e) {
-			flash("启动自主观看失败：" + ((e && e.message) || e), true);
-		} finally { setBusy(""); }
-	}, [flash]);
-
-	const genReview = useCallback(async () => {
-		setBusy("review");
-		try {
-			const r = await api("/review", { method: "POST", body: JSON.stringify({ days: 1 }) });
-			if (r.ok) { setReport(r.text || ""); flash("复盘已写进私人日记"); }
-			else flash((r.errors || []).join("；") || "复盘失败", true);
-		} catch (e) {
-			flash("复盘失败：" + ((e && e.message) || e), true);
-		} finally { setBusy(""); }
-	}, [flash]);
-
-	const startBiliWatch = useCallback(async () => {
-		setBusy("biliwatch");
-		try {
-			const r = await api("/bili-watch", { method: "POST", body: JSON.stringify({ max: 2 }) });
-			flash(r.ok ? (r.note || "B站静默刷已开始") : (r.errors || []).join("；") || "启动失败", !r.ok);
-		} catch (e) {
-			flash("启动 B站静默刷失败：" + ((e && e.message) || e), true);
-		} finally { setBusy(""); }
-	}, [flash]);
+	// 运行时动作（静默刷 / 自主观看 / 日报 / 复盘 / 唱歌）已迁到「大肥鱼 · 世界」，设置页只保留配置。
 
 	const toggleFreeRoam = useCallback(async (platform, on) => {
 		setBusy("freeroam:" + platform);
@@ -456,17 +416,41 @@ function FeiyuSection() {
 		}
 	}, [cfg, flash]);
 
-	const commitNight = useCallback(() => {
-		const start = String(draft.nightStart || "").trim() || "20:00";
-		const end = String(draft.nightEnd || "").trim() || "24:00";
-		const wakes = Math.max(1, Math.min(12, Number(draft.nightWakes) || 1));   // 后端 night-plan 上限是 12，以前夹到 5
+	// 作息落盘。无参 = 读草稿（输入框失焦）；带 {start,end,wakes}（可只给其中几项）= 用覆盖值 ——
+	// 时间轴拖拽松手 / 预设 / 步进器刚 setDraft，闭包里的 draft 还是上一帧，必须以覆盖值为准。
+	// 时间格式不合法就不落盘（后端 night-plan 解析不了会直接抛错），并如实提示。
+	const commitNight = useCallback(async (over) => {
+		const o = over && typeof over === "object" && ("start" in over || "end" in over || "wakes" in over) ? over : {};
+		const rawStart = (o.start != null ? String(o.start) : String(draft.nightStart || "")).trim() || "20:00";
+		const rawEnd = (o.end != null ? String(o.end) : String(draft.nightEnd || "")).trim() || "24:00";
+		const rawWakes = o.wakes != null ? o.wakes : draft.nightWakes;
+		const sMin = parseClockMin(rawStart);
+		const eMin = parseClockMin(rawEnd);
+		if (!Number.isFinite(sMin) || !Number.isFinite(eMin)) {
+			flash("作息时间格式应为 HH:MM，例如 20:00（24:00 表示午夜）", true);
+			return false;
+		}
+		const start = formatClockMin(sMin);
+		const end = formatClockMin(eMin);
+		const wakes = clampWakes(rawWakes);   // 后端 night-plan 上限是 12，以前夹到 5
 		// 只改第一个窗口：以前整组替换成单元素，多窗口配置一编辑就丢
 		const wins = ((cfg && cfg.night && Array.isArray(cfg.night.windows)) ? cfg.night.windows : []).slice();
 		const first = Object.assign({}, wins[0] || {}, { start: start, end: end, wakes: wakes });
 		wins[0] = first;
-		save({ night: { windows: wins } },
+		const ok = await save({ night: { windows: wins } },
 			"作息已保存：" + start + " → " + end + "，醒 " + wakes + " 次");
-	}, [cfg, draft, save]);
+		// 落盘后把输入框里的写法归一成落盘值（"8:30" → "08:30"、超界次数 → 12）；用户已经改去别的内容就不动它
+		if (ok) {
+			setDraft((prev) => {
+				const next = Object.assign({}, prev);
+				if (String(prev.nightStart || "").trim() === rawStart) next.nightStart = start;
+				if (String(prev.nightEnd || "").trim() === rawEnd) next.nightEnd = end;
+				if (String(prev.nightWakes).trim() === String(rawWakes).trim()) next.nightWakes = wakes;
+				return next;
+			});
+		}
+		return ok;
+	}, [cfg, draft, save, flash]);
 
 	const startNapcat = useCallback(async () => {
 		setBusy("svc:napcat");
@@ -501,13 +485,16 @@ function FeiyuSection() {
 		} finally { setBusy(""); }
 	}, [draft, flash]);
 
+	// 返回是否落盘成功：角色设定卡据此决定要不要把「未保存」基线前移。
 	const savePersona = useCallback(async () => {
 		setBusy("persona");
 		try {
 			await api("/persona", { method: "POST", body: JSON.stringify({ text: persona }) });
 			flash("角色设定已保存，她下次醒来就照这个活");
+			return true;
 		} catch (e) {
 			flash("保存失败：" + ((e && e.message) || e), true);
+			return false;
 		} finally { setBusy(""); }
 	}, [persona, flash]);
 
@@ -566,6 +553,32 @@ function FeiyuSection() {
 	const curDry = status ? !!status.dryRun : null;
 	const nextDry = curDry === true ? false : true;
 
+	// 跳去会话页侧栏的另一页（世界 / 记忆）：成功后收起设置弹窗；宿主 layout 不可用时只给一句温和提示，不报错。
+	const goPanel = (panelId, label) => {
+		if (navigateToPanel(panelId)) {
+			if (props && typeof props.close === "function") props.close();
+			return true;
+		}
+		flash("暂时跳不过去：请从会话页左侧栏打开「" + label + "」");
+		return false;
+	};
+	const goWorld = () => goPanel("feiyu-world", "大肥鱼 · 世界");
+	const goMemory = () => goPanel("feiyu-memory", "大肥鱼 · 记忆");
+
+	// 分类坞滑动光学胶囊：零 Hook 的 ref 回调 —— 选中的胶囊挂载 / 重渲染时把自己的几何写到 .fy-wb-pills 的 CSS 变量上，
+	// 并给容器加 .has-slider（此后选中态由 .fy-wb-slider 承担）。没有 DOM 度量（SSR / 测试桩）时什么都不做，退化为胶囊自带的实底选中态。
+	const syncPill = (el) => {
+		if (!el || !el.parentNode || typeof el.offsetWidth !== "number" || el.offsetWidth <= 0) return;
+		const box = el.parentNode;
+		if (box.style && typeof box.style.setProperty === "function") {
+			box.style.setProperty("--pill-x", el.offsetLeft + "px");
+			box.style.setProperty("--pill-y", el.offsetTop + "px");
+			box.style.setProperty("--pill-w", el.offsetWidth + "px");
+			box.style.setProperty("--pill-h", el.offsetHeight + "px");
+		}
+		if (box.classList && typeof box.classList.add === "function") box.classList.add("has-slider");
+	};
+
 	const workbenchCommands = [
 		// 通道卡片跳转
 		{ id: "jump-bili", title: "前往 B站 通道", group: "通道", keywords: ["b站", "bilibili", "bili", "弹幕", "动态", "cookie", "自由刷"], badge: chBadge("bilibili"), run: () => jumpToCard("fy-ch-bili") },
@@ -581,7 +594,10 @@ function FeiyuSection() {
 		// 自由与作息跳转
 		{ id: "jump-freedom", title: "前往 完全自由", group: "自由与作息", keywords: ["完全自由", "freedom", "危险区", "放飞"], danger: true, run: () => jumpToCard("fy-card-freedom") },
 		{ id: "jump-experimental", title: "前往 实验功能", group: "自由与作息", keywords: ["实验功能", "实验", "唱歌", "rvc", "自我升级", "自由上网", "人格进化"], danger: true, run: () => jumpToCard("fy-card-experimental") },
-		{ id: "jump-schedule", title: "前往 作息与日报", group: "自由与作息", keywords: ["作息", "schedule", "醒来窗口", "生物钟", "日报", "复盘"], run: () => jumpToCard("fy-card-schedule") },
+		{ id: "jump-schedule", title: "前往 生物钟作息", group: "自由与作息", keywords: ["作息", "schedule", "醒来窗口", "醒来次数", "生物钟", "时间轴", "夜猫"], run: () => jumpToCard("fy-card-schedule") },
+		// 会话页侧栏的另外两页：运行时动作（静默刷 / 自主观看 / 日报 / 复盘 / 唱歌 / 语音对话记录）都在世界里
+		{ id: "nav-world", title: "前往大肥鱼世界 ↗", group: "前往世界", keywords: ["世界", "world", "生命中枢", "舞台", "活动台", "静默刷", "自主观看", "开始看", "唱一首", "唱歌", "日报", "复盘", "对话记录"], run: () => goWorld() },
+		{ id: "nav-memory", title: "打开大肥鱼 · 记忆 ↗", group: "前往世界", keywords: ["记忆", "memory", "八层记忆", "图谱", "回忆", "atlas"], run: () => goMemory() },
 		// 快捷操作
 		{ id: "act-wizard", title: "展开配置向导", group: "快捷操作", keywords: ["向导", "wizard", "引导", "配置", "初始化"], run: () => setWizardOpenSeq((n) => n + 1) },
 		{ id: "act-refresh", title: "刷新全部状态", group: "快捷操作", keywords: ["刷新", "refresh", "同步", "重检", "状态"], run: () => refreshAll() },
@@ -598,10 +614,6 @@ function FeiyuSection() {
 				if (ok) setStatus((prev) => Object.assign({}, prev || {}, { dryRun: nextDry }));
 			},
 		},
-		{ id: "act-bili-watch", title: "B站静默刷一轮", group: "快捷操作", keywords: ["b站", "bilibili", "静默刷", "刷视频"], disabled: busy === "biliwatch", run: () => startBiliWatch() },
-		{ id: "act-douyin-watch", title: "抖音开始看（10 分钟）", group: "快捷操作", keywords: ["抖音", "douyin", "自主观看", "开始看"], disabled: busy === "watch", run: () => startWatch() },
-		{ id: "act-report", title: "生成今日日报", group: "快捷操作", keywords: ["日报", "report", "观看日报"], disabled: busy === "report", run: () => genReport() },
-		{ id: "act-review", title: "写今日复盘", group: "快捷操作", keywords: ["复盘", "review", "日记"], disabled: busy === "review", run: () => genReview() },
 		{ id: "act-voice-test", title: "试听当前音色", group: "快捷操作", keywords: ["音色", "试听", "语音", "voice"], disabled: busy === "voice", run: () => testVoice() },
 	];
 
@@ -625,7 +637,7 @@ function FeiyuSection() {
 
 	return h("div", { className: "fy-panel", "data-wb-cat": wbCat },
 
-		// 抬头（配置文件路径放 title，不占版面；右侧提供命令舱入口与生命中枢提示）
+		// 抬头（配置文件路径放 title，不占版面；右侧提供命令舱入口与前往「大肥鱼世界」的发光入口）
 		h("div", {
 			className: "fy-hero",
 			"data-wb-group": "always",
@@ -633,7 +645,7 @@ function FeiyuSection() {
 			title: "配置文件：" + (cfgPath || "~/.dsh/feiyu.config.json") + "（面板改动即时写入，下次唤醒/重启生效）",
 		},
 			h("div", { className: "fy-hero-meta" },
-				h("div", { className: "fy-avatar" }, "🐟"),
+				h("div", { className: "fy-avatar" }, h(KoiIcon, { size: 20, className: "fy-koi-glyph" })),
 				h("div", { className: "fy-h1" }, "大肥鱼 · 私享版")),
 			h("div", { className: "fy-hero-act" },
 				h("button", {
@@ -642,11 +654,13 @@ function FeiyuSection() {
 					"aria-label": "打开快捷命令舱",
 					onClick: () => setCmdOpen(true),
 				}, "指令", h("kbd", { className: "fy-cmd-kbd" }, "Ctrl K")),
-				h(Tip, {
-					id: "fy-tip-stage-entry",
-					label: "生命中枢",
-					text: "点击左侧栏「大肥鱼 · 生命中枢」可进入实时动态舞台与窗口内全屏展示。",
-				}))),
+				// 状态点跟随生物钟：运行中 = 绿光，停着 = 琥珀，还没读到 = 灰
+				h("button", {
+					type: "button",
+					className: "fy-btn fy-portal-btn",
+					"data-state": !status ? "idle" : (status.scheduler && status.scheduler.ok ? "ok" : "warn"),
+					onClick: goWorld,
+				}, h("span", { className: "fy-portal-dot", "aria-hidden": "true" }), "前往大肥鱼世界", h(ArrowUpRightIcon, { size: 13 })))),
 
 		// 黏性工作台分类坞（仅 CSS data-wb-cat 过滤，零卸载，未保存草稿完整保留）
 		h("div", {
@@ -658,6 +672,7 @@ function FeiyuSection() {
 			onKeyDown: onWbNavKeyDown,
 		},
 			h("div", { className: "fy-wb-pills", role: "presentation" },
+				h("span", { className: "fy-wb-slider", "aria-hidden": "true" }),
 				WB_CATS.map((cat) => {
 					const active = wbCat === cat.id;
 					const isCh = cat.id === "channels";
@@ -665,6 +680,7 @@ function FeiyuSection() {
 					const isWarn = isCh && channelAlerts > 0;
 					return h("button", {
 						key: cat.id,
+						ref: active ? syncPill : undefined,
 						type: "button",
 						role: "tab",
 						className: "fy-wb-pill" + (active ? " on" : ""),
@@ -698,7 +714,7 @@ function FeiyuSection() {
 		// 状态条：5 通道状态点 | 演练·真发 | 体检；ESP32 的开关态直接读 platforms.esp32
 		S(h(StatusBar, {
 			raw: cx.raw, platforms: platforms, status: status, selftest: selftest, busy: busy,
-			runSelftest: runSelftest, save: save, setStatus: setStatus,
+			runSelftest: runSelftest, save: save, setStatus: setStatus, onJump: jumpToCard,
 			refresh: refreshAll, errs: Object.keys(softErr).map((k) => softErr[k]).concat(cx.err ? ["连接状态读取失败：" + cx.err] : []),
 		})),
 
@@ -708,24 +724,29 @@ function FeiyuSection() {
 		S(cx.msg ? h("div", { className: "fy-notice" + (cx.msg.err ? " err" : ""), role: cx.msg.err ? "alert" : "status", "data-wb-group": "always", "data-bento": "full" }, cx.msg.text) : null),
 
 		// 通道卡：B站、抖音、QQ、微信、小智ESP32
+		// enabled = 平台启用开关的当前态（缺省按开）：卡片据此给 data-enabled，关着的通道整卡淡出
 		S(h(BiliCard, {
-			draft: draft, setDraft: setDraft, save: save, busy: busy, startBiliWatch: startBiliWatch, toggleFreeRoam: toggleFreeRoam,
+			draft: draft, setDraft: setDraft, save: save, toggleFreeRoam: toggleFreeRoam,
 			state: chState("bilibili"), toggle: platToggle("bilibili"), action: chAction("bilibili"), top: chTop("bilibili"),
+			enabled: platforms.bilibili !== false,
 		})),
 		S(h(DouyinCard, {
-			draft: draft, setDraft: setDraft, save: save, busy: busy, startWatch: startWatch,
+			draft: draft, setDraft: setDraft, save: save,
 			restartService: restartService, toggleFreeRoam: toggleFreeRoam,
 			state: chState("douyin"), toggle: platToggle("douyin"), action: chAction("douyin"), top: chTop("douyin"),
+			enabled: platforms.douyin !== false,
 		})),
 		S(h(QqCard, {
 			draft: draft, setDraft: setDraft, saveProactive: saveProactive,
 			state: chState("qq"), toggle: platToggle("qq"), action: chAction("qq"), top: chTop("qq"),
+			enabled: platforms.qq !== false,
 		})),
 		S(h(WechatCard, {
 			draft: draft, setDraft: setDraft, save: save,
 			state: chState("wechat"), toggle: platToggle("wechat"), action: chAction("wechat"), top: chTop("wechat"),
+			enabled: platforms.wechat !== false,
 		})),
-		S(h(Esp32Card, { toggle: platToggle("esp32") })),
+		S(h(Esp32Card, { toggle: platToggle("esp32"), enabled: platforms.esp32 !== false })),
 
 		// 通用区：主人 / 大脑 / 音色
 		S(h(GeneralCards, {
@@ -745,11 +766,10 @@ function FeiyuSection() {
 		})),
 		// 实验功能（T10）：唱歌/RVC、自我升级、自由上网、人格进化，默认关闭、开启需确认
 		S(h(ExperimentalZone, {
-			draft: draft, setDraft: setDraft, save: save, setSvc: setSvc, flash: flash, busy: busy, setBusy: setBusy,
+			draft: draft, setDraft: setDraft, save: save, setSvc: setSvc, flash: flash,
 		})),
 		S(h(FreedomZone, {
-			part: "schedule", draft: draft, setDraft: setDraft, busy: busy, commitNight: commitNight,
-			genReport: genReport, genReview: genReview, report: report,
+			part: "schedule", draft: draft, setDraft: setDraft, commitNight: commitNight,
 		})),
 
 		// 尾部挂载全局命令舱（保持前面所有直属子序与扁平 hookIndex 恒定）

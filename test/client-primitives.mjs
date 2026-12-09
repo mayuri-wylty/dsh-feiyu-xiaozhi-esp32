@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 
 const require = createRequire(import.meta.url)
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-const clientPath = path.join(root, 'client.js')
+const clientPath = process.env.FEIYU_CLIENT_PATH || path.join(root, 'client.js')
 
 // ── 极小 React ────────────────────────────────────────────────────────────
 const Fragment = Symbol.for('fragment')

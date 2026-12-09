@@ -121,18 +121,155 @@ function NumberField(props) {
 			: null);
 }
 
+// ── 定制几何图标（零外部依赖，替换通用齿轮，适配会话页与设置页侧边栏）──────
+function KoiIcon(props) {
+	const size = (props && props.size) || 18;
+	const cls = props && props.className ? props.className : undefined;
+	return h("svg", {
+		width: size, height: size, viewBox: "0 0 24 24", fill: "none",
+		stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round",
+		className: cls, "aria-hidden": "true",
+	},
+		h("path", { d: "M 5 12 C 7.5 6.8 14 6.5 18.8 12 C 14 17.5 7.5 17.2 5 12 Z" }),
+		h("path", { d: "M 5 12 L 2.2 8.4 M 5 12 L 2.2 15.6" }),
+		h("path", { d: "M 11.4 8.2 Q 13.6 5.2 16 6.4" }),
+		h("path", { d: "M 11.2 15.6 Q 13 18.2 15.2 17.3" }),
+		h("circle", { cx: 14.8, cy: 11.3, r: 1.05, fill: "currentColor", stroke: "none" }));
+}
+
+function GalaxyIcon(props) {
+	const size = (props && props.size) || 18;
+	const cls = props && props.className ? props.className : undefined;
+	return h("svg", {
+		width: size, height: size, viewBox: "0 0 24 24", fill: "none",
+		stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round",
+		className: cls, "aria-hidden": "true",
+	},
+		h("circle", { cx: 12, cy: 12, r: 2.4, fill: "currentColor", stroke: "none" }),
+		h("ellipse", { cx: 12, cy: 12, rx: 9.2, ry: 4.1, transform: "rotate(-28 12 12)" }),
+		h("ellipse", { cx: 12, cy: 12, rx: 9.2, ry: 4.1, transform: "rotate(32 12 12)", opacity: 0.55 }),
+		h("circle", { cx: 18.2, cy: 7.4, r: 1.2, fill: "currentColor", stroke: "none" }),
+		h("circle", { cx: 5.8, cy: 16.4, r: 1.0, fill: "currentColor", stroke: "none" }));
+}
+
+function ArrowUpRightIcon(props) {
+	const size = (props && props.size) || 14;
+	return h("svg", {
+		width: size, height: size, viewBox: "0 0 16 16", fill: "none",
+		stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round",
+		"aria-hidden": "true",
+	},
+		h("path", { d: "M 5 11 L 11 5" }),
+		h("path", { d: "M 6 5 L 11 5 L 11 10" }));
+}
+
+function ChannelGlyph(props) {
+	const ch = String((props && props.channel) || "");
+	const size = (props && props.size) || 14;
+	const common = {
+		width: size, height: size, viewBox: "0 0 16 16", fill: "none",
+		stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round",
+		className: "fy-ch-glyph", "aria-hidden": "true",
+	};
+	if (ch === "bilibili") {
+		return h("svg", common,
+			h("rect", { x: 2, y: 4.5, width: 12, height: 9, rx: 2.2 }),
+			h("path", { d: "M 5.5 2.3 L 7 4.5 M 10.5 2.3 L 9 4.5 M 6 8.3 L 6 9.8 M 10 8.3 L 10 9.8" }));
+	}
+	if (ch === "douyin") {
+		return h("svg", common,
+			h("path", { d: "M 9.6 2.5 L 9.6 10.4 A 2.6 2.6 0 1 1 7 7.8" }),
+			h("path", { d: "M 9.6 3.2 C 10.6 4.8 11.9 5.5 13.4 5.7" }));
+	}
+	if (ch === "qq") {
+		return h("svg", common,
+			h("circle", { cx: 8, cy: 6.8, r: 3.6 }),
+			h("path", { d: "M 4.2 13.4 C 4.8 10.8 11.2 10.8 11.8 13.4" }));
+	}
+	if (ch === "wechat") {
+		return h("svg", common,
+			h("path", { d: "M 6.5 3.2 C 3.8 3.2 2 5 2 7.2 C 2 8.5 2.7 9.6 3.9 10.3 L 3.3 12.2 L 5.4 11.1 C 5.8 11.2 6.1 11.2 6.5 11.2" }),
+			h("ellipse", { cx: 10.4, cy: 9.8, rx: 3.6, ry: 2.9 }));
+	}
+	if (ch === "esp32") {
+		return h("svg", common,
+			h("rect", { x: 4.5, y: 4.5, width: 7, height: 7, rx: 1.5 }),
+			h("path", { d: "M 6.5 2 L 6.5 4.5 M 9.5 2 L 9.5 4.5 M 6.5 11.5 L 6.5 14 M 9.5 11.5 L 9.5 14 M 2 6.5 L 4.5 6.5 M 2 9.5 L 4.5 9.5 M 11.5 6.5 L 14 6.5 M 11.5 9.5 L 14 9.5" }));
+	}
+	return null;
+}
+
+// ===== ProbabilitySlider =====
+// 0–1 触感弹簧滑条 + 百分比胶囊 + 精确数值输入（完整兼容键盘与失焦保存）
+function ProbabilitySlider(props) {
+	const rawNum = Number(props.value);
+	const clamped = Number.isFinite(rawNum) ? Math.max(0, Math.min(1, rawNum)) : 0;
+	const pct = Math.round(clamped * 100);
+	const commit = (v) => {
+		if (props.onCommit) props.onCommit({ target: { value: v } });
+	};
+	return h("div", { className: "fy-prob" },
+		h("div", { className: "fy-range-wrap" },
+			h("input", {
+				type: "range",
+				className: "fy-range",
+				min: 0, max: 1, step: 0.05,
+				value: clamped,
+				"aria-label": (props.label || "概率") + "滑条",
+				style: { "--pct": pct + "%" },
+				onChange: (e) => { if (props.onChange) props.onChange(e); },
+				onPointerUp: (e) => commit(e.target.value),
+				onKeyUp: (e) => {
+					if (e && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End")) {
+						commit(e.target.value);
+					}
+				},
+				onBlur: (e) => commit(e.target.value),
+			})),
+		h("span", { className: "fy-range-val" }, pct + "%"),
+		h("input", {
+			id: props.id,
+			type: "number",
+			min: 0, max: 1, step: 0.05,
+			className: props.inputClassName || "fy-input fy-w-xs",
+			value: props.value,
+			onChange: props.onChange,
+			onBlur: props.onCommit,
+		}));
+}
+
 // ===== Segmented =====
-// options: [{value,label,danger?}]；danger 选项选中时红底
+// options: [{value,label,danger?}]；零 Hook 物理滑动光学滑块（真实浏览器经 ref 回调写 --seg-x/--seg-w，无 DOM 度量时无缝退化为实底选中态）
 function Segmented(props) {
+	const opts = props.options || [];
+	const activeOpt = opts.find((o) => o.value === props.value) || null;
+	const syncThumb = (el) => {
+		if (!el || !el.parentNode || typeof el.offsetWidth !== "number" || el.offsetWidth <= 0) return;
+		if (el.parentNode.style && typeof el.parentNode.style.setProperty === "function") {
+			el.parentNode.style.setProperty("--seg-x", el.offsetLeft + "px");
+			el.parentNode.style.setProperty("--seg-w", el.offsetWidth + "px");
+		}
+		if (el.parentNode.classList && typeof el.parentNode.classList.add === "function") {
+			el.parentNode.classList.add("has-thumb");
+		}
+	};
 	return h("div", { className: "fy-seg", role: "radiogroup" },
-		(props.options || []).map((o) => h("button", {
-			key: String(o.value),
-			type: "button",
-			role: "radio",
-			"aria-checked": props.value === o.value ? "true" : "false",
-			className: "fy-seg-opt" + (props.value === o.value ? " on" : "") + (o.danger ? " danger" : ""),
-			onClick: () => props.onChange(o.value),
-		}, o.label)));
+		h("span", {
+			className: "fy-seg-thumb" + (activeOpt && activeOpt.danger ? " danger" : ""),
+			"aria-hidden": "true",
+		}),
+		opts.map((o) => {
+			const isOn = props.value === o.value;
+			return h("button", {
+				key: String(o.value),
+				ref: isOn ? syncThumb : undefined,
+				type: "button",
+				role: "radio",
+				"aria-checked": isOn ? "true" : "false",
+				className: "fy-seg-opt" + (isOn ? " on" : "") + (o.danger ? " danger" : ""),
+				onClick: () => props.onChange(o.value),
+			}, o.label);
+		}));
 }
 
 // ===== StatusDot =====
@@ -155,8 +292,7 @@ function StatusDot(props) {
 }
 
 // ===== ChannelCard =====
-// 卡头 = 名称 + StatusDot ｜ 右侧：启用开关槽(toggle) + 主动作槽(action)；root 带 id 供状态条锚点滚动；无 hint/footer 槽
-// stateTitle（可选）= 状态点的具体原因（如「未运行」）：只进可聚焦气泡，不额外显示文字
+// 卡头 = 几何图标 + 名称 + StatusDot ｜ 右侧：启用开关槽(toggle) + 主动作槽(action)；root 带 id/data-channel/data-enabled
 function ChannelCard(props) {
 	const attrs = Object.assign({
 		className: "fy-card fy-channel",
@@ -164,9 +300,13 @@ function ChannelCard(props) {
 		"data-wb-group": props.wbGroup || "channels",
 		"data-bento": props.bento || "half",
 	}, spotlightProps());
+	if (props.channel) attrs["data-channel"] = props.channel;
+	if (props.enabled !== undefined) attrs["data-enabled"] = props.enabled ? "true" : "false";
 	return h("section", attrs,
 		h("div", { className: "fy-card-head" },
-			h("div", { className: "fy-card-title" }, props.title,
+			h("div", { className: "fy-card-title" },
+				props.channel ? h(ChannelGlyph, { channel: props.channel }) : null,
+				props.title,
 				props.state ? h(StatusDot, { state: props.state, tip: props.stateTitle, tipId: props.id ? props.id + "-state-tip" : undefined }) : null),
 			props.toggle
 				? h("div", { className: "fy-card-act" }, props.toggle, props.action || null)
@@ -175,12 +315,12 @@ function ChannelCard(props) {
 }
 
 // ===== DangerZone =====
-// 折叠头显示 summary（调用方传字符串，如"已开 2 项"）；内容始终挂在树里，仅 display 切换
+// 折叠头显示 summary（调用方传字符串）；内容始终挂在树里，仅 display 切换；active=true 时左轨脉冲警示
 function DangerZone(props) {
 	const [open, setOpen] = useState(!!props.defaultOpen);
 	const bodyId = useRef("");
 	if (!bodyId.current) bodyId.current = "fy-zone-" + (++__uidSeq);
-	return h("div", { className: "fy-zone" },
+	return h("div", { className: "fy-zone", "data-active": props.active ? "true" : undefined },
 		h("button", { type: "button", className: "fy-zone-head", "aria-expanded": open ? "true" : "false", "aria-controls": bodyId.current, onClick: () => setOpen(!open) },
 			h("span", null, (open ? "▾ " : "▸ ") + props.title),
 			props.summary ? h("span", { className: "fy-zone-summary" }, props.summary) : null),
@@ -284,3 +424,8 @@ __test.ChannelCard = ChannelCard;
 __test.DangerZone = DangerZone;
 __test.FreeBrowse = FreeBrowse;
 __test.useSave = useSave;
+__test.KoiIcon = KoiIcon;
+__test.GalaxyIcon = GalaxyIcon;
+__test.ArrowUpRightIcon = ArrowUpRightIcon;
+__test.ChannelGlyph = ChannelGlyph;
+__test.ProbabilitySlider = ProbabilitySlider;

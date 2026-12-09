@@ -164,9 +164,10 @@ const mod = spec.factory((n) => {
   throw new Error('未预期的 require：' + n)
 })
 const components = {}
-mod.apply({ slots: { inject: (_s, fn) => fn(), register: (o, C) => { components[o.id] = C; return () => {} } } })
-Component = view === 'stage' ? components['dsh-feiyu-stage']
-  : view === 'memory' ? components['dsh-feiyu-memory']
+// 设置页 id=dsh-feiyu；会话页侧栏的主区页面用 key（feiyu-world / feiyu-memory）；侧栏图标项不收
+mod.apply({ slots: { inject: (_s, fn) => fn(), register: (o, C) => { if (o.name !== 'sidebar.panellist') components[o.id || o.key] = C; return () => {} } } })
+Component = view === 'stage' ? components['feiyu-world']
+  : view === 'memory' ? components['feiyu-memory']
     : components['dsh-feiyu']
 if (typeof Component !== 'function') throw new Error('没拿到注册的组件：' + view)
 

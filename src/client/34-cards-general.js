@@ -1,8 +1,22 @@
 // ===== GeneralCards =====
 // part: "base"（主人、大脑、音色）| "persona"（角色设定）。两段分处面板不同位置，所以拆成两个 part。
+
+// 角色设定的编辑遥测：字数 = 非空白字符（按码点数，CJK / emoji 都算一个）；行数 = 文本行数（末尾换行不算多一行）。
+function personaStats(text) {
+	const s = String(text == null ? "" : text);
+	if (!s) return { chars: 0, lines: 0 };
+	return {
+		chars: Array.from(s.replace(/\s+/g, "")).length,
+		lines: s.replace(/\r?\n$/, "").split(/\r?\n/).length,
+	};
+}
+
 function GeneralCards(props) {
 	const { cfg, draft, setDraft, voices, busy, setBusy, save, flash, saveLlmKey, testVoice, persona, setPersona, savePersona } = props;
 	const { commitProps } = useSave({ save: save });
+	// 角色设定的「已保存基线」：首次读到非空文本（或父级传入 personaSaved）时定下，保存成功后前移；
+	// 与当前文本不同就亮「未保存」琥珀点。基线只用来提示，不拦截保存按钮。
+	const savedPersona = useRef(null);
 	const trim = (v) => String(v == null ? "" : v).trim();
 	const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
 	// 输入框 id：由配置路径派生，稳定且可读；Field 的 <label for> 与控件共用它
@@ -18,14 +32,40 @@ function GeneralCards(props) {
 		};
 	};
 
+	// 0–1 概率：触感滑条 + 精确数值框共用同一个 id / draft 键 / 失焦保存（clamp01），键盘与旧数值框路径完全一致
+	const probSlider = (draftKey, path, label, msg) => {
+		const cp = commitProps(path, msg, { className: "fy-input fy-w-xs", parse: clamp01 });
+		return h(ProbabilitySlider, {
+			id: fieldId(path), label: label, value: draft[draftKey],
+			onChange: (e) => setDraft(Object.assign({}, draft, { [draftKey]: e.target.value })),
+			onCommit: cp.onBlur, inputClassName: cp.className,
+		});
+	};
+
 	if (props.part === "persona") {
+		const text = typeof persona === "string" ? persona : "";
+		if (savedPersona.current === null) {
+			if (typeof props.personaSaved === "string") savedPersona.current = props.personaSaved;
+			else if (text) savedPersona.current = text;
+		}
+		const dirty = text !== (savedPersona.current === null ? "" : savedPersona.current);
+		const stats = personaStats(text);
+		const onSavePersona = async () => {
+			if (typeof savePersona !== "function") return;
+			const r = await savePersona();
+			if (r !== false) savedPersona.current = text;   // 保存失败（返回 false）时基线不动，未保存点继续亮
+		};
 		return h(Card, {
 			id: "fy-card-persona",
 			title: "角色设定",
 			wbGroup: "core",
 			bento: "full",
-			extra: h("button", { className: "fy-btn primary", disabled: busy === "persona", onClick: savePersona },
-				busy === "persona" ? "保存中…" : "保存角色设定"),
+			extra: h("div", { className: "fy-persona-act" },
+				h("span", { className: "fy-persona-count", "data-dirty": dirty ? "true" : undefined },
+					dirty ? h("i", { className: "fy-persona-dirty", role: "img", "aria-label": "有未保存的修改", title: "有未保存的修改" }) : null,
+					stats.chars + " 字 · " + stats.lines + " 行"),
+				h("button", { className: "fy-btn primary", disabled: busy === "persona", onClick: onSavePersona },
+					busy === "persona" ? "保存中…" : "保存角色设定")),
 		},
 			h("textarea", {
 				className: "fy-input",
@@ -94,17 +134,9 @@ function GeneralCards(props) {
 				h("button", {
 					className: "fy-btn", disabled: busy === "voice",
 					onClick: testVoice,
-				}, busy === "voice" ? "合成中…" : "试听")),
-			h(Field, { label: "语音概率", suffix: "0–1", htmlFor: fieldId("qq.voice_chance") },
-				h("input", Object.assign({
-					id: fieldId("qq.voice_chance"),
-					type: "number", min: 0, max: 1, step: 0.05,
-					value: draft.voiceChance,
-					onChange: (e) => setDraft(Object.assign({}, draft, { voiceChance: e.target.value })),
-				}, commitProps("qq.voice_chance", "语音概率已保存", { className: "fy-input fy-w-sm", parse: clamp01 })))),
-			h(Field, { label: "音色工坊" },
+				}, busy === "voice" ? "合成中…" : "试听"),
 				h("button", {
-					className: "fy-btn", disabled: busy === "voiceall",
+					className: "fy-btn fy-btn-compact", disabled: busy === "voiceall",
 					onClick: async () => {
 						setBusy("voiceall");
 						try {
@@ -114,15 +146,12 @@ function GeneralCards(props) {
 						finally { setBusy(""); }
 					},
 				}, busy === "voiceall" ? "试听中…" : "全部试听")),
+			h(Field, { label: "语音概率", suffix: "0–1", htmlFor: fieldId("qq.voice_chance") },
+				probSlider("voiceChance", "qq.voice_chance", "语音概率", "语音概率已保存")),
 
 			h("div", { className: "fy-general-group" }, "表情包"),
 			h(Field, { label: "表情包概率", suffix: "0–1", htmlFor: fieldId("qq.stickerChance") },
-				h("input", Object.assign({
-					id: fieldId("qq.stickerChance"),
-					type: "number", min: 0, max: 1, step: 0.05,
-					value: draft.stickerChance,
-					onChange: (e) => setDraft(Object.assign({}, draft, { stickerChance: e.target.value })),
-				}, commitProps("qq.stickerChance", "表情包概率已保存", { className: "fy-input fy-w-sm", parse: clamp01 })))),
+				probSlider("stickerChance", "qq.stickerChance", "表情包概率", "表情包概率已保存")),
 			h(Field, { label: "AI 表情包" },
 				h(Toggle, {
 					on: draft.aiSticker,
@@ -138,3 +167,4 @@ function GeneralCards(props) {
 
 // 测试注册表（见 00-shell.js）。
 __test.GeneralCards = GeneralCards;
+__test.personaStats = personaStats;

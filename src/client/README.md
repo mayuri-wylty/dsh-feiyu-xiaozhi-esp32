@@ -34,13 +34,13 @@ node scripts/build-client.mjs --check   # 只比对（提交前 / CI）
 | `00-shell.js` | `window.__ModuleLoader__.load` 头、`require("react")`、`__test` 注册表（`@raw`） |
 | `10-api.js` | `/dsh-feiyu/api` 请求层与重试 |
 | `15-utils.js` | 时间/深合并等纯工具 |
-| `18-css.js` | `CSS` 模板字面量（`@raw`） |
+| `18-css-*.js` | CSS 模板字面量（`@raw`）：`00-tokens`、`05-command`、`10-settings`、`20-stage`、`30-memory`，`99-bundle` 聚合为 `CSS` |
 | `20-primitives.js` | Field / NumberField / Toggle / Segmented / StatusDot / Tip / ChannelCard / DangerZone / FreeBrowse / useSave |
 | `25-connections.js` | 连接中心（契约见 `docs/2026-11-12-connection-center-contract.md`） |
 | `30-card-esp32.js` | 小智 ESP32 通道卡 + 云端 ASR/TTS 配置块 |
 | `32-statusbar.js` | 顶部单行状态条 |
 | `34-cards-general.js` | 主人 / 大脑 / 音色 / 角色设定 |
-| `36-memory-page.js` | 八层记忆只读页 |
+| `36-memory-page.js` | 「大肥鱼 · 记忆」页面装配（`MemoryPage`：三视角 HUD、快捷键、演示态） |
 | `38-cards-qq-wechat.js` | QQ 卡 + 微信卡 |
 | `40-cards-freedom.js` | 作息与「完全自由」总开关（DangerZone） |
 | `42-cards-quota.js` | `QuotaRow` / `isZeroNum`（B站·抖音卡共用） |
@@ -48,7 +48,9 @@ node scripts/build-client.mjs --check   # 只比对（提交前 / CI）
 | `46-card-bili.js` | B站卡 |
 | `50-pane-feiyu.js` | 「大肥鱼」主面板装配 |
 | `66-pane-experimental.js` | 实验功能（唱歌/RVC、自我升级、自由上网、人格进化；默认关闭、开启需确认） |
-| `60-pane-memory.js` | 「大肥鱼 · 记忆」独立设置页 + `apply()` |
+| `60-pane-memory.js` | 槽位注册 `apply()`：设置页 `settings.section`「大肥鱼」；会话页侧栏 `sidebar.panellist` + `main`：`feiyu-world`、`feiyu-memory` |
+| `70-stage/*.js` | 「大肥鱼 · 世界」：`00-stage-data`（`useStageData`、SSE、演示态零写）、`10-biocore`（水面 Canvas 与水声合成）、`20-orbit`（水晶容器与五通道卫星）、`30-inspector`（通道抽屉、手账、表情衣橱）、`40-nebula`（左右信息翼）、`50-dock`（顶栏与控制坞）、`60-stage-page`（装配与快捷键） |
+| `80-memory/*.js` | 「大肥鱼 · 记忆」：`00-memory-data`（演示星海、`useMemUniverse`）、`10-galaxy-physics`（纯物理，无 DOM）、`20-galaxy-canvas`（Canvas + SVG 降级）、`30-galaxy-inspector`、`40-chronicle-cinema`、`50-self-alarms` |
 | `62-pane-wizard.js` | 配置向导 `WizardPanel`（四步流程、医生条目与修复、状态机） |
 | `64-wizard/*.js` | 向导的分步片段：`00-platforms`（平台元数据与纯函数）、`10-step-platform`、`20-step-fields`、`30-step-test`、`40-step-enable`、`50-doctor` |
 | `99-footer.js` | `exports.*` 与 `return module.exports`（`@raw`） |

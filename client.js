@@ -4,8 +4,9 @@
  * 和 dsh-purge / 官方 dsh-client-ui-* 同一套契约：
  *   · 本文件由 dsh-client-modules 通过 package.json 的 exports["./client"] +
  *     dsh.client 声明发现，用 window.__ModuleLoader__ 包装成客户端模块；
- *   · inject: ["slots"] —— 等 slots 服务就绪再 apply；
- *   · 注册两个槽位 settings.section：「大肥鱼」（设置）与「大肥鱼 · 记忆」（只读记忆页）。
+ *   · inject: ["slots", "layout"] —— 等 slots / layout 服务就绪再 apply（layout 用于侧栏页面间跳转）；
+ *   · 设置页注册 settings.section「大肥鱼」（纯配置）；会话页侧栏注册 sidebar.panellist + main：
+ *     「大肥鱼 · 世界」（feiyu-world）与「大肥鱼 · 记忆」（feiyu-memory）。
  *
  * 所有请求走同源 /dsh-feiyu/api/*，凭据由宿主会话自带，不需要任何 token。
  */
@@ -21,11 +22,25 @@ window.__ModuleLoader__.load({
 		const { useState, useEffect, useCallback, useRef } = react;
 
 		const name = "dsh-feiyu";
-		const inject = ["slots"];
+		const inject = ["slots", "layout"];
+
+		// 宿主上下文引用（由 apply(ctx) 注入）：用于会话页侧栏面板间跨屏跳转（layout.selectPanel）
+		let __hostCtx = null;
+		function setHostCtx(ctx) { __hostCtx = ctx || null; }
+		function navigateToPanel(panelId) {
+			try {
+				const lay = __hostCtx && (typeof __hostCtx.get === "function" ? __hostCtx.get("layout") : __hostCtx.layout);
+				if (lay && typeof lay.selectPanel === "function") {
+					lay.selectPanel(panelId);
+					return true;
+				}
+			} catch {}
+			return false;
+		}
 
 		// 测试注册表：各片段在自己末尾把要暴露的纯函数/组件挂上来（`__test.X = X;`），
 		// footer 统一 `exports.__test = __test`。这样每条泳道只改自己的片段，不用抢同一段字面量。
-		const __test = {};
+		const __test = { navigateToPanel: navigateToPanel };
 
 		// ── 接口层 ────────────────────────────────────────────────────────────
 		const API = "/dsh-feiyu/api";
@@ -134,8 +149,9 @@ window.__ModuleLoader__.load({
 		const localToday = () => localDayOf(Date.now());
 		const localMonth = () => localMonthOf(Date.now());
 
-		// ── 设计系统 Token · 动效物理曲线 · 光学基础原语（Abyssal Bioluminescence × Optical Glass）──
+		// ── 设计系统 Token · 动效物理曲线 · 光学基础原语（Liquid Glass Sanctuary × Optical Glass）──
 		const CSS_TOKENS = `
+@property --fy-prism-deg{syntax:'<angle>';inherits:false;initial-value:125deg}
 :root{
   --fy-ease-spring:cubic-bezier(0.34,1.56,0.64,1);
   --fy-ease-expo:cubic-bezier(0.16,1,0.3,1);
@@ -162,6 +178,12 @@ window.__ModuleLoader__.load({
   --fy-shadow-hover:0 2px 6px rgba(15,23,42,.06),0 14px 32px -14px rgba(37,99,235,.16),inset 0 1px 0 rgba(255,255,255,.85);
   --fy-shadow-pop:0 12px 36px -8px rgba(15,23,42,.18),0 2px 8px rgba(15,23,42,.06);
   --fy-blur:blur(14px) saturate(140%);
+  --fy-glass-bg:rgba(255,255,255,.74);
+  --fy-glass-pod:rgba(255,255,255,.84);
+  --fy-specular-top:rgba(255,255,255,.88);
+  --fy-glass-shadow:0 10px 32px -12px rgba(15,23,42,.14),0 2px 6px rgba(15,23,42,.05);
+  --fy-water-0:#f3f8fc;
+  --fy-water-1:#e1eff9;
   --fy-radius-lg:16px;
   --fy-radius-md:12px;
   --fy-radius-sm:9px;
@@ -188,6 +210,12 @@ window.__ModuleLoader__.load({
   --fy-shadow-card:0 2px 8px rgba(0,0,0,.28),0 10px 28px -14px rgba(0,0,0,.46),inset 0 1px 0 rgba(255,255,255,.06);
   --fy-shadow-hover:0 4px 14px rgba(0,0,0,.36),0 18px 40px -14px rgba(34,211,238,.20),inset 0 1px 0 rgba(255,255,255,.11);
   --fy-shadow-pop:0 18px 48px -8px rgba(0,0,0,.62),0 0 0 1px rgba(255,255,255,.06);
+  --fy-glass-bg:rgba(13,20,36,.64);
+  --fy-glass-pod:rgba(14,22,38,.78);
+  --fy-specular-top:rgba(255,255,255,.14);
+  --fy-glass-shadow:0 18px 46px -12px rgba(0,0,0,.62),0 0 0 1px rgba(255,255,255,.06);
+  --fy-water-0:#060b16;
+  --fy-water-1:#0d1a30;
 }}
 html[data-theme=dark],.dark{
   --fy-accent:#5b93ff;
@@ -211,6 +239,12 @@ html[data-theme=dark],.dark{
   --fy-shadow-card:0 2px 8px rgba(0,0,0,.28),0 10px 28px -14px rgba(0,0,0,.46),inset 0 1px 0 rgba(255,255,255,.06);
   --fy-shadow-hover:0 4px 14px rgba(0,0,0,.36),0 18px 40px -14px rgba(34,211,238,.20),inset 0 1px 0 rgba(255,255,255,.11);
   --fy-shadow-pop:0 18px 48px -8px rgba(0,0,0,.62),0 0 0 1px rgba(255,255,255,.06);
+  --fy-glass-bg:rgba(13,20,36,.64);
+  --fy-glass-pod:rgba(14,22,38,.78);
+  --fy-specular-top:rgba(255,255,255,.14);
+  --fy-glass-shadow:0 18px 46px -12px rgba(0,0,0,.62),0 0 0 1px rgba(255,255,255,.06);
+  --fy-water-0:#060b16;
+  --fy-water-1:#0d1a30;
 }
 
 /* ── 全局关键帧动效库 ── */
@@ -285,14 +319,46 @@ textarea.fy-input{width:100%;min-height:136px;resize:vertical;line-height:1.65;f
 .fy-danger{--fy-danger-local:var(--fy-danger);color:var(--fy-danger)}
 .fy-switch.fy-danger.on{background:linear-gradient(135deg,var(--fy-danger),#f07167);border-color:transparent;box-shadow:0 0 14px -2px var(--fy-danger-glow)}
 
-.fy-seg{display:inline-flex;padding:2px;gap:2px;background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);border-radius:10px;overflow:hidden}
-.fy-seg-opt{background:transparent;border:0;border-radius:7px;
+.fy-seg{position:relative;display:inline-flex;padding:2px;gap:2px;background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);border-radius:10px;overflow:hidden}
+.fy-seg-thumb{position:absolute;top:2px;bottom:2px;left:0;border-radius:7px;pointer-events:none;opacity:0;
+  width:var(--seg-w,0px);transform:translateX(var(--seg-x,0px));
+  background:linear-gradient(135deg,var(--fy-accent),color-mix(in srgb,var(--fy-accent) 82%,var(--fy-accent-2)));
+  box-shadow:0 2px 8px -2px var(--fy-accent-glow);
+  transition:transform .3s var(--fy-ease-spring),width .24s var(--fy-ease-expo),background .22s,opacity .15s}
+.fy-seg.has-thumb .fy-seg-thumb{opacity:1}
+.fy-seg-thumb.danger{background:linear-gradient(135deg,var(--fy-danger),#e85d5d);box-shadow:0 2px 10px -2px var(--fy-danger-glow)}
+.fy-seg-opt{position:relative;z-index:1;background:transparent;border:0;border-radius:7px;
   color:var(--dsw-alias-label-secondary,#6b7480);padding:4px 13px;font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;
   transition:background .22s var(--fy-ease-expo),color .18s,box-shadow .22s,transform .16s var(--fy-ease-spring)}
 .fy-seg-opt:hover:not(.on){color:var(--dsw-alias-label-primary,inherit);background:color-mix(in srgb,currentColor 6%,transparent)}
 .fy-seg-opt:active{transform:scale(.96)}
 .fy-seg-opt.on{background:linear-gradient(135deg,var(--fy-accent),color-mix(in srgb,var(--fy-accent) 82%,var(--fy-accent-2)));color:#fff;box-shadow:0 2px 8px -2px var(--fy-accent-glow)}
 .fy-seg-opt.danger.on{background:linear-gradient(135deg,var(--fy-danger),#e85d5d);color:#fff;box-shadow:0 2px 10px -2px var(--fy-danger-glow)}
+.fy-seg.has-thumb .fy-seg-opt.on,.fy-seg.has-thumb .fy-seg-opt.danger.on{background:transparent;box-shadow:none}
+
+/* ── 触感概率滑条与棱镜玻璃原语 ── */
+.fy-prob{display:inline-flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0;flex:1 1 220px}
+.fy-range-wrap{position:relative;display:inline-flex;align-items:center;flex:1 1 116px;min-width:100px;max-width:210px;height:24px}
+.fy-range{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:999px;outline:none;cursor:pointer;
+  background:linear-gradient(90deg,var(--fy-accent) 0%,var(--fy-accent-2) var(--pct,50%),var(--fy-surface-well) var(--pct,50%));
+  border:1px solid color-mix(in srgb,var(--fy-border-subtle) 85%,transparent);transition:box-shadow .2s}
+.fy-range:focus-visible{box-shadow:0 0 0 3px var(--fy-accent-glow)}
+.fy-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;border-radius:50%;
+  background:#fff;border:2px solid var(--fy-accent);box-shadow:0 2px 8px -1px var(--fy-accent-glow),0 0 0 1px rgba(255,255,255,.6);
+  transition:transform .2s var(--fy-ease-spring),box-shadow .2s}
+.fy-range:hover::-webkit-slider-thumb{transform:scale(1.14);box-shadow:0 3px 12px var(--fy-accent-glow)}
+.fy-range:active::-webkit-slider-thumb{transform:scale(1.22)}
+.fy-range-val{min-width:40px;text-align:center;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;
+  padding:2px 7px;border-radius:999px;background:color-mix(in srgb,var(--fy-accent) 12%,var(--fy-surface-well));
+  color:var(--fy-accent);border:1px solid color-mix(in srgb,var(--fy-accent) 24%,transparent)}
+@keyframes fy-prism-spin{0%{--fy-prism-deg:0deg}100%{--fy-prism-deg:360deg}}
+.fy-prism-glass{position:relative;background:var(--fy-glass-bg);backdrop-filter:blur(16px) saturate(160%);-webkit-backdrop-filter:blur(16px) saturate(160%);
+  box-shadow:inset 0 1px 0 var(--fy-specular-top),var(--fy-glass-shadow)}
+.fy-prism-glass::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
+  background:conic-gradient(from var(--fy-prism-deg) at var(--mx,50%) var(--my,50%),
+    transparent 0deg 55deg,rgba(56,217,255,.58) 115deg,rgba(255,168,224,.46) 160deg,rgba(255,226,130,.44) 205deg,transparent 265deg 360deg);
+  -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+  -webkit-mask-composite:xor;mask-composite:exclude;opacity:calc(.34 + var(--spot-o,0) * .54);transition:opacity .28s var(--fy-ease-expo)}
 
 /* ── 呼吸状态点与光学胶囊 ── */
 .fy-dot-ok,.fy-dot-warn,.fy-dot-off,.fy-dot-idle{position:relative;display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px;flex:none}
@@ -589,6 +655,21 @@ html[data-theme=dark],.dark{
   box-shadow:0 6px 20px -6px var(--fy-accent-glow),0 0 0 1px color-mix(in srgb,var(--fy-accent-2) 14%,transparent),inset 0 1px 0 rgba(255,255,255,.42);
   transition:transform .24s var(--fy-ease-spring),box-shadow .26s var(--fy-ease-expo)}
 .fy-avatar:hover{transform:translateY(-1px) scale(1.04);box-shadow:0 10px 24px -6px var(--fy-accent-glow),0 0 16px -4px var(--fy-cyan-glow),inset 0 1px 0 rgba(255,255,255,.55)}
+.fy-avatar::after{content:"";position:absolute;inset:1px;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(160deg,rgba(255,255,255,.34),transparent 46%);mix-blend-mode:soft-light}
+.fy-avatar .fy-koi-glyph{position:relative;color:var(--fy-accent);filter:drop-shadow(0 1px 5px var(--fy-accent-glow));
+  transform-origin:68% 50%;transition:transform .5s var(--fy-ease-spring),color .24s,filter .26s}
+.fy-avatar:hover .fy-koi-glyph{color:var(--fy-accent-2);transform:rotate(-9deg) translateX(1px);filter:drop-shadow(0 2px 8px var(--fy-cyan-glow))}
+/* 前往大肥鱼世界：状态点随生物钟呼吸（ok 绿 / warn 琥珀 / idle 灰） */
+.fy-portal-btn{gap:7px;padding:5px 12px 5px 10px;font-weight:600;white-space:nowrap;
+  border-color:color-mix(in srgb,var(--fy-accent) 30%,var(--fy-border-subtle));
+  background:linear-gradient(135deg,color-mix(in srgb,var(--fy-accent) 12%,var(--fy-surface-elevated)),color-mix(in srgb,var(--fy-accent-2) 8%,var(--fy-surface-well)))}
+.fy-portal-btn:hover:not(:disabled){border-color:var(--fy-accent);box-shadow:0 6px 18px -6px var(--fy-accent-glow),0 0 14px -4px var(--fy-cyan-glow)}
+.fy-portal-btn svg{flex:none;transition:transform .24s var(--fy-ease-spring)}
+.fy-portal-btn:hover svg{transform:translate(2px,-2px)}
+.fy-portal-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#98a2b3)}
+.fy-portal-btn[data-state="ok"] .fy-portal-dot{background:var(--fy-ok);box-shadow:0 0 8px var(--fy-ok-glow);animation:fy-pulse-ring 2.8s var(--fy-ease-expo) infinite}
+.fy-portal-btn[data-state="warn"] .fy-portal-dot{background:var(--fy-warn);box-shadow:0 0 8px var(--fy-warn-glow);animation:fy-pulse-warn 2.4s var(--fy-ease-expo) infinite}
 .fy-h1{font-size:16px;font-weight:700;letter-spacing:-.02em;line-height:1.25}
 
 /* ── 黏性工作台分类导航坞（供 T07 总装与设置页共用）── */
@@ -598,7 +679,15 @@ html[data-theme=dark],.dark{
   backdrop-filter:var(--fy-blur);-webkit-backdrop-filter:var(--fy-blur);
   box-shadow:var(--fy-shadow-card);transition:border-color .2s var(--fy-ease-snappy),box-shadow .24s var(--fy-ease-expo)}
 .fy-wb-nav:hover{border-color:var(--fy-border-strong)}
-.fy-wb-pills{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0}
+.fy-wb-pills{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0}
+/* 滑动光学胶囊：ref 回调写 --pill-x/y/w/h；有滑块时选中胶囊自身变透明，由滑块承载渐变 */
+.fy-wb-slider{position:absolute;left:0;top:0;width:var(--pill-w,0);height:var(--pill-h,0);border-radius:999px;pointer-events:none;
+  transform:translate(var(--pill-x,0),var(--pill-y,0));opacity:0;
+  background:linear-gradient(135deg,var(--fy-accent),color-mix(in srgb,var(--fy-accent) 76%,var(--fy-accent-2)));
+  box-shadow:0 3px 12px -3px var(--fy-accent-glow),inset 0 1px 0 rgba(255,255,255,.28)}
+.fy-wb-pills.has-slider .fy-wb-slider{opacity:1;transition:transform .34s var(--fy-ease-spring),width .28s var(--fy-ease-expo),height .28s var(--fy-ease-expo),opacity .18s}
+.fy-wb-pills.has-slider .fy-wb-pill{position:relative;z-index:1}
+.fy-wb-pills.has-slider .fy-wb-pill.on{background:transparent;box-shadow:none}
 .fy-wb-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;
   border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary,#6b7480);
   font:inherit;font-size:12.5px;font-weight:500;line-height:1.25;cursor:pointer;white-space:nowrap;
@@ -660,11 +749,90 @@ html[data-theme=dark],.dark{
 .fy-conn-ck{padding:8px 10px;border-radius:var(--fy-radius-md);background:color-mix(in srgb,var(--fy-surface-well) 68%,transparent);
   border:1px solid color-mix(in srgb,var(--fy-border-subtle) 80%,transparent)}
 .fy-mem{max-height:232px;overflow:auto;margin-top:8px;font-size:12px;line-height:1.7;padding-right:2px}
-.fy-report{max-height:260px;overflow:auto;margin-top:10px;font-size:12px;line-height:1.7;
-  background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);border-radius:10px;
-  padding:10px 12px;white-space:pre-wrap;word-break:break-word}
 .fy-mem-item{padding:4px 0;border-bottom:1px dashed var(--fy-border-subtle);color:var(--dsw-alias-label-secondary,#8b95a5)}
 .fy-mem-item b{color:var(--dsw-alias-label-primary,inherit);font-weight:500;margin-right:6px}
+
+/* ── 通道卡：每个通道一条 2px 色相发丝线 + 同色聚光，关闭的通道整体淡出 ── */
+.fy-channel{--ch-a:var(--fy-accent);--ch-b:var(--fy-accent-2)}
+.fy-channel[data-channel="bilibili"]{--ch-a:#fb7299;--ch-b:#23ade5}
+.fy-channel[data-channel="douyin"]{--ch-a:#00d4e5;--ch-b:#fe2c55}
+.fy-channel[data-channel="qq"]{--ch-a:#12b7f5;--ch-b:#3b82f6}
+.fy-channel[data-channel="wechat"]{--ch-a:#07c160;--ch-b:#10b981}
+.fy-channel[data-channel="esp32"]{--ch-a:#f59e0b;--ch-b:#fb923c}
+.fy-channel[data-channel]::after{content:"";position:absolute;left:14px;right:14px;top:-1px;height:2px;border-radius:2px;pointer-events:none;
+  background:linear-gradient(90deg,var(--ch-a),var(--ch-b));opacity:.82;transition:opacity .26s var(--fy-ease-snappy)}
+.fy-channel[data-channel]::before{background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),color-mix(in srgb,var(--ch-a) 16%,transparent),transparent 72%)}
+.fy-channel[data-channel]:hover::after{opacity:1}
+.fy-channel[data-enabled="false"]{border-color:color-mix(in srgb,var(--fy-border-subtle) 80%,transparent)}
+.fy-channel[data-enabled="false"]::after{opacity:.2}
+.fy-channel[data-enabled="false"] .fy-card-title{color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-channel[data-enabled="false"] .fy-ch-glyph{opacity:.45;color:inherit}
+.fy-ch-glyph{flex:none;margin-right:7px;color:var(--ch-a,var(--fy-accent));vertical-align:-2px;
+  filter:drop-shadow(0 0 4px color-mix(in srgb,var(--ch-a,var(--fy-accent)) 38%,transparent));
+  transition:opacity .22s,color .22s,filter .24s}
+.fy-channel .fy-card-title{display:flex;align-items:center}
+/* ESP32 云端 ASR / TTS 两列并排（宽屏），窄屏纵向堆叠 */
+.fy-prov-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+.fy-prov-cols > *{min-width:0}
+@media (min-width:820px){
+  .fy-prov-cols{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  .fy-prov-cols .fy-esp32-kind{margin-top:12px}
+}
+
+/* ── 生物钟 24h 天文轨道 · 步进器 · 角色设定遥测 ── */
+.fy-circ{display:flex;flex-direction:column;gap:9px;margin:2px 0 12px;min-width:0}
+.fy-circ-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-width:0}
+.fy-circ-win{font-size:15px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums;
+  font-family:ui-monospace,Consolas,"Courier New",monospace}
+.fy-circ[data-valid="false"] .fy-circ-win{font-family:inherit;font-size:12.5px;font-weight:600;color:var(--fy-warn)}
+.fy-circ-badge{display:inline-flex;align-items:center;padding:2px 10px;border-radius:999px;font-size:11.5px;font-weight:600;
+  font-variant-numeric:tabular-nums;color:var(--fy-accent);
+  background:color-mix(in srgb,var(--fy-accent) 11%,transparent);border:1px solid color-mix(in srgb,var(--fy-accent) 26%,transparent)}
+.fy-circ-rail{position:relative;height:56px;margin:6px 12px 0;border-radius:14px;touch-action:none;user-select:none;-webkit-user-select:none}
+.fy-circ-sky{position:absolute;left:-12px;right:-12px;top:0;bottom:18px;border-radius:14px;overflow:hidden;
+  border:1px solid var(--fy-border-subtle);
+  background:linear-gradient(90deg,#141a3a 0%,#1c2a5c 14%,#f2a65a 27%,#8fd0ff 38%,#bfe6ff 50%,#8fd0ff 62%,#f08a5d 74%,#2a2f66 87%,#141a3a 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -10px 18px -10px rgba(10,14,40,.5);opacity:.9}
+.fy-circ-sky::after{content:"";position:absolute;inset:0;
+  background:linear-gradient(180deg,rgba(255,255,255,.16),transparent 40%,rgba(8,12,34,.22))}
+.fy-circ-span{position:absolute;top:10px;height:20px;border-radius:999px;pointer-events:none;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--fy-accent) 88%,#fff),var(--fy-accent-2));
+  box-shadow:0 0 0 1px rgba(255,255,255,.4),0 0 16px -2px var(--fy-accent-glow),inset 0 1px 0 rgba(255,255,255,.5);
+  transition:left .2s var(--fy-ease-expo),width .2s var(--fy-ease-expo)}
+.fy-circ-pip{position:absolute;top:20px;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;transform:rotate(45deg);pointer-events:none;
+  background:#fff;border:1.5px solid var(--fy-accent);border-radius:2px;box-shadow:0 0 8px var(--fy-accent-glow);
+  transition:left .2s var(--fy-ease-expo)}
+.fy-circ-handle{position:absolute;top:20px;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;cursor:grab;outline:none;
+  background:var(--fy-surface-elevated);border:2px solid var(--fy-accent);
+  box-shadow:0 2px 10px -2px var(--fy-accent-glow),0 0 0 3px color-mix(in srgb,var(--fy-accent) 18%,transparent);
+  touch-action:none;transition:transform .18s var(--fy-ease-spring),box-shadow .2s}
+.fy-circ-handle.end{border-color:var(--fy-accent-2);box-shadow:0 2px 10px -2px var(--fy-cyan-glow),0 0 0 3px color-mix(in srgb,var(--fy-accent-2) 18%,transparent)}
+.fy-circ-handle:hover{transform:scale(1.12)}
+.fy-circ-handle:active{cursor:grabbing;transform:scale(1.18)}
+.fy-circ-handle:focus-visible{box-shadow:0 0 0 3px var(--fy-surface-elevated),0 0 0 5px var(--fy-accent)}
+.fy-circ-handle-time{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%) translateY(3px);padding:1px 7px;border-radius:6px;
+  font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;opacity:0;
+  color:var(--dsw-alias-label-primary,inherit);background:var(--fy-surface-elevated);border:1px solid var(--fy-border-strong);
+  box-shadow:var(--fy-shadow-card);transition:opacity .16s,transform .2s var(--fy-ease-spring)}
+.fy-circ-handle:hover .fy-circ-handle-time,.fy-circ-handle:focus-visible .fy-circ-handle-time,.fy-circ-handle:active .fy-circ-handle-time{opacity:1;transform:translateX(-50%)}
+.fy-circ-ticks{position:absolute;left:0;right:0;bottom:0;height:16px;pointer-events:none}
+.fy-circ-tick{position:absolute;bottom:0;transform:translateX(-50%);font-size:10.5px;font-variant-numeric:tabular-nums;
+  color:var(--dsw-alias-label-tertiary,#98a2b3)}
+.fy-circ-tick::before{content:"";position:absolute;left:50%;top:-4px;width:1px;height:4px;background:var(--fy-border-strong)}
+.fy-circ-presets{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.fy-circ-preset{padding:3px 11px;border-radius:999px;font-size:12px}
+.fy-circ-preset.on{color:var(--fy-accent);border-color:var(--fy-accent);font-weight:600;
+  background:color-mix(in srgb,var(--fy-accent) 11%,var(--fy-surface-well));box-shadow:0 0 0 1px color-mix(in srgb,var(--fy-accent) 28%,transparent)}
+.fy-stepper{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.fy-step-btn{width:28px;height:28px;padding:0;border-radius:50%;font-size:15px;font-weight:600}
+.fy-stepper input.fy-input{text-align:center}
+.fy-persona-act{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:6px 10px;min-width:0}
+.fy-persona-count{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-variant-numeric:tabular-nums;white-space:nowrap;
+  color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-persona-count[data-dirty="true"]{color:var(--fy-warn)}
+.fy-persona-dirty{flex:none;width:7px;height:7px;border-radius:50%;background:var(--fy-warn);box-shadow:0 0 8px var(--fy-warn-glow);
+  animation:fy-pulse-warn 2.4s var(--fy-ease-expo) infinite}
+.fy-btn-compact{padding:3px 9px;font-size:12px}
 
 /* ── 危险安全区（发光珊瑚左边界）与实验区二次确认 ── */
 .fy-zone{display:flex;flex-direction:column;gap:6px;margin-top:6px;
@@ -686,6 +854,11 @@ html[data-theme=dark],.dark{
 .fy-exp-confirm-title{font-size:13px;font-weight:600;color:var(--fy-danger)}
 .fy-exp-confirm-risk{font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary,#6b7480)}
 .fy-exp-confirm .fy-row{margin:4px 0 0}
+/* 危险区 active：对应开关为开时，珊瑚边界升级为呼吸脉冲 */
+.fy-zone[data-active="true"]{border-left-width:4px;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--fy-danger) 14%,transparent),transparent 72%);
+  animation:fy-zone-pulse 2.8s ease-in-out infinite}
+@keyframes fy-zone-pulse{0%,100%{box-shadow:-3px 0 12px -5px var(--fy-danger-glow)}50%{box-shadow:-4px 0 18px -3px var(--fy-danger-glow)}}
 
 /* ── ESP32 遥测胶囊 · 耗时指标 · 白名单与云端管线子卡 ── */
 .fy-esp32-checks{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:12px;min-width:0}
@@ -937,889 +1110,1023 @@ html[data-theme=dark],.dark{
 }
 `;
 
-		// ── 生命中枢（Living Stage）光学玻璃样式（T05：完整覆盖 T04 + T05，浅/深双主题与全屏沉浸）──
+		// ── 栖境（Living Sanctuary）样式：浅/深双主题 · 三档容器断点 · 禅模式 · 减弱动效 ──
+		// 模糊层预算 ≤3：功能带 / 陪伴坞 / 抽屉；两翼舱、水晶舱、气泡、浮层一律不用 backdrop-filter。
 		const CSS_STAGE = `
-/* ── 生命中枢画布与双主题生物荧光环境光 ── */
-.fy-stage{
-  position:relative;min-width:0;max-width:100%;box-sizing:border-box;
-  container-type:inline-size;container-name:fy-stage;
+/* ── 世界根：满幅水面 + 画布 + 内容层 ── */
+.fy-stage.fy-world{
+  --world-accent:#5b93ff;--world-glow:rgba(91,147,255,.34);--world-soft:rgba(91,147,255,.14);--world-hue:218;
+  position:relative;isolation:isolate;display:flex;flex-direction:column;min-width:0;max-width:100%;box-sizing:border-box;
+  container-type:inline-size;container-name:fy-world;
+  height:clamp(600px,calc(100vh - 28px),1000px);overflow:hidden;border-radius:22px;
   color:var(--dsw-alias-label-primary,inherit);font-size:13px;
-  padding:14px 14px 20px;border-radius:20px;overflow-x:clip;
   border:1px solid var(--fy-border-subtle);
   background:
-    radial-gradient(620px 360px at 14% 6%,rgba(8,145,178,.09),transparent 66%),
-    radial-gradient(540px 340px at 88% 12%,rgba(59,108,246,.08),transparent 64%),
-    radial-gradient(460px 280px at 52% 96%,rgba(22,163,116,.06),transparent 68%),
-    var(--fy-surface-0);
-  box-shadow:var(--fy-shadow-card);
+    radial-gradient(70% 46% at 50% 38%,var(--world-soft),transparent 72%),
+    radial-gradient(60% 40% at 12% 0%,var(--fy-cyan-glow),transparent 70%),
+    linear-gradient(180deg,var(--fy-water-0),var(--fy-water-1));
+  box-shadow:var(--fy-shadow-card);transition:background .9s ease,border-color .3s;
 }
-.fy-stage *,.fy-stage *::before,.fy-stage *::after{box-sizing:border-box}
-.fy-stage.is-demo,.fy-stage[data-demo="true"]{
-  border-color:color-mix(in srgb,var(--fy-warn) 52%,var(--fy-border-subtle));
-  box-shadow:0 0 0 1px color-mix(in srgb,var(--fy-warn) 22%,transparent),var(--fy-shadow-card);
-}
+.fy-world *,.fy-world *::before,.fy-world *::after{box-sizing:border-box}
+.fy-world.is-demo{border-color:color-mix(in srgb,var(--fy-warn) 54%,var(--fy-border-subtle));box-shadow:0 0 0 1px color-mix(in srgb,var(--fy-warn) 22%,transparent),var(--fy-shadow-card)}
+.fy-world button{font-family:inherit}
+.fy-world button:focus-visible,.fy-world input:focus-visible,.fy-world [tabindex]:focus-visible{outline:2px solid var(--fy-accent);outline-offset:2px}
+.fy-world-canvas{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;display:block}
+.fy-world-loading{position:absolute;left:0;right:0;top:0;height:2px;z-index:8;overflow:hidden;pointer-events:none}
+.fy-world-loading::after{content:"";position:absolute;inset:0;width:38%;background:linear-gradient(90deg,transparent,var(--fy-accent),var(--fy-accent-2),transparent);animation:fy-world-load 1.2s var(--fy-ease-snappy) infinite}
+@keyframes fy-world-load{0%{transform:translateX(-100%)}100%{transform:translateX(280%)}}
 
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .fy-stage{
-  background:
-    radial-gradient(640px 380px at 14% 6%,rgba(34,211,238,.13),transparent 65%),
-    radial-gradient(560px 360px at 88% 10%,rgba(91,147,255,.12),transparent 64%),
-    radial-gradient(500px 300px at 52% 96%,rgba(46,229,157,.07),transparent 68%),
-    var(--fy-surface-0);
-}}
-html[data-theme=dark] .fy-stage,.dark .fy-stage{
-  background:
-    radial-gradient(640px 380px at 14% 6%,rgba(34,211,238,.13),transparent 65%),
-    radial-gradient(560px 360px at 88% 10%,rgba(91,147,255,.12),transparent 64%),
-    radial-gradient(500px 300px at 52% 96%,rgba(46,229,157,.07),transparent 68%),
-    var(--fy-surface-0);
-}
+/* ── 顶部悬浮功能带 ── */
+.fy-ribbon{position:relative;z-index:6;flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;
+  margin:calc(10px + var(--dsh-frame-top-clearance,0px)) 12px 0;padding:6px 10px;border-radius:16px;
+  background:var(--fy-glass-bg);backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%);
+  border:1px solid var(--fy-border-subtle);box-shadow:inset 0 1px 0 var(--fy-specular-top),var(--fy-glass-shadow)}
+.fy-rb-left,.fy-rb-right{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.fy-rb-title{font-weight:650;font-size:13.5px;letter-spacing:.02em}
+.fy-rb-live{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.1em;padding:3px 9px 3px 8px;border-radius:999px;
+  background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-rb-beacon{width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#9aa4b2)}
+.fy-rb-live.is-live{color:var(--fy-ok)}
+.fy-rb-live.is-live .fy-rb-beacon{background:var(--fy-ok);box-shadow:0 0 8px var(--fy-ok-glow);animation:fy-pulse-ring 2.4s var(--fy-ease-expo) infinite}
+.fy-rb-live.is-poll .fy-rb-beacon,.fy-rb-live.is-retry .fy-rb-beacon{background:var(--fy-warn);box-shadow:0 0 8px var(--fy-warn-glow)}
+.fy-rb-live.is-demo{color:var(--fy-warn);border-color:color-mix(in srgb,var(--fy-warn) 40%,transparent)}
+.fy-rb-live.is-demo .fy-rb-beacon{background:var(--fy-warn)}
+.fy-rb-phase{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--dsw-alias-label-secondary,#8b95a5);font-variant-numeric:tabular-nums}
+.fy-rb-vital{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:3px 9px;border-radius:999px;cursor:help;font-variant-numeric:tabular-nums;
+  background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle)}
+.fy-rb-vital.is-mood{color:var(--vital-accent,var(--fy-accent));border-color:color-mix(in srgb,var(--vital-accent,var(--fy-accent)) 30%,var(--fy-border-subtle))}
+.fy-rb-vital b{font-weight:650;color:var(--dsw-alias-label-primary,inherit)}
+.fy-rb-vital.is-hunger{color:var(--fy-warn)}
+.fy-rb-btn{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border-radius:999px;font-size:12px;cursor:pointer;white-space:nowrap;
+  border:1px solid var(--fy-border-subtle);background:var(--fy-surface-well);color:inherit;
+  transition:background .16s,border-color .16s,box-shadow .16s,transform .16s var(--fy-ease-spring)}
+.fy-rb-btn:hover:not(:disabled){border-color:var(--fy-border-strong);transform:translateY(-1px)}
+.fy-rb-btn:active:not(:disabled){transform:scale(.96)}
+.fy-rb-btn:disabled{opacity:.45;cursor:default}
+.fy-rb-btn.on{background:color-mix(in srgb,var(--fy-accent) 16%,var(--fy-surface-well));border-color:color-mix(in srgb,var(--fy-accent) 46%,transparent);color:var(--fy-accent)}
+.fy-rb-btn.is-demo{background:color-mix(in srgb,var(--fy-warn) 18%,var(--fy-surface-well));border-color:color-mix(in srgb,var(--fy-warn) 52%,transparent);color:var(--fy-warn)}
+.fy-rb-btn.is-alert{border-color:color-mix(in srgb,var(--fy-warn) 48%,transparent);color:var(--fy-warn)}
+.fy-rb-btn.is-alert.is-blocker{border-color:color-mix(in srgb,var(--fy-danger) 52%,transparent);color:var(--fy-danger)}
+.fy-rb-btn.is-degraded{cursor:help}
+.fy-rb-cmd{font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.fy-rb-gate{display:inline-flex}
+.fy-world .fy-ico{flex:none}
 
-/* ── 窗口内全屏沉浸态（严禁在自身使用 transform / filter，避免劫持 fixed 包含块）── */
-.fy-stage-fullscreen{
-  position:fixed;inset:0;z-index:9999;overflow:auto;
-  padding:20px 28px 96px;border-radius:0;border:0;box-shadow:none;
-  background-color:var(--fy-surface-0);
-}
-.fy-stage-fullscreen .fy-stage-shell{max-width:1320px}
-.fy-stage-fullscreen .fy-dock{
-  position:fixed;left:20px;right:20px;bottom:16px;
-  max-width:1240px;margin:0 auto;z-index:10000;
-}
+/* ── 提示条 ── */
+.fy-stage-notice,.fy-world-error{position:relative;z-index:6;flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 14px 0;padding:7px 8px 7px 13px}
+.fy-stage-notice.is-demo{border-color:color-mix(in srgb,var(--fy-warn) 46%,transparent);background:color-mix(in srgb,var(--fy-warn) 14%,var(--fy-surface-glass))}
+.fy-stage-notice span,.fy-world-error span{min-width:0;overflow-wrap:anywhere}
 
-.fy-stage-shell{
-  position:relative;z-index:1;width:100%;max-width:1240px;margin:0 auto;
-  display:flex;flex-direction:column;gap:14px;min-width:0;
+/* ── 滚动层与三档栅格 ── */
+.fy-world-scroll{position:relative;z-index:3;flex:1 1 auto;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:10px 14px 8px}
+.fy-wtabs{display:none}
+.fy-world-grid{display:grid;grid-template-columns:268px minmax(0,1fr) 292px;gap:16px;align-items:start;min-height:100%}
+.fy-world-center{position:relative;display:flex;flex-direction:column;align-items:center;min-width:0;padding:4px 0 6px}
+.fy-wing{display:flex;flex-direction:column;gap:12px;min-width:0;transition:opacity .45s var(--fy-ease-expo),transform .45s var(--fy-ease-expo),visibility .45s}
+.fy-world.is-zen .fy-wing{opacity:0;transform:translateY(10px) scale(.985);pointer-events:none;visibility:hidden}
+.fy-world.is-zen .fy-wtabs{display:none}
+@container fy-world (max-width:1119px){
+  .fy-world-grid{grid-template-columns:minmax(0,1fr) minmax(250px,300px)}
+  .fy-world-center{grid-column:1;grid-row:1 / span 2}
+  .fy-wing{grid-column:2;grid-row:1}
+  .fy-wtabs{display:inline-flex;gap:3px;padding:3px;margin:0 0 10px auto;width:fit-content;border-radius:999px;background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);position:relative;z-index:4}
+  .fy-world.is-zen .fy-wtabs{display:none}
+  .fy-world[data-wtab="a"] .fy-wing-right,.fy-world[data-wtab="b"] .fy-wing-left{display:none}
 }
-.fy-stage-notice{
-  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
-  padding:8px 13px;border-radius:12px;font-size:12px;line-height:1.5;
-  border:1px solid color-mix(in srgb,var(--fy-accent) 32%,transparent);
-  background:color-mix(in srgb,var(--fy-accent) 11%,var(--fy-surface-elevated));
-  backdrop-filter:var(--fy-blur);-webkit-backdrop-filter:var(--fy-blur);
-  animation:fy-enter .22s var(--fy-ease-expo);
+@container fy-world (max-width:839px){
+  .fy-world-scroll{display:flex;flex-direction:column;padding:8px 10px 6px}
+  .fy-world-grid{display:contents}
+  .fy-world-center{order:1;width:100%}
+  .fy-wtabs{order:2;margin:8px auto 10px}
+  .fy-wing{order:3;width:100%}
+  .fy-world.is-zen .fy-wing{display:none}
 }
-.fy-stage-notice.is-demo,.fy-stage-notice.warn{
-  border-color:color-mix(in srgb,var(--fy-warn) 44%,transparent);
-  background:color-mix(in srgb,var(--fy-warn) 13%,var(--fy-surface-elevated));
-}
-.fy-stage-notice.err,.fy-stage-notice.is-err{
-  border-color:color-mix(in srgb,var(--fy-danger) 42%,transparent);
-  background:color-mix(in srgb,var(--fy-danger) 12%,var(--fy-surface-elevated));
-}
+.fy-wtab{height:26px;padding:0 14px;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#8b95a5);font-size:12px;cursor:pointer;transition:background .16s,color .16s}
+.fy-wtab.on{background:linear-gradient(135deg,var(--fy-accent),color-mix(in srgb,var(--fy-accent) 78%,var(--fy-accent-2)));color:#fff;box-shadow:0 2px 8px -2px var(--fy-accent-glow)}
 
-/* ── 主舞台双列自适应结构（820px 以下优雅单列，全视口零溢出）── */
-.fy-stage-main{
-  display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start;min-width:0;
-}
-@media (min-width:820px){
-  .fy-stage-main{grid-template-columns:minmax(0,1.12fr) minmax(0,0.88fr);gap:16px}
-}
-.fy-stage-hero-col,.fy-stage-side-col{
-  display:flex;flex-direction:column;gap:14px;min-width:0;max-width:100%;
-}
+/* ── 玻璃舱（两翼） ── */
+.fy-pod{position:relative;padding:12px 13px;border-radius:18px;min-width:0;overflow:hidden;
+  background:var(--fy-glass-pod);border:1px solid var(--fy-border-subtle);box-shadow:inset 0 1px 0 var(--fy-specular-top),var(--fy-glass-shadow)}
+.fy-pod::before{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;opacity:var(--spot-o,0);transition:opacity .3s;
+  background:radial-gradient(180px circle at var(--mx,50%) var(--my,50%),var(--fy-spot-color),transparent 70%)}
+.fy-pod>*{position:relative}
+.fy-pod-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;min-height:22px}
+.fy-pod-title{font-size:11px;font-weight:650;letter-spacing:.12em;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-pod-btn{height:24px;padding:0 10px;font-size:11.5px}
+.fy-pod-count{font-size:11px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,#98a2b3)}
+.fy-pod-empty{padding:14px 0;text-align:center;font-size:12px;color:var(--dsw-alias-label-tertiary,#98a2b3)}
 
-/* ── 顶部生命体征脉搏条（VitalHeader）── */
-.fy-stage-vhead{
-  position:relative;z-index:10;display:flex;align-items:center;justify-content:space-between;
-  flex-wrap:wrap;gap:8px 12px;padding:10px 14px;border-radius:var(--fy-radius-lg);
-  border:1px solid var(--fy-border-subtle);background:var(--fy-surface-glass);
-  backdrop-filter:var(--fy-blur);-webkit-backdrop-filter:var(--fy-blur);
-  box-shadow:var(--fy-shadow-card);min-width:0;
-}
-.fy-stage-brand{display:flex;align-items:center;gap:9px;min-width:0;flex:none}
-.fy-stage-emblem{
-  width:30px;height:30px;border-radius:10px;flex:none;
-  display:inline-flex;align-items:center;justify-content:center;
-  color:var(--emblem-accent,var(--fy-accent-2));
-  background:radial-gradient(circle at 30% 25%,color-mix(in srgb,var(--emblem-accent,var(--fy-accent-2)) 22%,transparent),var(--fy-surface-well) 78%);
-  border:1px solid color-mix(in srgb,var(--emblem-accent,var(--fy-accent-2)) 34%,var(--fy-border-subtle));
-  box-shadow:0 0 16px -4px color-mix(in srgb,var(--emblem-accent,var(--fy-accent-2)) 42%,transparent);
-  animation:fy-breathe 4.2s var(--fy-ease-expo) infinite;
-}
-.fy-stage-title{font-size:14px;font-weight:650;letter-spacing:-.015em;white-space:nowrap}
+/* ── 24h 日月星盘 ── */
+.fy-dial-wrap{position:relative;width:204px;max-width:100%;aspect-ratio:1;margin:0 auto}
+.fy-dial{display:block;width:100%;height:100%;cursor:crosshair;touch-action:none;border-radius:50%;user-select:none}
+.fy-dial-bg{fill:var(--fy-surface-well);stroke:var(--fy-border-subtle);stroke-width:1}
+.fy-dial-meal{stroke:var(--fy-warn);stroke-width:3.2;stroke-linecap:round;opacity:.92}
+.fy-dial-win{stroke:var(--fy-accent-2);stroke-width:2.6;stroke-linecap:round;opacity:.82}
+.fy-dial-next path{fill:#ffe28a;stroke:#fff;stroke-width:.6;filter:drop-shadow(0 0 4px rgba(255,214,102,.9));animation:fy-dial-twinkle 2.6s ease-in-out infinite}
+.fy-dial-mark-bg{fill:var(--fy-surface-elevated);stroke:var(--fy-border-strong);stroke-width:1}
+.fy-dial-mark-glyph{font-size:9px;fill:var(--dsw-alias-label-primary,currentColor)}
+.fy-dial-mark.is-review .fy-dial-mark-bg{stroke:var(--fy-accent)}
+.fy-dial-mark.is-dream .fy-dial-mark-bg{stroke:#a78bfa}
+.fy-dial-tick{font-size:8.5px;fill:var(--dsw-alias-label-tertiary,#98a2b3);font-variant-numeric:tabular-nums}
+.fy-dial-orb{transition:transform .6s var(--fy-ease-expo)}
+.fy-dial.is-scrub .fy-dial-orb{transition:none}
+.fy-dial-sun circle{fill:#ffc83d}
+.fy-dial-sun line{stroke:#ffc83d;stroke-width:1.6;stroke-linecap:round}
+.fy-dial-moon{fill:#e8edff;filter:drop-shadow(0 0 4px rgba(190,205,255,.8))}
+.fy-dial-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-align:center;pointer-events:none}
+.fy-dial-time{font-size:24px;font-weight:650;letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.fy-dial-phase{font-size:11.5px;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-dial-tags{max-width:112px;font-size:10.5px;line-height:1.35;color:var(--fy-accent-2)}
+@keyframes fy-dial-twinkle{0%,100%{opacity:1}50%{opacity:.62}}
 
-.fy-stage-vitals{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;flex:1 1 auto}
-.fy-stage-vact{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-left:auto;min-width:0}
-.fy-stage-vact .fy-tip-pop{left:auto;right:0}
+/* ── 专注胶囊 ── */
+.fy-focus-main{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.fy-focus-name{font-size:16px;font-weight:650}
+.fy-focus-time{font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--fy-accent-2)}
+.fy-pod-focus.is-expired .fy-focus-time{color:var(--fy-warn)}
+.fy-focus-bar{height:5px;margin-top:8px;border-radius:999px;background:var(--fy-surface-well);overflow:hidden}
+.fy-focus-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--fy-accent-2),var(--fy-accent));transition:width .6s var(--fy-ease-expo)}
+.fy-focus-note{margin-top:7px;font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-focus-switch{display:flex;flex-direction:column;gap:8px;margin-top:10px;padding-top:10px;border-top:1px dashed var(--fy-border-subtle)}
+.fy-focus-acts{display:flex;flex-wrap:wrap;gap:6px}
+.fy-chip-btn{cursor:pointer;color:inherit;font-family:inherit}
+.fy-chip-btn:hover{border-color:var(--fy-border-strong)}
+.fy-chip-btn.on{background:color-mix(in srgb,var(--fy-accent) 16%,var(--fy-surface-well));border-color:color-mix(in srgb,var(--fy-accent) 46%,transparent);color:var(--fy-accent)}
 
-.fy-vital-pill{
-  display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;
-  font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums;white-space:nowrap;
-  border:1px solid var(--fy-border-subtle);background:var(--fy-surface-well);
-  color:var(--dsw-alias-label-primary,inherit);
-  transition:border-color .18s var(--fy-ease-snappy),background .18s,color .18s,transform .18s var(--fy-ease-spring),box-shadow .22s;
-}
-.fy-vital-pill:focus-visible{outline:2px solid var(--fy-accent);outline-offset:2px}
-.fy-vital-pill b{font-weight:650}
-.fy-vital-pill .fy-dot-ok,.fy-vital-pill .fy-dot-warn,.fy-vital-pill .fy-dot-off,.fy-vital-pill .fy-dot-idle{margin-right:1px}
-.fy-vital-tag{font-size:11px;color:var(--dsw-alias-label-secondary,#8b95a5)}
-.fy-vital-pill.is-mood{
-  border-color:color-mix(in srgb,var(--vital-accent,var(--fy-accent-2)) 34%,var(--fy-border-subtle));
-  background:color-mix(in srgb,var(--vital-accent,var(--fy-accent-2)) 10%,var(--fy-surface-well));
-}
-.fy-vital-wave{color:var(--vital-accent,var(--fy-accent-2));flex:none}
-.fy-vital-arc{color:var(--fy-accent-2);flex:none}
-.fy-vital-pill.is-degraded{
-  border-color:color-mix(in srgb,var(--fy-warn) 38%,var(--fy-border-subtle));
-  color:var(--fy-warn);
-}
+/* ── 我是谁 · 手账 ── */
+.fy-diary{display:flex;flex-direction:column;gap:7px;width:100%;padding:0;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer}
+.fy-diary-title{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:650;color:var(--fy-accent)}
+.fy-diary-title svg:last-child{margin-left:auto;transition:transform .2s var(--fy-ease-spring)}
+.fy-diary:hover .fy-diary-title svg:last-child{transform:translate(2px,-2px)}
+.fy-diary-quote{font-size:12.5px;line-height:1.65;color:var(--dsw-alias-label-primary,inherit);overflow-wrap:anywhere}
+.fy-diary-quote.is-empty{color:var(--dsw-alias-label-tertiary,#98a2b3)}
+.fy-diary-dream{display:flex;gap:6px;font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-diary-dream i{font-style:normal;color:#a78bfa}
 
-.fy-vital-btn{cursor:pointer;font:inherit;font-size:12px;font-weight:500}
-.fy-vital-btn:hover{border-color:var(--fy-border-strong);background:var(--fy-surface-elevated);transform:translateY(-1px);box-shadow:0 4px 12px -6px var(--fy-accent-glow)}
-.fy-vital-btn:active{transform:translateY(0) scale(.97)}
-.fy-vital-cmd{font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:11.5px;letter-spacing:.01em}
-.fy-vital-fs.is-active{
-  border-color:color-mix(in srgb,var(--fy-accent) 55%,transparent);
-  background:color-mix(in srgb,var(--fy-accent) 14%,var(--fy-surface-elevated));
-  color:var(--fy-accent);font-weight:600;
-}
-.fy-vital-pill.is-alert{
-  border-color:color-mix(in srgb,var(--fy-warn) 46%,transparent);
-  background:color-mix(in srgb,var(--fy-warn) 14%,var(--fy-surface-well));
-  color:var(--fy-warn);font-weight:600;
-}
-.fy-vital-pill.is-alert.is-blocker{
-  border-color:color-mix(in srgb,var(--fy-danger) 54%,transparent);
-  background:color-mix(in srgb,var(--fy-danger) 15%,var(--fy-surface-well));
-  color:var(--fy-danger);animation:fy-pulse-danger 2.3s var(--fy-ease-expo) infinite;
-}
-.fy-vital-pill.is-demo{
-  border-color:var(--fy-warn);color:var(--fy-warn);font-weight:600;
-  background:color-mix(in srgb,var(--fy-warn) 16%,var(--fy-surface-elevated));
-  box-shadow:0 0 0 1px color-mix(in srgb,var(--fy-warn) 28%,transparent);
-  animation:fy-pulse-warn 2.1s var(--fy-ease-expo) infinite;
-}
+/* ── 世界动态 ── */
+.fy-feed{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.fy-feed-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:baseline;gap:8px;padding:7px 0;border-bottom:1px dashed var(--fy-border-subtle);animation:fy-enter .26s var(--fy-ease-expo)}
+.fy-feed-item:last-child{border-bottom:0}
+.fy-feed-pill{font-size:10.5px;padding:1px 8px;border-radius:999px;white-space:nowrap;color:var(--pill,var(--fy-accent));
+  background:color-mix(in srgb,var(--pill,var(--fy-accent)) 14%,transparent);border:1px solid color-mix(in srgb,var(--pill,var(--fy-accent)) 36%,transparent)}
+.fy-feed-body{font-size:12px;line-height:1.5;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-feed-body b{font-weight:600;color:var(--dsw-alias-label-primary,inherit)}
+.fy-feed-time{font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,#98a2b3)}
 
-/* ── 流体生命核（T04 BioCoreCanvas + SVG 回退核）── */
-.fy-biocore,.fy-biocore-card,.fy-biocore-wrap{
-  position:relative;min-width:0;max-width:100%;overflow:hidden;
-  border-radius:var(--fy-radius-lg);border:1px solid var(--fy-border-subtle);
-  background:
-    radial-gradient(280px 240px at 50% 44%,color-mix(in srgb,var(--core-accent,var(--fy-accent-2)) 14%,transparent),transparent 72%),
-    var(--fy-surface-glass);
-  backdrop-filter:var(--fy-blur);-webkit-backdrop-filter:var(--fy-blur);
-  box-shadow:var(--fy-shadow-card);padding:16px;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
-  transition:border-color .24s var(--fy-ease-snappy),box-shadow .26s var(--fy-ease-expo);
-  animation:fy-enter .32s var(--fy-ease-expo) backwards;
-}
-.fy-biocore::before,.fy-biocore-card::before,.fy-biocore-wrap::before{
-  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:var(--spot-o,0);
-  background:radial-gradient(260px circle at var(--mx,50%) var(--my,0%),var(--fy-spot-color),transparent 72%);
-  transition:opacity .28s var(--fy-ease-snappy);
-}
-.fy-biocore:hover,.fy-biocore-card:hover,.fy-biocore-wrap:hover{
-  border-color:var(--fy-border-strong);box-shadow:var(--fy-shadow-hover);
-}
-.fy-biocore.is-live,.fy-biocore-card.is-live,.fy-biocore[data-dry="false"]{
-  border-color:color-mix(in srgb,var(--fy-danger) 42%,var(--fy-border-subtle));
-}
-.fy-biocore-stage,.fy-biocore-box,.fy-biocore-visual{
-  position:relative;width:100%;max-width:300px;height:228px;
-  display:flex;align-items:center;justify-content:center;min-width:0;
-}
-.fy-biocore-canvas{
-  display:block;width:100%;height:100%;max-width:100%;cursor:pointer;touch-action:manipulation;
-}
-.fy-biocore-svg{
-  display:block;width:210px;max-width:100%;height:auto;overflow:visible;cursor:pointer;
-  filter:drop-shadow(0 0 22px var(--fy-cyan-glow));
-  animation:fy-breathe 4.4s var(--fy-ease-expo) infinite;
-}
-.fy-biocore-hud,.fy-biocore-meta,.fy-biocore-foot,.fy-biocore-badges,.fy-biocore-stats{
-  position:relative;z-index:1;display:flex;align-items:center;justify-content:center;
-  flex-wrap:wrap;gap:6px 8px;width:100%;font-size:12px;font-variant-numeric:tabular-nums;
-}
-.fy-biocore-mood,.fy-biocore-pill,.fy-biocore-badge,.fy-biocore-state{
-  display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;
-  font-size:11.5px;border:1px solid var(--fy-border-subtle);background:var(--fy-surface-well);
-}
-.fy-biocore-val{font-weight:700;font-variant-numeric:tabular-nums}
-.fy-biocore-label{color:var(--dsw-alias-label-secondary,#8b95a5)}
+/* ── 小智语音舱 + 延迟瀑布 ── */
+.fy-voice-state{display:inline-flex;align-items:center;font-size:11px;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-voice-state .fy-dot-ok,.fy-voice-state .fy-dot-warn,.fy-voice-state .fy-dot-off,.fy-voice-state .fy-dot-idle{margin-right:5px}
+.fy-spectrum{display:flex;align-items:flex-end;justify-content:center;gap:5px;height:30px;margin-bottom:8px}
+.fy-spectrum i{width:5px;height:7px;border-radius:3px;background:linear-gradient(180deg,var(--fy-accent-2),var(--fy-accent));opacity:.42;transform-origin:50% 100%}
+.fy-spectrum.is-active i{opacity:1;animation:fy-spectrum .9s ease-in-out infinite alternate}
+@keyframes fy-spectrum{0%{height:6px}100%{height:28px}}
+.fy-wf-wrap{display:flex;flex-direction:column;gap:7px}
+.fy-wf-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px}
+.fy-wf-title{display:inline-flex;align-items:center;gap:6px;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-wf-total,.fy-wf-empty{font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,#98a2b3)}
+.fy-wf-total{font-weight:600;color:var(--dsw-alias-label-primary,inherit)}
+.fy-wf-bar{display:flex;height:10px;border-radius:999px;overflow:hidden;background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle)}
+.fy-wf-bar.is-empty{background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,currentColor 8%,transparent) 6px 12px)}
+.fy-wf-seg{display:block;height:100%;min-width:0;background:var(--seg,var(--fy-accent));transition:width .5s var(--fy-ease-expo)}
+.seg-vad{--seg:#38bdf8}.seg-asr{--seg:#a78bfa}.seg-llm{--seg:#f472b6}.seg-tts{--seg:#34d399}
+.fy-wf-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-wf-item{display:inline-flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums}
+.fy-wf-swatch{width:8px;height:8px;border-radius:3px;background:var(--seg,var(--fy-accent))}
+.fy-voice-chat,.fy-drw-chat{display:flex;flex-direction:column;gap:6px;margin-top:9px}
+.fy-drw-bubble{font-size:12px;line-height:1.55;padding:6px 10px;border-radius:12px;max-width:92%;overflow-wrap:anywhere;background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle)}
+.fy-drw-bubble b{margin-right:6px;font-weight:650;color:var(--fy-accent)}
+.fy-drw-bubble.assistant{align-self:flex-start;border-bottom-left-radius:4px}
+.fy-drw-bubble.user{align-self:flex-end;border-bottom-right-radius:4px;background:color-mix(in srgb,var(--fy-accent) 12%,var(--fy-surface-well))}
 
-/* ── 五感轨道拓扑（T04 OrbitTopology）── */
-.fy-orbit,.fy-orbit-card,.fy-orbit-wrap{
-  position:relative;min-width:0;max-width:100%;overflow:hidden;
-  border-radius:var(--fy-radius-lg);border:1px solid var(--fy-border-subtle);
-  background:var(--fy-surface-glass);backdrop-filter:var(--fy-blur);-webkit-backdrop-filter:var(--fy-blur);
-  box-shadow:var(--fy-shadow-card);padding:14px 16px;
-  transition:border-color .22s var(--fy-ease-snappy),box-shadow .26s var(--fy-ease-expo);
-  animation:fy-enter .34s var(--fy-ease-expo) backwards;
-}
-.fy-orbit::before,.fy-orbit-card::before,.fy-orbit-wrap::before{
-  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:var(--spot-o,0);
-  background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),var(--fy-spot-color),transparent 72%);
-  transition:opacity .28s var(--fy-ease-snappy);
-}
-.fy-orbit:hover,.fy-orbit-card:hover,.fy-orbit-wrap:hover{
-  border-color:var(--fy-border-strong);box-shadow:var(--fy-shadow-hover);
-}
-.fy-orbit-head{
-  position:relative;display:flex;align-items:center;justify-content:space-between;
-  flex-wrap:wrap;gap:6px 10px;margin-bottom:10px;
-}
-.fy-orbit-title{font-size:13px;font-weight:600;letter-spacing:-.01em}
-.fy-orbit-stage,.fy-orbit-canvas{position:relative;width:100%;min-width:0}
-.fy-orbit-svg{display:block;width:100%;height:auto;max-width:100%;overflow:visible}
-.fy-orbit-ring,.fy-orbit-track{
-  fill:none;stroke:var(--fy-border-subtle);stroke-width:1;stroke-dasharray:3 5;opacity:.82;
-}
-.fy-orbit-arc{
-  fill:none;stroke:var(--fy-accent-2);stroke-width:1.65;stroke-linecap:round;
-  stroke-dasharray:5 5;animation:fy-flow-dash 1.8s linear infinite;
-  transition:stroke .22s,stroke-width .22s,opacity .22s;
-}
-.fy-orbit-arc.is-ok,.fy-orbit-arc.ok,.fy-orbit-arc[data-state="ok"]{
-  stroke:var(--fy-ok);filter:drop-shadow(0 0 4px var(--fy-ok-glow));
-}
-.fy-orbit-arc.is-warn,.fy-orbit-arc.warn,.fy-orbit-arc.is-dry,.fy-orbit-arc[data-state="warn"]{
-  stroke:var(--fy-warn);animation-duration:2.5s;
-}
-.fy-orbit-arc.is-off,.fy-orbit-arc.off,.fy-orbit-arc[data-state="off"]{
-  stroke:var(--fy-danger);opacity:.68;animation-duration:1.1s;
-}
-.fy-orbit-arc.is-idle,.fy-orbit-arc.idle,.fy-orbit-arc[data-state="idle"],.fy-orbit-arc[data-state="unknown"]{
-  stroke:var(--fy-border-strong);opacity:.45;animation:none;
-}
-.fy-orbit-arc.on,.fy-orbit-arc.is-selected,.fy-orbit-arc.active{stroke-width:2.35;opacity:1}
+/* ── 记忆星海跳转卡 ── */
+.fy-galaxy-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:10px}
+.fy-galaxy-cell{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 2px;border-radius:10px;background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle)}
+.fy-galaxy-cell b{font-size:16px;font-weight:650;font-variant-numeric:tabular-nums}
+.fy-galaxy-cell span{font-size:10.5px;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-galaxy-go{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;height:36px;border:0;border-radius:12px;cursor:pointer;font-size:13px;font-weight:600;color:#fff;
+  background:linear-gradient(135deg,var(--fy-accent),color-mix(in srgb,var(--fy-accent) 70%,#a78bfa));box-shadow:0 6px 16px -6px var(--fy-accent-glow),inset 0 1px 0 rgba(255,255,255,.3);
+  transition:transform .18s var(--fy-ease-spring),filter .18s}
+.fy-galaxy-go:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.fy-galaxy-go:active{transform:scale(.98)}
 
-.fy-orbit-nodes,.fy-orbit-dock,.fy-orbit-list,.fy-orbit-bar{
-  position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
-  gap:8px;margin-top:8px;min-width:0;
-}
-@media (min-width:560px){
-  .fy-orbit-nodes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;align-items:stretch}
-  .fy-orbit-nodes > .fy-tip{display:flex;min-width:0}
-  .fy-orbit-nodes .fy-orbit-node{width:100%;flex-direction:column;justify-content:center;text-align:center;
-    gap:3px;padding:8px 5px;border-radius:12px}
-  .fy-orbit-nodes .fy-orbit-node .fy-dot-ok,
-  .fy-orbit-nodes .fy-orbit-node .fy-dot-warn,
-  .fy-orbit-nodes .fy-orbit-node .fy-dot-off,
-  .fy-orbit-nodes .fy-orbit-node .fy-dot-idle{margin-right:0}
-}
-.fy-orbit-node{
-  display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;
-  border:1px solid var(--fy-border-subtle);background:var(--fy-surface-elevated);
-  color:var(--dsw-alias-label-primary,inherit);font:inherit;font-size:12.5px;font-weight:500;
-  cursor:pointer;white-space:nowrap;max-width:100%;min-width:0;
-  box-shadow:0 1px 3px rgba(15,23,42,.05);
-  transition:border-color .18s var(--fy-ease-snappy),background .18s,transform .2s var(--fy-ease-spring),box-shadow .22s var(--fy-ease-expo);
-}
-.fy-orbit-node:hover{
-  border-color:var(--fy-border-strong);transform:translateY(-2px);
-  box-shadow:0 8px 18px -10px var(--fy-accent-glow);
-}
-.fy-orbit-node:active{transform:translateY(0) scale(.97)}
-.fy-orbit-node:focus-visible{outline:2px solid var(--fy-accent);outline-offset:2px}
-.fy-orbit-node.on,.fy-orbit-node.active,.fy-orbit-node.is-selected,.fy-orbit-node[aria-pressed="true"]{
-  border-color:var(--fy-accent);font-weight:600;
-  background:color-mix(in srgb,var(--fy-accent) 13%,var(--fy-surface-elevated));
-  box-shadow:0 0 0 2px var(--fy-accent-glow),0 10px 22px -12px var(--fy-accent-glow);
-}
-.fy-orbit-node.is-off,.fy-orbit-node[data-enabled="false"]{opacity:.72}
-.fy-orbit-node-label,.fy-orbit-node-name{overflow:hidden;text-overflow:ellipsis}
-.fy-orbit-node-meta{font-size:11px;color:var(--dsw-alias-label-secondary,#8b95a5)}
+/* ── 中央：气泡 · 水晶舱 · 说明 · 通道弧 ── */
+.fy-speech{position:relative;z-index:3;width:min(100%,380px);min-height:58px;padding:9px 14px;border-radius:16px;margin-bottom:8px;
+  background:var(--fy-glass-pod);border:1px solid var(--fy-border-subtle);box-shadow:inset 0 1px 0 var(--fy-specular-top),var(--fy-glass-shadow);animation:fy-enter .26s var(--fy-ease-expo)}
+.fy-speech.is-idle{visibility:hidden;animation:none}
+.fy-speech::after{content:"";position:absolute;left:50%;bottom:-6px;width:12px;height:12px;margin-left:-6px;transform:rotate(45deg);background:inherit;border:inherit;border-top:0;border-left:0}
+.fy-speech-bar{display:flex;align-items:center;gap:8px;margin-bottom:3px;min-height:16px}
+.fy-speech-tag{font-size:10.5px;padding:0 8px;border-radius:999px;color:var(--tag-accent,var(--fy-accent));border:1px solid color-mix(in srgb,var(--tag-accent,var(--fy-accent)) 38%,transparent);background:color-mix(in srgb,var(--tag-accent,var(--fy-accent)) 12%,transparent)}
+.fy-speech-delta{font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--fy-ok)}
+.fy-speech-text{font-size:13.5px;line-height:1.65;overflow-wrap:anywhere}
+.fy-speech-caret{display:inline-block;width:2px;height:1em;margin-left:2px;vertical-align:-2px;background:var(--fy-accent);animation:fy-caret .8s steps(1) infinite}
+@keyframes fy-caret{50%{opacity:0}}
 
-/* ── 记忆脉动微星云（T04 MemoryNebula）── */
-.fy-nebula,.fy-nebula-card,.fy-nebula-wrap{
-  position:relative;min-width:0;max-width:100%;overflow:hidden;
-  border-radius:var(--fy-radius-lg);border:1px solid var(--fy-border-subtle);
-  background:var(--fy-surface-glass);backdrop-filter:var(--fy-blur);-webkit-backdrop-filter:var(--fy-blur);
-  box-shadow:var(--fy-shadow-card);padding:15px 17px;
-  display:flex;flex-direction:column;gap:10px;
-  transition:border-color .22s var(--fy-ease-snappy),box-shadow .26s var(--fy-ease-expo);
-  animation:fy-enter .36s var(--fy-ease-expo) backwards;
-}
-.fy-nebula::before,.fy-nebula-card::before,.fy-nebula-wrap::before{
-  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:var(--spot-o,0);
-  background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),var(--fy-spot-color),transparent 72%);
-  transition:opacity .28s var(--fy-ease-snappy);
-}
-.fy-nebula:hover,.fy-nebula-card:hover,.fy-nebula-wrap:hover{
-  border-color:var(--fy-border-strong);box-shadow:var(--fy-shadow-hover);
-}
-.fy-nebula-head{
-  position:relative;display:flex;align-items:center;justify-content:space-between;
-  flex-wrap:wrap;gap:6px 10px;
-}
-.fy-nebula-title{font-size:13.5px;font-weight:600;letter-spacing:-.01em}
-.fy-nebula-stats,.fy-nebula-pills{
-  display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-variant-numeric:tabular-nums;
-}
-.fy-nebula-stage,.fy-nebula-box,.fy-nebula-canvas{
-  position:relative;width:100%;border-radius:var(--fy-radius-md);overflow:hidden;
-  border:1px solid color-mix(in srgb,var(--fy-border-subtle) 75%,transparent);
-  background:radial-gradient(ellipse at 50% 48%,color-mix(in srgb,var(--fy-accent-2) 11%,transparent),var(--fy-surface-well) 74%);
-}
-.fy-nebula-svg{display:block;width:100%;height:auto;max-width:100%}
-.fy-nebula-edge,.fy-nebula-link,.fy-nebula-line{
-  stroke:color-mix(in srgb,var(--fy-accent-2) 28%,var(--fy-border-subtle));
-  stroke-width:1;transition:stroke .2s,stroke-width .2s,opacity .2s;
-}
-.fy-nebula-edge.on,.fy-nebula-edge.is-active,.fy-nebula-link.on,.fy-nebula-link.is-active{
-  stroke:var(--fy-accent-2);stroke-width:1.65;
-}
-.fy-nebula-node,.fy-nebula-star{
-  cursor:pointer;transition:transform .2s var(--fy-ease-spring),filter .2s,opacity .2s;
-}
-.fy-nebula-node:hover,.fy-nebula-node.on,.fy-nebula-node.is-selected{
-  filter:drop-shadow(0 0 8px var(--fy-cyan-glow));
-}
-.fy-nebula-label{
-  font-size:11px;fill:var(--dsw-alias-label-primary,currentColor);pointer-events:none;user-select:none;
-}
-.fy-nebula-empty{
-  padding:26px 14px;text-align:center;font-size:12px;
-  color:var(--dsw-alias-label-secondary,#8b95a5);
-}
-.fy-nebula-foot,.fy-nebula-detail,.fy-nebula-kws{
-  display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:11.5px;
-}
-.fy-nebula-kw{
-  padding:2px 8px;border-radius:999px;font-size:11px;
-  background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);
-  color:var(--dsw-alias-label-secondary,#8b95a5);
-}
+.fy-vessel{position:relative;flex:none;width:216px;height:216px;margin:6px auto 4px;border-radius:50%;touch-action:manipulation;
+  --vessel-tint:#fafdff;--vessel-accent:#5b93ff;--vessel-glow:rgba(91,147,255,.34);
+  transform:perspective(720px) rotateX(var(--tilt-y,0deg)) rotateY(var(--tilt-x,0deg));transition:transform .28s var(--fy-ease-expo),box-shadow .4s;
+  backdrop-filter:none;-webkit-backdrop-filter:none;
+  box-shadow:inset 0 1px 0 var(--fy-specular-top),0 0 0 6px color-mix(in srgb,var(--vessel-accent) 10%,transparent),0 18px 46px -14px var(--vessel-glow),var(--fy-glass-shadow)}
+.fy-world .fy-vessel.fy-prism-glass{backdrop-filter:none;-webkit-backdrop-filter:none;background:transparent}
+.fy-vessel-lens{position:absolute;inset:7px;border-radius:50%;overflow:hidden;
+  background:radial-gradient(circle at 50% 36%,#ffffff,var(--vessel-tint) 58%,color-mix(in srgb,var(--vessel-accent) 30%,var(--vessel-tint)) 100%)}
+.fy-vessel-media{position:absolute;inset:0;transition:transform .7s var(--fy-ease-expo)}
+.fy-vessel.is-zoom .fy-vessel-media{transform:scale(1.56);transform-origin:50% 24%}
+.fy-vessel-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .3s ease;mix-blend-mode:multiply;pointer-events:none;
+  -webkit-mask-image:radial-gradient(circle at 50% 50%,#000 56%,transparent 74%);mask-image:radial-gradient(circle at 50% 50%,#000 56%,transparent 74%)}
+.fy-vessel-img.is-ready{opacity:1}
+.fy-vessel-gloss{position:absolute;inset:0;border-radius:50%;pointer-events:none;
+  background:radial-gradient(120% 70% at 30% 8%,rgba(255,255,255,.55),transparent 46%),radial-gradient(90% 40% at 70% 108%,color-mix(in srgb,var(--vessel-accent) 22%,transparent),transparent 70%)}
+.fy-koi-spirit{position:absolute;inset:0;width:100%;height:100%}
+.fy-spirit-fish{transform-origin:100px 100px;animation:fy-spirit-swim 7s ease-in-out infinite}
+.fy-spirit-tail{transform-origin:60px 104px;animation:fy-spirit-tail 1.6s ease-in-out infinite alternate}
+.fy-spirit-fin{animation:fy-spirit-fin 2.4s ease-in-out infinite alternate}
+.fy-spirit-mote{animation:fy-twinkle 2.2s ease-in-out infinite}
+@keyframes fy-spirit-swim{0%,100%{transform:translate(-6px,2px) rotate(-3deg)}50%{transform:translate(8px,-4px) rotate(3deg)}}
+@keyframes fy-spirit-tail{0%{transform:rotate(-9deg)}100%{transform:rotate(9deg)}}
+@keyframes fy-spirit-fin{0%{opacity:.4}100%{opacity:.75}}
+@keyframes fy-twinkle{0%,100%{opacity:.3}50%{opacity:1}}
+.fy-vessel-zone{position:absolute;padding:0;border:0;background:transparent;border-radius:50%;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.fy-vessel-zone.is-head{left:24%;right:24%;top:3%;height:40%;cursor:grab;touch-action:none;z-index:2}
+.fy-vessel-zone.is-head:active{cursor:grabbing}
+.fy-vessel-zone.is-body{left:12%;right:12%;top:40%;bottom:5%;z-index:1;border-radius:46%}
+.fy-vessel.is-zoom .fy-vessel-zone.is-head{left:14%;right:14%;top:0;height:78%}
+.fy-vessel-zoom-wrap{position:absolute;top:2px;right:2px;z-index:4}
+.fy-vessel-zoom-wrap .fy-tip-pop{left:auto;right:0;min-width:96px}
+.fy-vessel-zoom{width:28px;height:28px;padding:0;border-radius:50%;cursor:pointer;font-size:14px;line-height:1;color:inherit;border:1px solid var(--fy-border-subtle);background:var(--fy-glass-pod);transition:transform .18s var(--fy-ease-spring),background .16s}
+.fy-vessel-zoom:hover{transform:scale(1.1)}
+.fy-vessel-zoom.on{background:color-mix(in srgb,var(--fy-accent) 22%,var(--fy-glass-pod));color:var(--fy-accent)}
+.fy-combo{position:absolute;left:50%;top:-12px;z-index:5;transform:translateX(-50%);padding:2px 12px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap;pointer-events:none;
+  color:#fff;background:linear-gradient(135deg,#ff7aa2,#ff9a76);box-shadow:0 4px 14px -2px rgba(255,122,162,.6);animation:fy-combo-pop .3s var(--fy-ease-spring)}
+.fy-combo[data-combo="5"]{background:linear-gradient(135deg,#ff4d8d,#ffb347);box-shadow:0 0 18px 2px rgba(255,122,162,.7)}
+@keyframes fy-combo-pop{0%{transform:translateX(-50%) scale(.6);opacity:0}100%{transform:translateX(-50%) scale(1);opacity:1}}
+.fy-vessel.is-wobble{animation:fy-wobble .54s var(--fy-ease-spring)}
+@keyframes fy-wobble{0%{margin-left:0}20%{margin-left:-7px}45%{margin-left:7px}70%{margin-left:-3px}100%{margin-left:0}}
+.fy-vessel.is-feeding{box-shadow:inset 0 1px 0 var(--fy-specular-top),0 0 0 6px color-mix(in srgb,var(--fy-warn) 20%,transparent),0 18px 46px -14px var(--fy-warn-glow)}
+.fy-vessel.is-feed-hot{box-shadow:inset 0 1px 0 var(--fy-specular-top),0 0 0 8px color-mix(in srgb,var(--fy-ok) 30%,transparent),0 0 36px 4px var(--fy-ok-glow)}
+.fy-world-caption{font-size:12px;letter-spacing:.06em;color:var(--dsw-alias-label-secondary,#8b95a5);padding:2px 12px;border-radius:999px;background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);margin-bottom:2px}
 
-/* ── 焦点通道检视舱（T05 ChannelInspector）── */
-.fy-insp-card{
-  position:relative;min-width:0;max-width:100%;
-  border:1px solid var(--fy-border-subtle);border-radius:var(--fy-radius-lg);
-  background:var(--fy-surface-glass);backdrop-filter:var(--fy-blur);-webkit-backdrop-filter:var(--fy-blur);
-  padding:15px 17px;box-shadow:var(--fy-shadow-card);
-  transition:border-color .22s var(--fy-ease-snappy),box-shadow .26s var(--fy-ease-expo);
-  animation:fy-enter .3s var(--fy-ease-expo) backwards;
-}
-.fy-insp-card::before{
-  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:var(--spot-o,0);
-  background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),var(--fy-spot-color),transparent 72%);
-  transition:opacity .28s var(--fy-ease-snappy);
-}
-.fy-insp-card:hover{border-color:var(--fy-border-strong);box-shadow:var(--fy-shadow-hover)}
+.fy-arc{position:relative;width:100%;max-width:440px;aspect-ratio:400 / 150;margin-top:2px}
+.fy-arc-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.fy-arc-guide{stroke:var(--fy-border-subtle);stroke-width:1;stroke-dasharray:3 5}
+.fy-arc-nexus{fill:var(--world-accent);filter:drop-shadow(0 0 5px var(--world-glow))}
+.fy-arc-cord{stroke:var(--fy-border-strong);stroke-width:1.2;opacity:.7}
+.fy-arc-flow{stroke:var(--fy-accent-2);stroke-width:1.4;stroke-dasharray:3 7;animation:fy-arc-flow 1.6s linear infinite;opacity:.85}
+.fy-arc-pulse{fill:var(--fy-accent-2);filter:drop-shadow(0 0 4px var(--fy-accent-2))}
+.fy-arc-link.on .fy-arc-cord{stroke:var(--fy-accent);stroke-width:1.8;opacity:1}
+.fy-arc-link.is-off .fy-arc-cord{stroke-dasharray:2 5;opacity:.45}
+@keyframes fy-arc-flow{to{stroke-dashoffset:-20}}
+.fy-sat{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.fy-sat-orb{position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:50%;
+  background:var(--fy-glass-pod);border:1px solid var(--fy-border-strong);box-shadow:inset 0 1px 0 var(--fy-specular-top),var(--fy-glass-shadow);
+  transition:transform .22s var(--fy-ease-spring),border-color .2s,box-shadow .2s}
+.fy-sat:hover .fy-sat-orb{transform:translateY(-3px) scale(1.08)}
+.fy-sat:active .fy-sat-orb{transform:scale(.94)}
+.fy-sat.on .fy-sat-orb{border-color:var(--fy-accent);box-shadow:0 0 0 3px var(--fy-accent-glow),var(--fy-glass-shadow)}
+.fy-sat-dot{position:absolute;right:1px;top:1px;width:9px;height:9px;border-radius:50%;border:2px solid var(--fy-surface-0);background:var(--dsw-alias-label-tertiary,#9aa4b2)}
+.fy-sat.is-ok .fy-sat-dot{background:var(--fy-ok);box-shadow:0 0 8px var(--fy-ok-glow)}
+.fy-sat.is-warn .fy-sat-dot{background:var(--fy-warn);box-shadow:0 0 8px var(--fy-warn-glow)}
+.fy-sat.is-off .fy-sat-dot{background:var(--fy-danger)}
+.fy-sat.is-off{opacity:.74}
+.fy-sat[data-enabled="false"] .fy-sat-orb{filter:grayscale(.85);opacity:.7}
+.fy-sat-label{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:2px;font-size:10.5px;white-space:nowrap;color:var(--dsw-alias-label-secondary,#8b95a5)}
 
-.fy-insp-head{
-  position:relative;display:flex;align-items:center;justify-content:space-between;
-  flex-wrap:wrap;gap:8px 10px;padding-bottom:11px;margin-bottom:12px;
-  border-bottom:1px solid color-mix(in srgb,var(--fy-border-subtle) 75%,transparent);
-}
-.fy-insp-title{display:flex;align-items:center;flex-wrap:wrap;gap:7px;font-size:14px;font-weight:600;min-width:0}
-.fy-insp-title .fy-dot-ok,.fy-insp-title .fy-dot-warn,.fy-insp-title .fy-dot-off,.fy-insp-title .fy-dot-idle{margin-right:0}
-.fy-insp-name{letter-spacing:-.01em}
-.fy-insp-off-tag{
-  font-size:10.5px;font-weight:500;padding:1px 7px;border-radius:999px;
-  background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);
-  color:var(--dsw-alias-label-tertiary,#98a2b3);
-}
-.fy-insp-act{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-left:auto}
-.fy-insp-doc-btn{padding:4px 10px;font-size:12px}
-.fy-insp-doc-btn.is-warn{border-color:color-mix(in srgb,var(--fy-warn) 45%,transparent);color:var(--fy-warn)}
-.fy-insp-doc-btn.is-danger{border-color:color-mix(in srgb,var(--fy-danger) 50%,transparent);color:var(--fy-danger)}
+/* ── 底部陪伴坞 ── */
+.fy-dock-wrap{position:relative;z-index:6;flex:none;display:flex;flex-direction:column;align-items:center;padding:4px 12px 12px}
+.fy-dock{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;width:fit-content;max-width:100%;padding:8px 10px;border-radius:22px;
+  background:var(--fy-glass-bg);backdrop-filter:blur(16px) saturate(160%);-webkit-backdrop-filter:blur(16px) saturate(160%);
+  border:1px solid var(--fy-border-subtle);box-shadow:inset 0 1px 0 var(--fy-specular-top),var(--fy-glass-shadow)}
+.fy-dk-pills{display:flex;gap:6px;min-width:0}
+.fy-dk-pill{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:54px;height:50px;padding:4px 6px;border-radius:15px;cursor:pointer;
+  color:inherit;border:1px solid transparent;background:var(--fy-surface-well);transition:transform .2s var(--fy-ease-spring),background .16s,border-color .16s,box-shadow .2s}
+.fy-dk-pill:hover:not(:disabled){transform:translateY(-4px) scale(1.06);border-color:var(--fy-border-strong);box-shadow:0 10px 18px -10px var(--world-glow)}
+.fy-dk-pill:active{transform:scale(.94)}
+.fy-dk-pill.is-busy{opacity:.55}
+.fy-dk-pill.is-drag{touch-action:none;cursor:grab}
+.fy-dk-lbl{font-size:12px;font-weight:550;white-space:nowrap}
+.fy-dk-kbd{font-family:inherit;font-size:9.5px;line-height:1;padding:1px 4px;border-radius:4px;color:var(--dsw-alias-label-tertiary,#98a2b3);border:1px solid var(--fy-border-subtle)}
+.fy-dk-whisper{display:flex;align-items:center;gap:6px;flex:1 1 200px;min-width:160px;max-width:300px;padding:3px 3px 3px 12px;border-radius:999px;background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);transition:border-color .16s,box-shadow .16s}
+.fy-dk-whisper:focus-within{border-color:var(--fy-accent);box-shadow:0 0 0 3px var(--fy-accent-glow)}
+.fy-dk-input{flex:1;min-width:0;height:28px;border:0;background:transparent;color:inherit;font-size:13px;outline:none}
+.fy-dk-input::placeholder{color:var(--dsw-alias-label-tertiary,#98a2b3)}
+.fy-dk-send{flex:none;width:28px;height:28px;border:0;border-radius:50%;cursor:pointer;color:#fff;font-size:14px;background:linear-gradient(135deg,var(--fy-accent),var(--fy-accent-2))}
+.fy-dk-send:active{transform:scale(.92)}
+.fy-dk-utils{display:flex;gap:6px}
+.fy-dk-util{display:inline-flex;align-items:center;gap:5px;height:34px;padding:0 11px;border-radius:999px;cursor:pointer;color:inherit;font-size:12px;border:1px solid var(--fy-border-subtle);background:var(--fy-surface-well);transition:background .16s,border-color .16s,transform .16s var(--fy-ease-spring)}
+.fy-dk-util:hover{border-color:var(--fy-border-strong);transform:translateY(-1px)}
+.fy-dk-util.on{background:color-mix(in srgb,var(--fy-accent) 16%,var(--fy-surface-well));border-color:color-mix(in srgb,var(--fy-accent) 46%,transparent);color:var(--fy-accent)}
+.fy-feed-token{position:absolute;left:0;top:0;z-index:12;width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:50%;
+  pointer-events:none;opacity:0;color:#7a4b12;background:radial-gradient(circle at 35% 30%,#ffe9b0,#f6b24a);box-shadow:0 6px 14px -4px rgba(246,178,74,.8);transition:opacity .16s}
 
-.fy-insp-body{position:relative;display:flex;flex-direction:column;gap:11px;min-width:0}
-.fy-insp-meta{display:flex;align-items:center;flex-wrap:wrap;gap:7px;min-width:0}
-.fy-insp-chip{max-width:100%;overflow-wrap:anywhere}
-.fy-insp-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.fy-insp-empty-mini{font-size:12px;color:var(--dsw-alias-label-tertiary,#98a2b3);padding:3px 2px}
+/* ── 浮层：衣橱 / 派活（不使用模糊，避免超预算） ── */
+.fy-ward,.fy-work{position:absolute;left:50%;bottom:calc(100% + 6px);z-index:7;transform:translateX(-50%);width:min(440px,calc(100% - 24px));padding:12px;border-radius:18px;
+  background:var(--fy-surface-elevated);border:1px solid var(--fy-border-strong);box-shadow:var(--fy-shadow-pop);animation:fy-ward-in .22s var(--fy-ease-expo)}
+@keyframes fy-ward-in{0%{opacity:0;transform:translateX(-50%) translateY(10px) scale(.97)}100%{opacity:1;transform:translateX(-50%)}}
+.fy-ward-chips{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}
+.fy-ward-chip{height:26px;padding:0 12px;border-radius:999px;border:1px solid var(--fy-border-subtle);background:var(--fy-surface-well);color:inherit;font-size:12px;cursor:pointer}
+.fy-ward-chip.on{background:color-mix(in srgb,var(--fy-accent) 16%,var(--fy-surface-well));border-color:color-mix(in srgb,var(--fy-accent) 46%,transparent);color:var(--fy-accent)}
+.fy-ward-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:8px;max-height:min(260px,40vh);overflow-y:auto;scrollbar-width:thin}
+.fy-ward-cell{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 2px 5px;border-radius:12px;cursor:pointer;color:inherit;border:1px solid transparent;background:var(--fy-surface-well);transition:transform .18s var(--fy-ease-spring),border-color .16s}
+.fy-ward-cell:hover,.fy-ward-cell.is-preview{transform:translateY(-2px);border-color:var(--fy-border-strong)}
+.fy-ward-cell.on{border-color:var(--fy-accent);background:color-mix(in srgb,var(--fy-accent) 14%,var(--fy-surface-well))}
+.fy-ward-thumb{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;overflow:hidden;background:#fafdff}
+.fy-ward-thumb img{width:100%;height:100%;object-fit:contain;mix-blend-mode:multiply}
+.fy-ward-dot{width:14px;height:14px;border-radius:50%;background:var(--fy-accent);opacity:.7}
+.fy-ward-name{font-size:11px;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-work{display:flex;flex-direction:column;gap:6px;width:min(260px,calc(100% - 24px))}
+.fy-work-item{display:flex;align-items:center;width:100%;height:34px;padding:0 12px;border-radius:11px;cursor:pointer;text-align:left;font-size:12.5px;color:inherit;border:1px solid var(--fy-border-subtle);background:var(--fy-surface-well);transition:background .16s,border-color .16s}
+.fy-work-item:hover:not(:disabled){border-color:var(--fy-border-strong);background:color-mix(in srgb,var(--fy-accent) 8%,var(--fy-surface-well))}
+.fy-work-item:disabled{opacity:.5;cursor:default}
+.fy-work .fy-tip{display:flex;width:100%}
+.fy-work-row{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 0;font-size:12.5px}
 
-.fy-insp-qr-box{
-  display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:10px 12px;
-  border-radius:var(--fy-radius-md);background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);
-}
-.fy-insp-qr{
-  width:128px;height:128px;padding:6px;border-radius:10px;background:#fff;object-fit:contain;flex:none;
-  box-shadow:0 6px 18px -8px rgba(15,23,42,.28);
-}
-.fy-insp-qr-meta{
-  display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px;
-  color:var(--dsw-alias-label-secondary,#8b95a5);min-width:0;
-}
+/* ── 抽屉：通道控制台 / 手账（第三个模糊层） ── */
+.fy-drawer{position:absolute;top:0;right:0;bottom:0;z-index:9;display:flex;flex-direction:column;width:min(400px,100%);
+  background:var(--fy-surface-elevated);backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%);
+  border-left:1px solid var(--fy-border-strong);box-shadow:-18px 0 44px -18px rgba(0,0,0,.4);animation:fy-drawer-in .3s var(--fy-ease-expo)}
+@keyframes fy-drawer-in{0%{transform:translateX(24px);opacity:0}100%{transform:none;opacity:1}}
+.fy-drw-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(12px + var(--dsh-frame-top-clearance,0px)) 14px 10px;border-bottom:1px solid var(--fy-border-subtle)}
+.fy-drw-title{display:flex;align-items:center;gap:8px;min-width:0;font-size:14px;font-weight:650}
+.fy-drw-title>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fy-drw-title .fy-dot-ok,.fy-drw-title .fy-dot-warn,.fy-drw-title .fy-dot-off,.fy-drw-title .fy-dot-idle{margin-right:0}
+.fy-drw-act{display:flex;align-items:center;gap:8px}
+.fy-drw-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:12px 14px 18px;display:flex;flex-direction:column;gap:14px;scrollbar-width:thin}
+.fy-drw-sec{display:flex;flex-direction:column;gap:9px}
+.fy-drw-sec-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:650;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-drw-meta,.fy-drw-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.fy-drw-empty{padding:12px;text-align:center;font-size:12px;border-radius:10px;color:var(--dsw-alias-label-tertiary,#98a2b3);background:var(--fy-surface-well)}
+.fy-drw-ok{display:flex;align-items:center;gap:6px;padding:10px 12px;font-size:12.5px;border-radius:10px;background:color-mix(in srgb,var(--fy-ok) 10%,var(--fy-surface-well))}
+.fy-qr-box{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px;border-radius:12px;background:var(--fy-surface-well)}
+.fy-qr-img{width:min(200px,100%);height:auto;border-radius:10px;background:#fff;image-rendering:pixelated}
+.fy-qr-meta{font-size:11.5px;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-checks{display:flex;flex-direction:column;gap:4px}
+.fy-check{display:flex;align-items:center;gap:6px;font-size:12px;padding:5px 9px;border-radius:9px;background:var(--fy-surface-well)}
+.fy-check.bad{background:color-mix(in srgb,var(--fy-danger) 10%,var(--fy-surface-well))}
+.fy-check-d{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-tertiary,#98a2b3);overflow-wrap:anywhere}
+.fy-doc-list{display:flex;flex-direction:column;gap:8px}
+.fy-doc-item{display:flex;flex-direction:column;gap:5px;padding:9px 11px;border-radius:12px;background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);border-left:3px solid var(--fy-accent)}
+.fy-doc-item.sev-blocker{border-left-color:var(--fy-danger)}
+.fy-doc-item.sev-warn{border-left-color:var(--fy-warn)}
+.fy-doc-item.is-mine{box-shadow:0 0 0 2px var(--fy-accent-glow)}
+.fy-doc-row{display:flex;align-items:center;gap:8px}
+.fy-doc-sev{flex:none;font-size:10.5px;font-weight:650;padding:1px 7px;border-radius:6px;color:var(--fy-accent);background:color-mix(in srgb,var(--fy-accent) 12%,transparent)}
+.fy-doc-sev.sev-blocker{color:var(--fy-danger);background:color-mix(in srgb,var(--fy-danger) 12%,transparent)}
+.fy-doc-sev.sev-warn{color:var(--fy-warn);background:color-mix(in srgb,var(--fy-warn) 14%,transparent)}
+.fy-doc-title{flex:1;min-width:0;font-size:12.5px;font-weight:600;overflow-wrap:anywhere}
+.fy-doc-fix{flex:none;height:26px;font-size:11.5px}
+.fy-doc-manual{flex:none;display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--fy-warn)}
+.fy-doc-detail{font-size:11.5px;line-height:1.55;color:var(--dsw-alias-label-secondary,#8b95a5);overflow-wrap:anywhere}
 
-.fy-insp-esp-bar{display:flex;align-items:center;flex-wrap:wrap;gap:7px;min-width:0}
-.fy-insp-esp-chk{margin-left:auto}
-.fy-insp-chat{
-  display:flex;flex-direction:column;gap:5px;max-height:186px;overflow-y:auto;
-  padding:8px 10px;border-radius:var(--fy-radius-md);
-  background:color-mix(in srgb,var(--fy-surface-well) 74%,transparent);
-  border:1px solid color-mix(in srgb,var(--fy-border-subtle) 65%,transparent);
-}
-.fy-insp-chat .fy-bubble{margin:0;border:1px solid color-mix(in srgb,var(--fy-border-subtle) 55%,transparent)}
-.fy-insp-avatar-bar{
-  display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-top:9px;
-  border-top:1px dashed color-mix(in srgb,var(--fy-border-subtle) 82%,transparent);
-}
-.fy-insp-err{margin-top:2px}
+/* ── 手账抽屉 ── */
+.fy-rd-tabs{flex:none;display:flex;gap:2px;padding:8px 12px 0;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--fy-border-subtle)}
+.fy-rd-tab{flex:none;height:30px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary,#8b95a5);font-size:12.5px;cursor:pointer;transition:color .16s,border-color .16s}
+.fy-rd-tab.on{color:var(--fy-accent);border-bottom-color:var(--fy-accent);font-weight:600}
+.fy-rd-pane{display:flex;flex-direction:column;gap:12px}
+.fy-rd-card{padding:11px 13px;border-radius:14px;background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle)}
+.fy-rd-label{margin-bottom:6px;font-size:11px;font-weight:650;letter-spacing:.1em;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-rd-list{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:12.5px;line-height:1.6}
+.fy-rd-line{display:flex;gap:10px;padding:4px 0;font-size:12.5px;line-height:1.6}
+.fy-rd-day{flex:none;font-size:11px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,#98a2b3)}
+.fy-rd-dream{display:flex;align-items:baseline;gap:6px;padding:4px 0;font-size:12.5px;line-height:1.6}
+.fy-rd-story-title{margin-bottom:6px;font-size:14px;font-weight:650}
+.fy-rd-thread{margin-top:8px}
+.fy-rd-bullet{position:relative;padding-left:12px;font-size:12.5px;line-height:1.6;color:var(--dsw-alias-label-secondary,#8b95a5)}
+.fy-rd-bullet::before{content:"";position:absolute;left:1px;top:.72em;width:4px;height:4px;border-radius:50%;background:var(--fy-accent)}
+.fy-md{font-size:12.5px;line-height:1.7;overflow-wrap:anywhere}
+.fy-md p{margin:0 0 8px}
+.fy-md p:last-child{margin-bottom:0}
+.fy-md ul,.fy-md ol{margin:0 0 8px;padding-left:18px}
+.fy-md-h{margin:10px 0 5px;font-size:13px;font-weight:650}
+.fy-md code{font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:11.5px;padding:1px 5px;border-radius:5px;background:var(--fy-surface-well)}
+.fy-md blockquote{margin:0 0 8px;padding-left:10px;border-left:2px solid var(--fy-border-strong);color:var(--dsw-alias-label-secondary,#8b95a5)}
 
-/* ── 检视舱原地医生快修抽屉 ── */
-.fy-insp-doctor{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0}
-.fy-insp-doc-ok{
-  display:flex;align-items:center;gap:6px;padding:10px 12px;border-radius:var(--fy-radius-md);
-  font-size:12.5px;font-weight:500;color:var(--fy-ok);
-  background:color-mix(in srgb,var(--fy-ok) 10%,var(--fy-surface-well));
-  border:1px solid color-mix(in srgb,var(--fy-ok) 30%,transparent);
+/* ── 窄容器与低矮视口 ── */
+@container fy-world (max-width:640px){
+  .fy-rb-title,.fy-rb-lbl{display:none}
+  .fy-rb-btn{padding:0 9px}
+  .fy-vessel{width:176px;height:176px}
+  .fy-dk-pill{min-width:48px;height:46px;padding:3px 4px}
+  .fy-dk-kbd{display:none}
+  .fy-dk-whisper{flex:1 1 100%;max-width:none;order:3}
+  .fy-dk-utils{order:2}
+  .fy-dk-pills{order:1}
+  .fy-dock{width:100%}
+  .fy-dk-util .fy-dk-kbd{display:none}
+  .fy-sat{width:40px;height:40px;margin:-20px 0 0 -20px}
+  .fy-drawer{width:100%}
 }
-.fy-insp-doc-list{display:flex;flex-direction:column;gap:8px;min-width:0}
-.fy-insp-doc-item{
-  display:flex;flex-direction:column;gap:4px;padding:9px 11px;border-radius:var(--fy-radius-md);
-  background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);
-  border-left:3px solid var(--fy-border-strong);min-width:0;
+@container fy-world (max-width:420px){
+  .fy-dk-pills{width:100%;justify-content:space-between}
+  .fy-dk-pill{flex:1;min-width:0}
+  .fy-dk-utils{width:100%;justify-content:space-between}
+  .fy-dk-util{flex:1;justify-content:center;padding:0 6px}
 }
-.fy-insp-doc-item.sev-blocker{border-left-color:var(--fy-danger)}
-.fy-insp-doc-item.sev-warn{border-left-color:var(--fy-warn)}
-.fy-insp-doc-item.sev-info{border-left-color:var(--fy-accent)}
-.fy-insp-doc-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0}
-.fy-insp-doc-sev{
-  flex:none;font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:999px;
-}
-.fy-insp-doc-sev.sev-blocker{background:color-mix(in srgb,var(--fy-danger) 16%,transparent);color:var(--fy-danger)}
-.fy-insp-doc-sev.sev-warn{background:color-mix(in srgb,var(--fy-warn) 20%,transparent);color:var(--fy-warn)}
-.fy-insp-doc-sev.sev-info{background:color-mix(in srgb,var(--fy-accent) 14%,transparent);color:var(--fy-accent)}
-.fy-insp-doc-title{font-size:12.5px;font-weight:600;min-width:0;overflow-wrap:anywhere}
-.fy-insp-fix-btn{margin-left:auto;padding:4px 10px;font-size:12px}
-.fy-insp-doc-manual{
-  margin-left:auto;display:inline-flex;align-items:center;gap:5px;
-  font-size:11.5px;color:var(--dsw-alias-label-secondary,#8b95a5);
-}
-.fy-insp-doc-detail{
-  font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-secondary,#8b95a5);overflow-wrap:anywhere;
-}
+@media (max-height:720px){.fy-stage.fy-world{height:max(560px,calc(100vh - 12px))}}
 
-/* ── ESP32 分段发光延迟瀑布条（LatencyWaterfall）── */
-.fy-wf-wrap{
-  display:flex;flex-direction:column;gap:7px;padding:10px 12px;border-radius:var(--fy-radius-md);
-  background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);min-width:0;
-}
-.fy-wf-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:12px}
-.fy-wf-title{
-  display:inline-flex;align-items:center;gap:5px;font-weight:600;
-  color:var(--dsw-alias-label-secondary,#8b95a5);
-}
-.fy-wf-total{font-size:12px;font-weight:650;font-variant-numeric:tabular-nums}
-.fy-wf-empty{font-size:11.5px;color:var(--dsw-alias-label-tertiary,#98a2b3)}
-.fy-wf-bar{
-  display:flex;align-items:stretch;gap:2px;width:100%;height:11px;padding:2px;
-  border-radius:999px;overflow:hidden;
-  background:color-mix(in srgb,currentColor 8%,transparent);
-}
-.fy-wf-bar.is-empty{height:7px;opacity:.45}
-.fy-wf-seg{
-  height:100%;border-radius:999px;min-width:0;
-  transition:width .42s var(--fy-ease-expo),filter .2s;
-}
-.fy-wf-seg.has-val{min-width:4px}
-.fy-wf-seg.seg-vad{
-  background:linear-gradient(90deg,#06b6d4,#22d3ee);
-  box-shadow:0 0 10px rgba(34,211,238,.45);
-}
-.fy-wf-seg.seg-asr{
-  background:linear-gradient(90deg,#3b82f6,#60a5fa);
-  box-shadow:0 0 10px rgba(59,130,246,.45);
-}
-.fy-wf-seg.seg-llm{
-  background:linear-gradient(90deg,#6366f1,#818cf8);
-  box-shadow:0 0 10px rgba(99,102,241,.45);
-}
-.fy-wf-seg.seg-tts{
-  background:linear-gradient(90deg,#10b981,#34d399);
-  box-shadow:0 0 10px rgba(16,185,129,.45);
-}
-.fy-wf-legend{
-  display:flex;align-items:center;flex-wrap:wrap;gap:5px 11px;
-  font-size:11.5px;font-variant-numeric:tabular-nums;
-  color:var(--dsw-alias-label-secondary,#8b95a5);
-}
-.fy-wf-item{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
-.fy-wf-item b{color:var(--dsw-alias-label-primary,inherit);font-weight:600}
-.fy-wf-item.is-total{margin-left:auto}
-.fy-wf-swatch{width:7px;height:7px;border-radius:50%;flex:none}
-.fy-wf-swatch.seg-vad{background:#06b6d4}
-.fy-wf-swatch.seg-asr{background:#3b82f6}
-.fy-wf-swatch.seg-llm{background:#6366f1}
-.fy-wf-swatch.seg-tts{background:#10b981}
+/* ── 深色：只补需要修正的几处（其余由 --fy-* 令牌自动切换） ── */
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .fy-world{
+  background:radial-gradient(70% 46% at 50% 38%,var(--world-soft),transparent 72%),radial-gradient(60% 40% at 12% 0%,rgba(34,211,238,.14),transparent 70%),linear-gradient(180deg,var(--fy-water-0),var(--fy-water-1))}
+:root:not([data-theme=light]) .fy-dial-bg{fill:rgba(255,255,255,.04)}
+:root:not([data-theme=light]) .fy-sat-dot{border-color:var(--fy-water-1)}
+:root:not([data-theme=light]) .fy-drawer{box-shadow:-18px 0 48px -12px rgba(0,0,0,.7)}}
+html[data-theme=dark] .fy-world,.dark .fy-world{
+  background:radial-gradient(70% 46% at 50% 38%,var(--world-soft),transparent 72%),radial-gradient(60% 40% at 12% 0%,rgba(34,211,238,.14),transparent 70%),linear-gradient(180deg,var(--fy-water-0),var(--fy-water-1))}
+html[data-theme=dark] .fy-dial-bg,.dark .fy-dial-bg{fill:rgba(255,255,255,.04)}
+html[data-theme=dark] .fy-sat-dot,.dark .fy-sat-dot{border-color:var(--fy-water-1)}
+html[data-theme=dark] .fy-drawer,.dark .fy-drawer{box-shadow:-18px 0 48px -12px rgba(0,0,0,.7)}
 
-/* ── 底部悬浮玻璃触控控制坞（CommandDock）── */
-.fy-dock{
-  position:sticky;bottom:10px;z-index:20;
-  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;
-  padding:9px 13px;border-radius:18px;min-width:0;max-width:100%;
-  border:1px solid var(--fy-border-strong);
-  background:color-mix(in srgb,var(--fy-surface-elevated) 90%,transparent);
-  backdrop-filter:blur(18px) saturate(155%);-webkit-backdrop-filter:blur(18px) saturate(155%);
-  box-shadow:0 12px 32px -12px rgba(15,23,42,.20),0 0 0 1px color-mix(in srgb,var(--fy-accent) 9%,transparent),inset 0 1px 0 rgba(255,255,255,.55);
-  transition:border-color .22s var(--fy-ease-snappy),box-shadow .26s var(--fy-ease-expo);
-}
-.fy-dock::before{
-  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:var(--spot-o,0);
-  background:radial-gradient(260px circle at var(--mx,50%) var(--my,50%),var(--fy-spot-color),transparent 72%);
-  transition:opacity .28s var(--fy-ease-snappy);
-}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .fy-dock{
-  box-shadow:0 16px 42px -10px rgba(0,0,0,.62),0 0 0 1px rgba(34,211,238,.12),inset 0 1px 0 rgba(255,255,255,.10);
-}}
-html[data-theme=dark] .fy-dock,.dark .fy-dock{
-  box-shadow:0 16px 42px -10px rgba(0,0,0,.62),0 0 0 1px rgba(34,211,238,.12),inset 0 1px 0 rgba(255,255,255,.10);
-}
-
-.fy-dock-left,.fy-dock-mid,.fy-dock-right{
-  position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;
-}
-.fy-dock-mid{flex:1 1 auto;justify-content:center}
-.fy-dock-seg-wrap{display:inline-flex;align-items:center}
-.fy-dock-pill{border-radius:999px;padding:5px 11px;font-size:12px;white-space:nowrap}
-.fy-dock-pill.is-busy{border-color:var(--fy-accent);color:var(--fy-accent)}
-.fy-dock-btn{border-radius:10px;padding:5px 12px;font-size:12.5px;white-space:nowrap}
-.fy-dock-btn.scanning{
-  position:relative;overflow:hidden;border-color:var(--fy-accent-2);color:var(--fy-accent-2);
-  box-shadow:0 0 0 2px var(--fy-cyan-glow),0 0 16px -4px var(--fy-cyan-glow);
-}
-.fy-dock-btn.scanning::before{
-  content:"";position:absolute;inset:-75%;pointer-events:none;
-  background:conic-gradient(from 0deg,transparent 0deg 255deg,color-mix(in srgb,var(--fy-accent-2) 38%,transparent) 338deg,transparent 360deg);
-  animation:fy-radar 1.15s linear infinite;
-}
-.fy-dock-kbd{
-  font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:11.5px;
-  padding:5px 9px;border-radius:9px;white-space:nowrap;
-}
-.fy-dock-icon.is-spinning{animation:fy-radar .9s linear infinite}
-
-/* ── 窄屏与移动视口响应式保护（360px / 420px / 768px 零横向溢出）── */
-@media (max-width:640px){
-  .fy-stage{padding:10px 9px 16px;border-radius:16px}
-  .fy-stage-fullscreen{padding:12px 10px 108px}
-  .fy-stage-fullscreen .fy-dock{left:10px;right:10px;bottom:10px}
-  .fy-stage-vhead{padding:9px 11px;gap:8px}
-  .fy-stage-vact{margin-left:0;width:100%}
-  .fy-stage-vact .fy-tip-pop{left:0;right:auto;max-width:calc(100vw - 24px)}
-  .fy-insp-card,.fy-orbit,.fy-orbit-card,.fy-nebula,.fy-nebula-card{padding:12px 13px}
-  .fy-insp-esp-chk,.fy-insp-fix-btn,.fy-insp-doc-manual,.fy-wf-item.is-total{margin-left:0}
-  .fy-dock{padding:8px 10px;border-radius:14px;gap:7px}
-  .fy-dock-mid{justify-content:flex-start;width:100%}
-  .fy-dock-right{margin-left:auto}
-}
-
+/* ── 减弱动效：停掉持续动画，状态仍可读 ── */
 @media (prefers-reduced-motion:reduce){
-  .fy-stage-emblem,.fy-biocore-svg,.fy-orbit-arc,.fy-vital-pill.is-demo,
-  .fy-vital-pill.is-alert.is-blocker,.fy-dock-btn.scanning::before,.fy-dock-icon.is-spinning{
-    animation:none !important;
-  }
+  .fy-spirit-fish,.fy-spirit-tail,.fy-spirit-fin,.fy-spirit-mote,.fy-arc-flow,.fy-spectrum.is-active i,.fy-dial-next path,.fy-rb-live.is-live .fy-rb-beacon,.fy-world-loading::after,.fy-speech-caret{animation:none !important}
+  .fy-vessel,.fy-vessel-media,.fy-dial-orb,.fy-wing,.fy-feed-item,.fy-drawer,.fy-ward,.fy-work{transition:none !important;animation:none !important}
+  .fy-vessel.is-wobble{animation:none !important}
 }
 `;
 
-		// ── 记忆页光学图谱样式（T06 全面升维；严格保留移动端 3 条压缩契约）──
+		// ── 记忆宇宙光学样式：深空观测站（暗）/ 晨光天文馆光学玻璃（亮）；窄屏压缩规则同时挂在 @media 与 @container ──
+		const CSS_MEMORY_NARROW = `
+  .fy-mp-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}
+  .fy-mp-tab{flex:0 0 auto}
+  .fy-mp-item{flex-wrap:wrap}
+  .fy-mp-text{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+  .fy-mp-meta{margin-left:0}
+  .fy-mp-drawer{position:absolute;top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:58%;box-shadow:var(--fy-shadow-pop)}
+  .fy-mu-hud{padding-left:8px;padding-right:8px;gap:6px}
+  .fy-mu-hud-left{order:2;flex:1 1 100%;justify-content:center;overflow-x:auto;scrollbar-width:none}
+  .fy-mu-lens{order:1;display:flex;max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .fy-mu-lens-ind{display:none}
+  .fy-mu-lens .fy-mp-tab.on{background:linear-gradient(135deg,color-mix(in srgb,var(--fy-accent) 18%,transparent),color-mix(in srgb,var(--fy-accent-2) 14%,transparent))}
+  .fy-mu-hud-right{order:3;flex:1 1 100%;justify-content:space-between}
+  .fy-mu-search{flex:1 1 90px}
+  .fy-mu-search input{width:100%}
+  .fy-mu-world{display:none}
+  .fy-mu-suggest{top:calc(150px + var(--dsh-frame-top-clearance,0px))}
+  .fy-mem-universe[data-inspect="1"] .fy-gc-controls{display:none}
+  .fy-gc-legend{display:none}
+  .fy-gc-controls{bottom:10px}
+  .fy-cc{padding-top:calc(150px + var(--dsh-frame-top-clearance,0px))}
+  .fy-cc-scroll{padding-right:52px;padding-left:12px}
+  .fy-sa{padding:calc(150px + var(--dsh-frame-top-clearance,0px)) 10px 20px;grid-template-columns:minmax(0,1fr)}
+  .fy-sa-quick{grid-template-columns:minmax(0,1fr)}
+`;
 		const CSS_MEMORY = `
-.fy-mp{display:flex;flex-direction:column;gap:12px;min-width:0;max-width:100%;box-sizing:border-box}
-.fy-mp *,.fy-mp *::before,.fy-mp *::after{box-sizing:border-box}
+/* ── 根容器：全视口深空 / 晨光天文馆 ── */
+.fy-mem-universe{
+  --mu-dark:0;--mu-ink:#14213d;--mu-mute:rgba(30,50,90,.62);--mu-faint:rgba(30,50,90,.4);
+  --mu-glass:rgba(255,255,255,.72);--mu-glass-strong:rgba(255,255,255,.88);--mu-line:rgba(47,91,231,.16);--mu-line-strong:rgba(47,91,231,.3);
+  --mu-glow:rgba(47,91,231,.2);--mu-well:rgba(47,91,231,.06);--mu-shadow:0 10px 30px -12px rgba(20,33,61,.22),0 2px 6px rgba(20,33,61,.06);
+  --fy-plat-bilibili:#e63e73;--fy-plat-qq:#0891b2;--fy-plat-wechat:#0f9d6c;--fy-plat-douyin:#8b3fd9;--fy-plat-esp32:#d98e0b;--fy-plat-misc:#64748b;
+  position:relative;width:100%;height:100%;min-height:560px;overflow:hidden;box-sizing:border-box;isolation:isolate;
+  container-type:inline-size;container-name:fy-mem;font-size:13px;color:var(--mu-ink);
+  background:linear-gradient(160deg,#f4f7fc 0%,#e6effb 100%)}
+.fy-mem-universe *,.fy-mem-universe *::before,.fy-mem-universe *::after{box-sizing:border-box}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .fy-mem-universe{
+  --mu-dark:1;--mu-ink:#e8eefc;--mu-mute:rgba(190,205,235,.64);--mu-faint:rgba(190,205,235,.42);
+  --mu-glass:rgba(13,20,36,.62);--mu-glass-strong:rgba(14,22,38,.86);--mu-line:rgba(122,167,255,.2);--mu-line-strong:rgba(122,167,255,.36);
+  --mu-glow:rgba(34,211,238,.22);--mu-well:rgba(122,167,255,.08);--mu-shadow:0 18px 46px -14px rgba(0,0,0,.66),0 0 0 1px rgba(255,255,255,.05);
+  --fy-plat-bilibili:#fb7299;--fy-plat-qq:#22d3ee;--fy-plat-wechat:#2ee59d;--fy-plat-douyin:#a855f7;--fy-plat-esp32:#f5b73b;--fy-plat-misc:#94a3b8;
+  background:linear-gradient(160deg,#060a14 0%,#0d1629 100%)}}
+html[data-theme=dark] .fy-mem-universe,.dark .fy-mem-universe{
+  --mu-dark:1;--mu-ink:#e8eefc;--mu-mute:rgba(190,205,235,.64);--mu-faint:rgba(190,205,235,.42);
+  --mu-glass:rgba(13,20,36,.62);--mu-glass-strong:rgba(14,22,38,.86);--mu-line:rgba(122,167,255,.2);--mu-line-strong:rgba(122,167,255,.36);
+  --mu-glow:rgba(34,211,238,.22);--mu-well:rgba(122,167,255,.08);--mu-shadow:0 18px 46px -14px rgba(0,0,0,.66),0 0 0 1px rgba(255,255,255,.05);
+  --fy-plat-bilibili:#fb7299;--fy-plat-qq:#22d3ee;--fy-plat-wechat:#2ee59d;--fy-plat-douyin:#a855f7;--fy-plat-esp32:#f5b73b;--fy-plat-misc:#94a3b8;
+  background:linear-gradient(160deg,#060a14 0%,#0d1629 100%)}
 
-/* ── 顶部光学指标抬头 ── */
-.fy-mp-head{position:relative;overflow:hidden;display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;
-  padding:12px 14px;border-radius:var(--fy-radius-lg,16px);border:1px solid var(--fy-border-subtle);
-  background:var(--fy-surface-glass);backdrop-filter:var(--fy-blur);-webkit-backdrop-filter:var(--fy-blur);
-  box-shadow:var(--fy-shadow-card);transition:border-color .22s var(--fy-ease-snappy),box-shadow .24s var(--fy-ease-expo)}
-.fy-mp-head::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:var(--spot-o,0);
-  background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),var(--fy-spot-color),transparent 72%);
-  transition:opacity .28s var(--fy-ease-snappy)}
-.fy-mp-head:hover{border-color:var(--fy-border-strong)}
-.fy-mp-title{position:relative;display:inline-flex;align-items:center;gap:8px;font-size:15.5px;font-weight:700;letter-spacing:-.015em}
-.fy-mp-title::before{content:"";width:8px;height:8px;border-radius:50%;flex:none;
-  background:linear-gradient(135deg,var(--fy-accent),var(--fy-accent-2));box-shadow:0 0 10px var(--fy-accent-glow)}
-.fy-mp-chips{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
-.fy-mp-head .fy-btn{position:relative;margin-left:auto}
-.fy-mp-head .fy-btn:hover:not(:disabled){transform:translateY(-1px) rotate(24deg)}
-.fy-mp-head .fy-chip[data-mode]::before{content:"";width:6px;height:6px;border-radius:50%;flex:none;background:var(--dsw-alias-label-tertiary,#98a2b3)}
-.fy-mp-head .fy-chip[data-mode="live"]{border-color:color-mix(in srgb,var(--fy-ok) 36%,var(--fy-border-subtle));
-  background:color-mix(in srgb,var(--fy-ok) 10%,var(--fy-surface-well))}
-.fy-mp-head .fy-chip[data-mode="live"]::before{background:var(--fy-ok);box-shadow:0 0 8px var(--fy-ok-glow);animation:fy-pulse-ring 2.8s var(--fy-ease-expo) infinite}
-.fy-mp-head .fy-chip[data-mode="shadow"]{border-color:color-mix(in srgb,var(--fy-warn) 38%,var(--fy-border-subtle));
-  background:color-mix(in srgb,var(--fy-warn) 10%,var(--fy-surface-well))}
-.fy-mp-head .fy-chip[data-mode="shadow"]::before{background:var(--fy-warn);box-shadow:0 0 8px var(--fy-warn-glow)}
-.fy-mp-head .fy-chip[data-alert="1"]{border-color:color-mix(in srgb,var(--fy-warn) 44%,var(--fy-border-subtle));
-  background:color-mix(in srgb,var(--fy-warn) 10%,var(--fy-surface-well))}
-.fy-ma-legacy-bar{padding:6px 10px;border-radius:10px;border:1px solid var(--fy-border-subtle);
-  background:color-mix(in srgb,var(--fy-surface-well) 56%,transparent)}
-.fy-ma-legacy-bar .fy-tag{margin-right:0}
+/* ── 极光背景层 ── */
+.fy-mu-backdrop{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.fy-mu-backdrop i{position:absolute;border-radius:50%;filter:blur(70px);opacity:.5;animation:fy-mu-drift 28s ease-in-out infinite alternate}
+.fy-mu-backdrop i:nth-child(1){width:46%;height:52%;left:-8%;top:-12%;background:radial-gradient(circle,rgba(8,145,178,.32),transparent 68%)}
+.fy-mu-backdrop i:nth-child(2){width:44%;height:50%;right:-10%;top:8%;background:radial-gradient(circle,rgba(124,58,237,.24),transparent 68%);animation-delay:-9s}
+.fy-mu-backdrop i:nth-child(3){width:50%;height:46%;left:24%;bottom:-18%;background:radial-gradient(circle,rgba(47,91,231,.26),transparent 68%);animation-delay:-17s}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .fy-mu-backdrop i{opacity:.62}}
+html[data-theme=dark] .fy-mu-backdrop i,.dark .fy-mu-backdrop i{opacity:.62}
+@keyframes fy-mu-drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(4%,3%,0) scale(1.1)}}
+.fy-mu-stage{position:absolute;inset:0;z-index:1}
+.fy-mu-view{position:absolute;inset:0}
+.fy-mu-view[data-on="0"]{display:none}
+.fy-mu-pane{overflow:hidden}
 
-/* ── 发光胶囊 Tab 栏 ── */
-.fy-mp-tabs{display:flex;flex-wrap:wrap;gap:4px;padding:5px 6px 7px;border-radius:12px;min-width:0;max-width:100%;
-  border:1px solid var(--fy-border-subtle);background:color-mix(in srgb,var(--fy-surface-well) 68%,transparent);
-  scrollbar-width:none}
+/* ── 顶部悬浮观测 HUD（让出窗口控件）── */
+.fy-mu-hud{position:absolute;z-index:20;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px;
+  padding:calc(12px + var(--dsh-frame-top-clearance,0px)) 14px 10px;pointer-events:none}
+.fy-mu-hud>*{pointer-events:auto}
+.fy-mu-hud-left,.fy-mu-lens,.fy-mu-hud-right{display:flex;align-items:center;gap:7px;min-width:0;padding:5px 10px;border-radius:999px;
+  border:1px solid var(--mu-line);background:var(--mu-glass);backdrop-filter:blur(16px) saturate(150%);-webkit-backdrop-filter:blur(16px) saturate(150%);
+  box-shadow:var(--mu-shadow),inset 0 1px 0 var(--fy-specular-top)}
+.fy-mu-mode{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;
+  border:1px solid var(--mu-line);background:var(--mu-well);white-space:nowrap}
+.fy-mu-mode::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--mu-faint)}
+.fy-mu-mode[data-mode="live"]{border-color:color-mix(in srgb,var(--fy-ok) 42%,transparent);background:color-mix(in srgb,var(--fy-ok) 12%,transparent)}
+.fy-mu-mode[data-mode="live"]::before{background:var(--fy-ok);box-shadow:0 0 9px var(--fy-ok-glow);animation:fy-breathe 2.8s ease-in-out infinite}
+.fy-mu-mode[data-mode="shadow"]{border-color:color-mix(in srgb,var(--fy-warn) 44%,transparent);background:color-mix(in srgb,var(--fy-warn) 12%,transparent)}
+.fy-mu-mode[data-mode="shadow"]::before{background:var(--fy-warn);box-shadow:0 0 9px var(--fy-warn-glow);animation:fy-breathe 3.4s ease-in-out infinite}
+.fy-mu-hud .fy-tip{gap:5px}
+.fy-mu-vital{background:transparent;border-color:transparent;padding:3px 8px;color:var(--mu-mute)}
+.fy-mu-vital b{color:var(--mu-ink)}
+.fy-mu-vital[data-alert="1"]{border-color:color-mix(in srgb,var(--fy-warn) 46%,transparent);background:color-mix(in srgb,var(--fy-warn) 12%,transparent)}
+.fy-mu-vital[data-alert="1"] b{color:var(--fy-warn)}
+
+/* ── 三镜头光学切换器 ── */
+.fy-mu-lens{position:relative;display:grid;grid-template-columns:repeat(3,1fr);padding:3px;gap:0}
+.fy-mu-lens-ind{position:absolute;top:3px;bottom:3px;left:3px;width:calc((100% - 6px) / 3);border-radius:999px;pointer-events:none;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--fy-accent) 24%,transparent),color-mix(in srgb,var(--fy-accent-2) 20%,transparent));
+  border:1px solid color-mix(in srgb,var(--fy-accent) 46%,transparent);box-shadow:0 2px 14px -3px var(--fy-accent-glow),inset 0 1px 0 rgba(255,255,255,.28);
+  transform:translateX(calc(var(--lens-i,0) * 100%));transition:transform .42s var(--fy-ease-spring)}
+.fy-mu-lens .fy-mp-tab{position:relative;z-index:1;text-align:center;padding:6px 16px;background:transparent;border-color:transparent;box-shadow:none}
+.fy-mu-lens .fy-mp-tab.on{background:transparent;border-color:transparent;box-shadow:none;color:var(--mu-ink)}
+.fy-mu-lens .fy-mp-tab.on::after{display:none}
+.fy-mp-tabs{scrollbar-width:none}
 .fy-mp-tabs::-webkit-scrollbar{display:none}
-.fy-mp-tab{position:relative;background:transparent;border:1px solid transparent;border-radius:999px;padding:5px 12px;
-  font:inherit;font-size:12.5px;font-weight:500;color:var(--dsw-alias-label-secondary,#8b95a5);cursor:pointer;white-space:nowrap;
-  transition:background .18s var(--fy-ease-snappy),color .18s,border-color .18s,box-shadow .22s var(--fy-ease-expo),transform .16s var(--fy-ease-spring)}
-.fy-mp-tab:hover{background:color-mix(in srgb,var(--fy-surface-elevated) 72%,transparent);color:var(--dsw-alias-label-primary,inherit)}
+.fy-mp-tab{background:transparent;border:1px solid transparent;border-radius:999px;font:inherit;font-size:12.5px;font-weight:500;color:var(--mu-mute);cursor:pointer;white-space:nowrap;
+  transition:color .18s,transform .16s var(--fy-ease-spring)}
+.fy-mp-tab:hover{color:var(--mu-ink)}
 .fy-mp-tab:active{transform:scale(.96)}
 .fy-mp-tab:focus-visible{outline:2px solid var(--fy-accent);outline-offset:1px}
-.fy-mp-tab.on{background:linear-gradient(135deg,color-mix(in srgb,var(--fy-accent) 16%,var(--fy-surface-elevated)),color-mix(in srgb,var(--fy-accent-2) 12%,var(--fy-surface-elevated)));
-  border-color:color-mix(in srgb,var(--fy-accent) 44%,var(--fy-border-strong));color:var(--dsw-alias-label-primary,inherit);font-weight:600;
-  box-shadow:0 2px 12px -4px var(--fy-accent-glow),inset 0 1px 0 rgba(255,255,255,.22)}
-.fy-mp-tab.on::after{content:"";position:absolute;left:16px;right:16px;bottom:-2px;height:2px;border-radius:999px;
-  background:linear-gradient(90deg,var(--fy-accent),var(--fy-accent-2));box-shadow:0 0 8px var(--fy-accent-glow)}
-.fy-mp-body{min-width:0;max-width:100%}
+.fy-mp-tab.on{font-weight:600;color:var(--mu-ink)}
 
-/* ── 时间线光学日卡与脊线 ── */
-.fy-mp-day{position:relative;border:1px solid var(--fy-border-subtle);border-radius:14px;overflow:hidden;
-  background:var(--fy-surface-glass);backdrop-filter:var(--fy-blur);-webkit-backdrop-filter:var(--fy-blur);
-  box-shadow:var(--fy-shadow-card);transition:border-color .22s var(--fy-ease-snappy),box-shadow .24s var(--fy-ease-expo)}
-.fy-mp-day::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:var(--spot-o,0);
-  background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),var(--fy-spot-color),transparent 72%);
-  transition:opacity .28s var(--fy-ease-snappy)}
-.fy-mp-day:hover{border-color:var(--fy-border-strong);box-shadow:var(--fy-shadow-hover)}
-.fy-mp-day+.fy-mp-day{margin-top:10px}
-.fy-mp-day-head{position:relative;display:flex;align-items:center;gap:9px;width:100%;padding:10px 12px;background:transparent;
-  border:0;font:inherit;color:inherit;text-align:left;cursor:pointer;transition:background .16s var(--fy-ease-snappy)}
-.fy-mp-day-head::before{content:"";width:6px;height:6px;flex:none;margin-right:1px;border-right:1.6px solid var(--fy-accent);
-  border-bottom:1.6px solid var(--fy-accent);transform:rotate(-45deg);transition:transform .24s var(--fy-ease-spring)}
-.fy-mp-day-head[aria-expanded="true"]::before{transform:rotate(45deg)}
-.fy-mp-day-head:hover{background:color-mix(in srgb,var(--fy-accent) 6%,var(--fy-surface-well))}
-.fy-mp-day-head:focus-visible{outline:2px solid var(--fy-accent);outline-offset:-2px}
-.fy-mp-day-head b{font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-.fy-mp-day-count{margin-left:auto;font-size:11px;font-weight:500;font-variant-numeric:tabular-nums;padding:1px 8px;border-radius:999px;
-  background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);color:var(--dsw-alias-label-secondary,#8b95a5);flex:none}
-.fy-mp-day-body{position:relative;border-top:1px solid var(--fy-border-subtle);padding:6px 12px 10px}
-.fy-mp-day-body .fy-mp-thread{position:relative;padding:6px 0 4px 15px}
-.fy-mp-day-body .fy-mp-thread::before{content:"";position:absolute;left:4px;top:11px;bottom:8px;width:2px;border-radius:2px;
-  background:linear-gradient(180deg,color-mix(in srgb,var(--fy-accent-2) 62%,transparent),color-mix(in srgb,var(--fy-accent) 16%,transparent))}
-.fy-mp-thread{padding:6px 0 3px}
-.fy-mp-thread+.fy-mp-thread{border-top:1px dashed var(--fy-border-subtle)}
-.fy-mp-thread-title{position:relative;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;
-  color:var(--dsw-alias-label-secondary,#8b95a5);margin:2px 0 5px}
-.fy-mp-day-body .fy-mp-thread-title::before{content:"";position:absolute;left:-14px;width:8px;height:8px;border-radius:50%;
-  background:var(--fy-accent-2);box-shadow:0 0 8px var(--fy-cyan-glow)}
-.fy-mp-item{display:flex;align-items:baseline;gap:8px;width:100%;min-width:0;padding:6px 8px;background:transparent;border:1px solid transparent;
-  border-radius:9px;font:inherit;color:inherit;text-align:left;cursor:pointer;
-  transition:background .16s var(--fy-ease-snappy),border-color .16s,transform .18s var(--fy-ease-expo)}
-.fy-mp-item:hover{background:color-mix(in srgb,var(--fy-accent) 7%,var(--fy-surface-well));
-  border-color:color-mix(in srgb,var(--fy-accent) 22%,var(--fy-border-subtle));transform:translateX(2px)}
-.fy-mp-item:focus-visible{outline:2px solid var(--fy-accent);outline-offset:1px}
-.fy-mp-time{font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,#98a2b3);flex:none}
-.fy-mp-who{font-weight:600;flex:none;color:var(--dsw-alias-label-primary,inherit)}
-.fy-mp-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fy-mp-wrap{white-space:normal;overflow:visible;overflow-wrap:anywhere}
-.fy-mp-meta{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-left:auto;flex:none;min-width:0;max-width:100%}
-.fy-mp-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;padding:8px 10px;border-bottom:1px dashed var(--fy-border-subtle);
-  transition:background .16s var(--fy-ease-snappy),border-color .16s}
-.fy-mp-row:last-child{border-bottom:0}
-.fy-mp-rowbtn{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;width:100%;min-width:0;background:transparent;border:0;
-  border-bottom:1px dashed var(--fy-border-subtle);padding:9px 10px;font:inherit;color:inherit;text-align:left;cursor:pointer;
-  transition:background .16s var(--fy-ease-snappy)}
-.fy-mp-rowbtn:last-child{border-bottom:0}
-.fy-mp-rowbtn:hover{background:color-mix(in srgb,var(--fy-accent) 7%,var(--fy-surface-well))}
-.fy-mp-rowbtn:focus-visible{outline:2px solid var(--fy-accent);outline-offset:-2px}
-.fy-mp-sub{font-size:12px;color:var(--dsw-alias-label-secondary,#8b95a5);min-width:0;overflow-wrap:anywhere}
+/* ── HUD 右侧：搜索 / 演示 / 刷新 / 世界 ── */
+.fy-mu-search{position:relative;display:inline-flex;align-items:center}
+.fy-mu-search input{width:168px;padding:5px 30px 5px 12px;border-radius:999px;font-size:12.5px}
+.fy-mu-search kbd{position:absolute;right:8px;font:inherit;font-size:10.5px;line-height:1;padding:2px 6px;border-radius:5px;pointer-events:none;
+  border:1px solid var(--mu-line);color:var(--mu-faint);background:var(--mu-well)}
+.fy-mu-search input:focus+kbd{opacity:0}
+.fy-mu-demo{border-radius:999px;font-weight:600;white-space:nowrap}
+.fy-mu-demo.on{background:linear-gradient(135deg,rgba(124,58,237,.22),rgba(13,148,136,.2));border-color:rgba(124,58,237,.5);color:var(--mu-ink);box-shadow:0 0 16px -2px rgba(124,58,237,.4)}
+.fy-mu-demo[data-suggest="1"]{animation:fy-mu-nudge 2.2s ease-in-out infinite;border-color:var(--fy-accent-2)}
+@keyframes fy-mu-nudge{0%,100%{box-shadow:0 0 0 0 var(--fy-cyan-glow)}50%{box-shadow:0 0 0 7px transparent}}
+.fy-mu-refresh{border-radius:999px;min-width:30px}
+.fy-mu-refresh:hover:not(:disabled){transform:translateY(-1px) rotate(24deg)}
+.fy-mu-world{border-radius:999px;white-space:nowrap}
+.fy-mu-world svg{margin-left:1px}
+
+/* ── 浮层：建议胶囊 / 演示徽章 / 吐司 ── */
+.fy-mu-suggest{position:absolute;z-index:18;left:50%;top:calc(76px + var(--dsh-frame-top-clearance,0px));transform:translateX(-50%);display:flex;align-items:center;gap:12px;
+  padding:6px 8px 6px 16px;border-radius:999px;border:1px solid color-mix(in srgb,var(--fy-accent-2) 40%,var(--mu-line));
+  background:var(--mu-glass-strong);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:var(--mu-shadow);animation:fy-enter .4s var(--fy-ease-expo)}
+.fy-mu-demo-badge{position:absolute;z-index:18;left:50%;bottom:64px;transform:translateX(-50%);display:inline-flex;align-items:center;gap:8px;padding:4px 14px;border-radius:999px;
+  font-size:12px;font-weight:600;border:1px solid rgba(124,58,237,.4);background:var(--mu-glass-strong);color:var(--mu-ink);pointer-events:none}
+.fy-mu-demo-badge i{width:7px;height:7px;border-radius:50%;background:linear-gradient(135deg,#a78bfa,#2dd4bf);box-shadow:0 0 10px rgba(167,139,250,.7);animation:fy-breathe 2.6s ease-in-out infinite}
+.fy-mem-universe[data-lens="chronicle"] .fy-mu-demo-badge,.fy-mem-universe[data-lens="self"] .fy-mu-demo-badge{bottom:14px}
+.fy-mu-toast{position:absolute;z-index:50;left:50%;bottom:22px;transform:translateX(-50%);max-width:min(480px,calc(100% - 28px));padding:9px 16px;border-radius:12px;font-size:12.5px;
+  border:1px solid var(--mu-line-strong);background:var(--mu-glass-strong);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:var(--mu-shadow);
+  animation:fy-enter .28s var(--fy-ease-expo)}
+.fy-mu-toast[data-tone="ok"]{border-color:color-mix(in srgb,var(--fy-ok) 50%,transparent)}
+.fy-mu-toast[data-tone="err"]{border-color:color-mix(in srgb,var(--fy-danger) 50%,transparent)}
+.fy-mu-toast[data-tone="demo"]{border-color:rgba(124,58,237,.5)}
+.fy-mu-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:14px}
+.fy-mu-loading i{width:12px;height:12px;border-radius:50%;background:var(--fy-accent-2);box-shadow:0 0 18px var(--fy-cyan-glow);animation:fy-breathe 1.4s ease-in-out infinite}
+.fy-mu-loading i:nth-child(2){animation-delay:.2s;background:var(--fy-accent)}
+.fy-mu-loading i:nth-child(3){animation-delay:.4s;background:#a78bfa}
+.fy-mu-center{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:12px;flex-direction:column;pointer-events:none}
+.fy-mu-center>*{pointer-events:auto}
+.fy-mu-void b{font-size:14px;font-weight:600;color:var(--mu-mute)}
+.fy-gc-wrap{position:absolute;inset:0}
+
+/* ── 星海画布 / SVG 降级 ── */
+.fy-gc{position:absolute;inset:0;overflow:hidden}
+.fy-gc-canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}
+.fy-gc-canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--fy-accent)}
+.fy-gc-hover{position:absolute;left:0;top:0;z-index:5;pointer-events:none;opacity:0;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;
+  border:1px solid var(--mu-line-strong);background:var(--mu-glass-strong);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:var(--mu-shadow);transition:opacity .12s}
+.fy-gc-controls{position:absolute;left:0;right:0;bottom:16px;z-index:6;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 12px;padding:0 14px;pointer-events:none}
+.fy-gc-controls>*{pointer-events:auto}
+.fy-mem-universe[data-inspect="1"] .fy-gc-controls{right:396px}
+.fy-gc-fields,.fy-gc-zoom{display:inline-flex;align-items:center;gap:3px;padding:4px;border-radius:999px;border:1px solid var(--mu-line);
+  background:var(--mu-glass);backdrop-filter:blur(16px) saturate(150%);-webkit-backdrop-filter:blur(16px) saturate(150%);box-shadow:var(--mu-shadow)}
+.fy-gc-field{border:1px solid transparent;background:transparent;border-radius:999px;padding:6px 14px;font:inherit;font-size:12.5px;font-weight:500;color:var(--mu-mute);cursor:pointer;white-space:nowrap;
+  transition:background .2s var(--fy-ease-snappy),color .18s,box-shadow .22s,transform .16s var(--fy-ease-spring)}
+.fy-gc-field:hover{color:var(--mu-ink)}
+.fy-gc-field:active{transform:scale(.96)}
+.fy-gc-field:focus-visible,.fy-gc-zbtn:focus-visible{outline:2px solid var(--fy-accent);outline-offset:1px}
+.fy-gc-field.on{color:var(--mu-ink);font-weight:600;border-color:color-mix(in srgb,var(--fy-accent) 46%,transparent);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--fy-accent) 22%,transparent),color-mix(in srgb,var(--fy-accent-2) 18%,transparent));box-shadow:0 2px 12px -3px var(--fy-accent-glow)}
+.fy-gc-tip{margin:0 6px 0 2px}
+.fy-gc-tip .fy-tip-pop{left:auto;right:0;top:auto;bottom:calc(100% + 9px)}
+.fy-gc-zbtn{min-width:30px;height:28px;padding:0 10px;border-radius:999px;border:1px solid transparent;background:transparent;font:inherit;font-size:13px;font-weight:600;color:var(--mu-ink);cursor:pointer;
+  transition:background .16s,transform .16s var(--fy-ease-spring)}
+.fy-gc-zbtn:hover{background:var(--mu-well)}
+.fy-gc-zbtn:active{transform:scale(.94)}
+.fy-gc-reset{font-size:12px;font-weight:500;color:var(--mu-mute)}
+.fy-gc-zval{min-width:48px;text-align:center;font-size:12px;font-variant-numeric:tabular-nums;color:var(--mu-mute)}
+.fy-gc-legend{position:absolute;left:16px;bottom:22px;z-index:4;display:flex;align-items:center;gap:10px;font-size:11.5px;color:var(--mu-mute);pointer-events:none}
+.fy-gc-leg{display:inline-flex;align-items:center;gap:5px}
+.fy-gc-leg i{width:8px;height:8px;border-radius:50%;box-shadow:0 0 8px currentColor}
+.fy-gc-legsep{width:1px;height:12px;background:var(--mu-line-strong)}
+.fy-gc-leg .fy-gc-shape{border-radius:0;box-shadow:none;background:var(--fy-accent);width:9px;height:9px}
+.fy-gc-leg[data-kind="topic"] .fy-gc-shape{border-radius:50%;background:radial-gradient(circle,#fff 0,#7aa7ff 55%,transparent 56%)}
+.fy-gc-leg[data-kind="fact"] .fy-gc-shape{transform:rotate(45deg) scale(.85);background:var(--fy-warn)}
+.fy-gc-leg[data-kind="entity"] .fy-gc-shape{clip-path:polygon(25% 5%,75% 5%,100% 50%,75% 95%,25% 95%,0 50%);background:var(--fy-accent-2)}
+.fy-gc-leg[data-kind="dream"] .fy-gc-shape{border-radius:50%;background:linear-gradient(135deg,#c4b5fd,#5eead4)}
+@container fy-mem (max-width:1180px){.fy-gc-legend{display:none}}
+
+.fy-gc-svgmode{background:transparent}
+.fy-gc-svg{display:block;width:100%;height:100%}
+.fy-gs-well{fill:none;stroke-width:1.2;stroke-dasharray:5 6;opacity:.5}
+.fy-gs-ring{fill:none;stroke:var(--mu-line-strong);stroke-width:1;stroke-dasharray:2 7}
+.fy-gs-guide-label{font-size:11px;font-weight:600;fill:var(--mu-mute)}
+.fy-gs-edge{fill:none;stroke:var(--fy-accent);stroke-width:1;stroke-opacity:.26;transition:stroke-opacity .2s}
+.fy-gs-edge[data-kind="parent"],.fy-gs-edge[data-kind="relates"]{stroke-width:1.8;stroke-opacity:.36}
+.fy-gs-edge[data-kind="evidence"]{stroke:var(--fy-warn);stroke-dasharray:5 4;stroke-opacity:.42}
+.fy-gs-edge[data-kind="mentions"]{stroke:var(--fy-accent-2);stroke-dasharray:3 4;stroke-opacity:.42}
+.fy-gs-edge[data-kind="dream-prov"]{stroke:#a78bfa;stroke-dasharray:1.5 5;stroke-linecap:round;stroke-opacity:.6}
+.fy-gs-edge[data-lit="1"]{stroke-opacity:.95;stroke-width:2}
+.fy-gs-edge[data-dim="1"]{stroke-opacity:.07}
+.fy-gs-laser-a{fill:none;stroke:var(--fy-accent-2);stroke-width:1.8;stroke-dasharray:9 6;animation:fy-flow-dash 1.2s linear infinite}
+.fy-gs-laser-b{fill:none;stroke:var(--fy-warn);stroke-width:1.8;stroke-dasharray:9 6;stroke-dashoffset:-7.5;animation:fy-flow-dash 1.2s linear infinite}
+.fy-gs-star{cursor:pointer;outline:none;transition:opacity .2s}
+.fy-gs-star[data-dim="1"]{opacity:.2}
+.fy-gs-star:focus-visible .fy-gs-core,.fy-gs-star:focus-visible .fy-gs-dot{stroke:var(--mu-ink);stroke-width:2}
+.fy-gs-glow{fill:var(--fy-accent);opacity:.2}
+.fy-gs-orbit{fill:none;stroke:var(--fy-accent);stroke-width:1;stroke-dasharray:3 4;opacity:.6}
+.fy-gs-core{fill:var(--fy-accent);stroke:#fff;stroke-width:1.2}
+.fy-gs-dot{stroke:rgba(255,255,255,.85);stroke-width:1}
+.fy-gs-pulse{fill:none;stroke:var(--fy-warn);stroke-width:1.5;transform-box:fill-box;transform-origin:center;animation:fy-mu-ping 2s ease-out infinite}
+@keyframes fy-mu-ping{0%{transform:scale(.8);opacity:.9}100%{transform:scale(2.1);opacity:0}}
+.fy-gs-fact{fill:var(--fy-warn);stroke:rgba(255,255,255,.85);stroke-width:1}
+.fy-gs-star[data-kind="fact"] .fy-gs-glow{fill:var(--fy-warn);opacity:.2}
+.fy-gs-disputed{fill:none;stroke:var(--fy-danger);stroke-width:1.2;stroke-dasharray:3 3}
+.fy-gs-entity{fill:color-mix(in srgb,var(--fy-accent-2) 24%,transparent);stroke:var(--fy-accent-2);stroke-width:1.6}
+.fy-gs-entity-dot{fill:var(--fy-accent-2)}
+.fy-gs-dream{fill:#a78bfa;stroke:rgba(255,255,255,.7);stroke-width:1}
+.fy-gs-dream-glow{fill:#a78bfa;opacity:.28}
+.fy-gs-crescent{fill:none;stroke:rgba(255,255,255,.9);stroke-width:2;stroke-linecap:round}
+.fy-gs-star[data-sel="1"] .fy-gs-core,.fy-gs-star[data-sel="1"] .fy-gs-dot,.fy-gs-star[data-sel="1"] .fy-gs-fact,.fy-gs-star[data-sel="1"] .fy-gs-dream{stroke:var(--mu-ink);stroke-width:2.4}
+.fy-gs-star[data-hit="1"] .fy-gs-glow{opacity:.7}
+.fy-gs-label{font-size:11.5px;font-weight:600;fill:var(--mu-ink);paint-order:stroke;stroke:var(--fy-water-0);stroke-width:3;stroke-linejoin:round;pointer-events:none}
+.fy-gs-star[data-kind="episode"] .fy-gs-glow{opacity:.26}
+
+/* ── 右侧光学玻璃检视面板（兼容 MemDrawer）── */
+@keyframes fy-gi-in{from{opacity:0;transform:translateX(16px) scale(.985)}to{opacity:1;transform:translateX(0) scale(1)}}
+.fy-mp-drawer{position:absolute;z-index:30;top:calc(70px + var(--dsh-frame-top-clearance,0px));right:14px;bottom:14px;width:min(380px,calc(100% - 28px));max-width:100%;
+  overflow:auto;display:flex;flex-direction:column;border:1px solid var(--mu-line-strong);border-radius:18px;
+  background:var(--mu-glass-strong);backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);
+  box-shadow:var(--mu-shadow),inset 0 1px 0 var(--fy-specular-top);animation:fy-gi-in .26s var(--fy-ease-expo)}
+.fy-gi-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:11px 12px 10px 14px;
+  background:var(--mu-glass-strong);border-bottom:1px solid var(--mu-line)}
+.fy-gi-kind{font-size:11.5px;font-weight:700;letter-spacing:.04em;padding:2px 10px;border-radius:999px;border:1px solid var(--mu-line-strong);background:var(--mu-well)}
+.fy-gi-kind[data-kind="topic"]{color:var(--fy-accent);border-color:color-mix(in srgb,var(--fy-accent) 50%,transparent)}
+.fy-gi-kind[data-kind="episode"]{color:var(--fy-accent-2);border-color:color-mix(in srgb,var(--fy-accent-2) 50%,transparent)}
+.fy-gi-kind[data-kind="fact"]{color:var(--fy-warn);border-color:color-mix(in srgb,var(--fy-warn) 50%,transparent)}
+.fy-gi-kind[data-kind="entity"]{color:var(--fy-accent-2);border-color:color-mix(in srgb,var(--fy-accent-2) 50%,transparent)}
+.fy-gi-kind[data-kind="dream"]{color:#8b5cf6;border-color:rgba(139,92,246,.5)}
+.fy-gi-plat{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;border:1px solid var(--mu-line);color:var(--fy-plat-misc)}
+.fy-gi-plat[data-platform="bilibili"]{color:var(--fy-plat-bilibili)}
+.fy-gi-plat[data-platform="qq"]{color:var(--fy-plat-qq)}
+.fy-gi-plat[data-platform="wechat"]{color:var(--fy-plat-wechat)}
+.fy-gi-plat[data-platform="douyin"]{color:var(--fy-plat-douyin)}
+.fy-gi-plat[data-platform="esp32"]{color:var(--fy-plat-esp32)}
+.fy-gi-time{font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--mu-mute)}
+.fy-gi-close{margin-left:auto;border-radius:999px}
+.fy-gi-body{display:flex;flex-direction:column;gap:12px;padding:12px 14px 16px;min-width:0}
+.fy-gi-title{margin:0;font-size:16px;font-weight:700;letter-spacing:-.01em;overflow-wrap:anywhere}
+.fy-gi-text{margin:0;font-size:13px;line-height:1.7;overflow-wrap:anywhere}
+.fy-gi-dream-text{padding:10px 12px;border-radius:12px;background:linear-gradient(135deg,rgba(167,139,250,.14),rgba(45,212,191,.1));border:1px solid rgba(167,139,250,.32)}
+.fy-gi-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.fy-gi-chips .fy-tag{margin-right:0}
+.fy-gi-dreamtag{color:#8b5cf6;border-color:rgba(139,92,246,.4);background:rgba(139,92,246,.1)}
+.fy-gi-tag-due{color:var(--fy-danger);border-color:color-mix(in srgb,var(--fy-danger) 44%,transparent);background:color-mix(in srgb,var(--fy-danger) 12%,transparent)}
+.fy-gi-tag-warn{color:var(--fy-warn);border-color:color-mix(in srgb,var(--fy-warn) 44%,transparent);background:color-mix(in srgb,var(--fy-warn) 12%,transparent)}
+.fy-gi-tag-ok{color:var(--fy-ok);border-color:color-mix(in srgb,var(--fy-ok) 44%,transparent);background:color-mix(in srgb,var(--fy-ok) 12%,transparent)}
+.fy-gi-conf{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--mu-mute)}
+.fy-gi-conf-track,.fy-cc-conf{position:relative;flex:1;height:6px;border-radius:999px;overflow:hidden;background:var(--mu-well);border:1px solid var(--mu-line)}
+.fy-gi-conf-track i,.fy-cc-conf i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--fy-accent-2),var(--fy-accent));box-shadow:0 0 10px var(--fy-cyan-glow);transition:width .5s var(--fy-ease-expo)}
+.fy-gi-conf[data-tone="amber"] .fy-gi-conf-track i{background:linear-gradient(90deg,var(--fy-warn),var(--fy-danger))}
+.fy-gi-conf[data-tone="violet"] .fy-gi-conf-track i,.fy-cc-conf i{background:linear-gradient(90deg,#a78bfa,#2dd4bf)}
+.fy-gi-conf b{color:var(--mu-ink);font-variant-numeric:tabular-nums}
+.fy-gi-gauge{display:flex;flex-direction:column;gap:7px;padding:10px 12px;border-radius:14px;border:1px solid var(--mu-line);background:var(--mu-well)}
+.fy-gi-gauge-head{display:flex;align-items:center;gap:8px;font-size:12px}
+.fy-gi-gauge-head b{margin-left:auto;font-size:15px;font-variant-numeric:tabular-nums}
+.fy-gi-gauge-title{font-weight:600;margin-right:4px}
+.fy-gi-gauge-track{position:relative;height:9px;border-radius:999px;background:var(--mu-well);border:1px solid var(--mu-line);overflow:hidden}
+.fy-gi-gauge-fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;transition:width .6s var(--fy-ease-expo)}
+.fy-gi-gauge[data-state="high"] .fy-gi-gauge-fill{background:linear-gradient(90deg,var(--fy-ok),var(--fy-accent-2));box-shadow:0 0 14px var(--fy-ok-glow)}
+.fy-gi-gauge[data-state="mid"] .fy-gi-gauge-fill{background:linear-gradient(90deg,var(--fy-warn),var(--fy-accent));box-shadow:0 0 14px var(--fy-warn-glow)}
+.fy-gi-gauge[data-state="low"] .fy-gi-gauge-fill{background:linear-gradient(90deg,var(--fy-danger),var(--fy-warn));box-shadow:0 0 14px var(--fy-danger-glow)}
+.fy-gi-gauge[data-state="high"] .fy-gi-gauge-head b{color:var(--fy-ok)}
+.fy-gi-gauge[data-state="mid"] .fy-gi-gauge-head b{color:var(--fy-warn)}
+.fy-gi-gauge[data-state="low"] .fy-gi-gauge-head b{color:var(--fy-danger)}
+.fy-gi-gauge-mark{position:absolute;top:0;bottom:0;width:1px;background:var(--mu-line-strong)}
+.fy-gi-actions{display:flex;flex-wrap:wrap;gap:8px}
+.fy-gi-wake{position:relative;overflow:visible;border-radius:999px;padding:6px 16px;font-weight:600;
+  border-color:color-mix(in srgb,var(--fy-ok) 50%,transparent);background:linear-gradient(135deg,color-mix(in srgb,var(--fy-ok) 20%,transparent),color-mix(in srgb,var(--fy-accent-2) 16%,transparent))}
+.fy-gi-wake.burst{animation:fy-flash .9s var(--fy-ease-expo);color:var(--fy-ok)}
+.fy-gi-burst{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none}
+.fy-gi-burst i{position:absolute;left:-2px;top:-2px;width:4px;height:4px;border-radius:50%;background:var(--fy-ok);box-shadow:0 0 8px var(--fy-ok-glow);
+  transform:rotate(var(--a)) translateX(0);animation:fy-gi-spark .9s var(--fy-ease-expo) forwards}
+@keyframes fy-gi-spark{to{transform:rotate(var(--a)) translateX(46px) scale(.2);opacity:0}}
+.fy-gi-section{display:flex;flex-direction:column;gap:7px}
+.fy-gi-section-title{font-size:11.5px;font-weight:700;letter-spacing:.06em;color:var(--mu-mute)}
+.fy-gi-links{display:flex;flex-direction:column;gap:4px}
+.fy-gi-link{display:flex;align-items:center;gap:8px;width:100%;padding:6px 9px;border-radius:10px;border:1px solid transparent;background:transparent;font:inherit;font-size:12.5px;color:inherit;text-align:left;cursor:pointer;
+  transition:background .16s,border-color .16s,transform .18s var(--fy-ease-expo)}
+.fy-gi-link:hover{background:var(--mu-well);border-color:var(--mu-line);transform:translateX(2px)}
+.fy-gi-link:focus-visible{outline:2px solid var(--fy-accent);outline-offset:-1px}
+.fy-gi-link-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--fy-accent);box-shadow:0 0 8px var(--fy-accent-glow)}
+.fy-gi-link[data-kind="fact"] .fy-gi-link-dot{border-radius:1px;transform:rotate(45deg);background:var(--fy-warn)}
+.fy-gi-link[data-kind="entity"] .fy-gi-link-dot{background:var(--fy-accent-2)}
+.fy-gi-link[data-kind="dream"] .fy-gi-link-dot{background:linear-gradient(135deg,#a78bfa,#2dd4bf)}
+.fy-gi-link[data-platform="bilibili"] .fy-gi-link-dot{background:var(--fy-plat-bilibili)}
+.fy-gi-link[data-platform="qq"] .fy-gi-link-dot{background:var(--fy-plat-qq)}
+.fy-gi-link[data-platform="wechat"] .fy-gi-link-dot{background:var(--fy-plat-wechat)}
+.fy-gi-link[data-platform="douyin"] .fy-gi-link-dot{background:var(--fy-plat-douyin)}
+.fy-gi-link[data-platform="esp32"] .fy-gi-link-dot{background:var(--fy-plat-esp32)}
+.fy-gi-link-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fy-gi-link-time{flex:none;font-size:11px;font-variant-numeric:tabular-nums;color:var(--mu-faint)}
+
+/* ── 荧光溯源脊线 ── */
+.fy-gi-spine{position:relative;list-style:none;margin:0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:9px}
+.fy-gi-spine::before{content:"";position:absolute;left:5px;top:10px;bottom:10px;width:2px;border-radius:2px;
+  background:linear-gradient(180deg,var(--fy-accent-2),var(--fy-accent) 44%,#8b5cf6 74%,var(--fy-ok));box-shadow:0 0 10px var(--fy-accent-glow)}
+.fy-gi-step{position:relative;padding:8px 10px;border-radius:12px;border:1px solid var(--mu-line);background:var(--mu-well);min-width:0;
+  transition:border-color .18s,background .18s}
+.fy-gi-step:hover{border-color:var(--mu-line-strong)}
+.fy-gi-step::before{content:"";position:absolute;left:-17px;top:13px;width:9px;height:9px;border-radius:50%;background:var(--fy-accent-2);
+  border:2px solid var(--fy-surface-elevated);box-shadow:0 0 9px var(--fy-cyan-glow)}
+.fy-gi-step[data-kind="ep"]::before{background:var(--fy-accent);box-shadow:0 0 9px var(--fy-accent-glow)}
+.fy-gi-step[data-kind="story"]::before{background:#8b5cf6;box-shadow:0 0 9px rgba(139,92,246,.5)}
+.fy-gi-step[data-kind="topic"]::before{background:var(--fy-ok);box-shadow:0 0 9px var(--fy-ok-glow)}
+.fy-gi-step[data-kind="fact"]::before{background:var(--fy-warn);box-shadow:0 0 9px var(--fy-warn-glow)}
+.fy-gi-step[data-kind="alarm"]::before{background:var(--fy-danger);box-shadow:0 0 9px var(--fy-danger-glow)}
+.fy-gi-step[data-branch="1"]{margin-left:14px}
+.fy-gi-step[data-branch="1"]::before{left:-31px}
+.fy-gi-step[data-branch="1"]::after{content:"";position:absolute;left:-22px;top:17px;width:21px;height:1px;background:color-mix(in srgb,var(--fy-accent-2) 56%,transparent)}
+.fy-gi-step[data-missing="1"]::before{background:var(--fy-surface-elevated);border-color:var(--fy-warn);box-shadow:none}
+.fy-gi-step-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.fy-gi-step-head .fy-tag{margin-right:0}
+.fy-gi-kindtag{font-weight:600;color:var(--mu-ink)}
+.fy-gi-step-body{margin-top:5px;font-size:12.5px;line-height:1.65;overflow-wrap:anywhere}
+.fy-gi-bullet{margin-top:5px;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.fy-mp-id{background:var(--mu-well);border:1px solid var(--mu-line);border-radius:6px;padding:1px 6px;font:inherit;font-size:11px;font-variant-numeric:tabular-nums;color:var(--mu-mute);
+  cursor:pointer;overflow-wrap:anywhere;text-align:left;transition:color .16s,border-color .16s,background .16s,box-shadow .18s}
+button.fy-mp-id:hover{color:var(--mu-ink);border-color:var(--fy-accent);background:color-mix(in srgb,var(--fy-accent) 12%,transparent);box-shadow:0 0 9px -2px var(--fy-accent-glow)}
+button.fy-mp-id:focus-visible{outline:2px solid var(--fy-accent);outline-offset:1px}
+span.fy-mp-id{cursor:default}
 .fy-mp-kw{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 .fy-mp-kw .fy-tag{margin-right:0}
-
-/* ── 空态与加载骨架 ── */
-.fy-mp-empty{display:flex;align-items:center;justify-content:center;gap:8px;padding:26px 14px;border-radius:14px;
-  border:1px dashed var(--fy-border-subtle);background:color-mix(in srgb,var(--fy-surface-well) 52%,transparent);
-  font-size:12.5px;color:var(--dsw-alias-label-tertiary,#98a2b3)}
-.fy-mp-empty::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--fy-accent-2);opacity:.55;box-shadow:0 0 8px var(--fy-cyan-glow)}
-.fy-mp-skel{display:flex;flex-direction:column;gap:9px;padding:12px;border-radius:14px;border:1px solid var(--fy-border-subtle);background:var(--fy-surface-glass)}
-.fy-mp-skel i{display:block;height:12px;border-radius:999px;
-  background:linear-gradient(90deg,var(--fy-surface-well),color-mix(in srgb,var(--fy-accent) 14%,var(--fy-surface-elevated)),var(--fy-surface-well));
+.fy-mp-meta{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-left:auto;min-width:0;max-width:100%}
+.fy-mp-sub{font-size:12px;color:var(--mu-mute);min-width:0;overflow-wrap:anywhere}
+.fy-mp-time{font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--mu-faint);flex:none}
+.fy-mp-who{font-weight:600;flex:none}
+.fy-mp-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fy-mp-item{display:flex;align-items:baseline;gap:8px;width:100%;min-width:0;padding:7px 10px;background:transparent;border:1px solid transparent;border-radius:10px;font:inherit;color:inherit;text-align:left;cursor:pointer;
+  transition:background .16s var(--fy-ease-snappy),border-color .16s,transform .18s var(--fy-ease-expo),opacity .2s}
+.fy-mp-item:hover{background:var(--mu-well);border-color:var(--mu-line);transform:translateX(2px)}
+.fy-mp-item:focus-visible{outline:2px solid var(--fy-accent);outline-offset:1px}
+.fy-mp-empty{display:flex;align-items:center;justify-content:center;gap:8px;padding:26px 14px;border-radius:14px;border:1px dashed var(--mu-line-strong);background:var(--mu-well);font-size:12.5px;color:var(--mu-mute)}
+.fy-mp-empty::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--fy-accent-2);opacity:.6;box-shadow:0 0 8px var(--fy-cyan-glow)}
+.fy-mp-skel{display:flex;flex-direction:column;gap:9px;padding:12px;border-radius:14px;border:1px solid var(--mu-line);background:var(--mu-glass)}
+.fy-mp-skel i{display:block;height:12px;border-radius:999px;background:linear-gradient(90deg,var(--mu-well),color-mix(in srgb,var(--fy-accent) 16%,transparent),var(--mu-well));
   background-size:220% 100%;animation:fy-mp-shimmer 1.3s linear infinite}
 .fy-mp-skel i:nth-child(2){width:84%}
 .fy-mp-skel i:nth-child(3){width:62%}
 @keyframes fy-mp-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
-.fy-mp-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
-.fy-mp-controls .fy-input{width:auto;max-width:100%}
 
-/* ── 日故事光学胶片卡片流 ── */
-.fy-mp-story{display:flex;flex-direction:column;gap:10px;min-width:0}
-.fy-mp-story-banner{position:relative;overflow:hidden;padding:11px 14px;border-radius:14px;border:1px solid var(--fy-border-subtle);
-  background:linear-gradient(135deg,color-mix(in srgb,var(--fy-accent) 9%,var(--fy-surface-glass)),color-mix(in srgb,var(--fy-accent-2) 6%,var(--fy-surface-glass)));
-  box-shadow:var(--fy-shadow-card)}
-.fy-mp-story-banner::after{content:"";position:absolute;left:0;right:0;top:0;height:2px;
-  background:linear-gradient(90deg,var(--fy-accent),var(--fy-accent-2),transparent)}
-.fy-mp-story-banner .fy-mp-legacy-title{margin:0;font-size:13.5px;color:var(--dsw-alias-label-primary,inherit)}
-.fy-mp-story-strip{display:flex;flex-direction:column;gap:10px;min-width:0}
-.fy-mp-story-card{position:relative;overflow:hidden;padding:11px 13px;border-radius:14px;border:1px solid var(--fy-border-subtle);
-  border-left:3px solid var(--fy-accent);background:var(--fy-surface-glass);backdrop-filter:var(--fy-blur);
-  box-shadow:var(--fy-shadow-card);transition:border-color .2s,box-shadow .24s var(--fy-ease-expo)}
-.fy-mp-story-card::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:var(--spot-o,0);
+/* ── 时光胶片 ── */
+.fy-cc{position:relative;height:100%;padding-top:calc(76px + var(--dsh-frame-top-clearance,0px));display:flex;flex-direction:column}
+.fy-cc-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:4px 62px 10px 22px}
+.fy-cc-pills{display:inline-flex;gap:3px;padding:3px;border-radius:999px;border:1px solid var(--mu-line);background:var(--mu-glass)}
+.fy-cc-pill{border:1px solid transparent;background:transparent;border-radius:999px;padding:4px 13px;font:inherit;font-size:12.5px;font-weight:500;color:var(--mu-mute);cursor:pointer;white-space:nowrap;
+  transition:background .2s,color .18s,transform .16s var(--fy-ease-spring)}
+.fy-cc-pill:hover{color:var(--mu-ink)}
+.fy-cc-pill:active{transform:scale(.96)}
+.fy-cc-pill:focus-visible{outline:2px solid var(--fy-accent);outline-offset:1px}
+.fy-cc-pill.on{color:var(--mu-ink);font-weight:600;border-color:color-mix(in srgb,var(--fy-accent) 44%,transparent);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--fy-accent) 20%,transparent),color-mix(in srgb,var(--fy-accent-2) 15%,transparent))}
+.fy-cc-plats{display:inline-flex;gap:4px;flex-wrap:wrap}
+.fy-cc-platdot{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 8px;border-radius:999px;border:1px solid var(--mu-line);background:transparent;font:inherit;font-size:12px;color:var(--mu-mute);cursor:pointer;
+  transition:background .18s,border-color .18s,color .18s,opacity .18s}
+.fy-cc-platdot i{width:8px;height:8px;border-radius:50%;background:var(--fy-plat-misc);box-shadow:0 0 8px color-mix(in srgb,var(--fy-plat-misc) 70%,transparent)}
+.fy-cc-platdot[data-platform="bilibili"] i{background:var(--fy-plat-bilibili);box-shadow:0 0 8px var(--fy-plat-bilibili)}
+.fy-cc-platdot[data-platform="qq"] i{background:var(--fy-plat-qq);box-shadow:0 0 8px var(--fy-plat-qq)}
+.fy-cc-platdot[data-platform="wechat"] i{background:var(--fy-plat-wechat);box-shadow:0 0 8px var(--fy-plat-wechat)}
+.fy-cc-platdot[data-platform="douyin"] i{background:var(--fy-plat-douyin);box-shadow:0 0 8px var(--fy-plat-douyin)}
+.fy-cc-platdot[data-platform="esp32"] i{background:var(--fy-plat-esp32);box-shadow:0 0 8px var(--fy-plat-esp32)}
+.fy-cc-platdot:hover{border-color:var(--mu-line-strong);color:var(--mu-ink)}
+.fy-cc-platdot[aria-pressed="true"]{color:var(--mu-ink);font-weight:600;border-color:var(--mu-line-strong);background:var(--mu-well)}
+.fy-cc-platdot:focus-visible{outline:2px solid var(--fy-accent);outline-offset:1px}
+.fy-cc-matches{margin-left:auto}
+.fy-cc-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:6px 62px 40px 22px;scroll-behavior:smooth}
+.fy-cc-flow{position:relative;display:flex;flex-direction:column;gap:18px;max-width:880px;margin:0 auto;padding-left:26px}
+.fy-cc-flow::before{content:"";position:absolute;left:5px;top:4px;bottom:0;width:2px;border-radius:2px;
+  background:linear-gradient(180deg,var(--fy-accent-2),var(--fy-accent) 38%,#8b5cf6 72%,transparent);box-shadow:0 0 12px var(--fy-accent-glow)}
+.fy-cc-ribbon{position:relative;padding:12px 14px;border-radius:16px;border:1px solid color-mix(in srgb,var(--fy-warn) 36%,var(--mu-line));
+  background:linear-gradient(135deg,color-mix(in srgb,var(--fy-warn) 11%,var(--mu-glass)),var(--mu-glass));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:var(--mu-shadow);overflow:hidden}
+.fy-cc-ribbon::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:var(--spot-o,0);
   background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),var(--fy-spot-color),transparent 72%);transition:opacity .28s}
-.fy-mp-story-card:hover{border-color:var(--fy-border-strong);border-left-color:var(--fy-accent-2);box-shadow:var(--fy-shadow-hover)}
-.fy-mp-story-card+.fy-mp-story-card{border-top:1px solid var(--fy-border-subtle)}
-.fy-mp-story-card .fy-mp-thread-title{color:var(--dsw-alias-label-primary,inherit);font-size:13px;margin:0 0 6px}
-.fy-mp-story-card .fy-mp-row{padding:6px 0}
-.fy-mp-story-digest{padding:9px 13px;border-radius:12px;border:1px solid color-mix(in srgb,var(--fy-accent-2) 28%,var(--fy-border-subtle));
-  border-left:3px solid var(--fy-accent-2);background:color-mix(in srgb,var(--fy-accent-2) 7%,var(--fy-surface-glass));
-  color:var(--dsw-alias-label-primary,inherit);line-height:1.55}
-.fy-mp-story-open{padding:8px 12px;border-radius:12px;border:1px dashed color-mix(in srgb,var(--fy-warn) 44%,var(--fy-border-subtle));
-  background:color-mix(in srgb,var(--fy-warn) 6%,var(--fy-surface-glass))}
-.fy-mp-story-open .fy-mp-row{padding:5px 0}
+.fy-cc-ribbon[data-dim="1"]{opacity:.45}
+.fy-cc-ribbon-head{position:relative;display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.fy-cc-ribbon-month{font-weight:700;letter-spacing:.02em}
+.fy-cc-ribbon-lines{position:relative;display:flex;flex-direction:column}
+.fy-cc-ribbon-line{display:flex;align-items:baseline;gap:10px;width:100%;padding:6px 6px;border:0;border-bottom:1px dashed var(--mu-line);background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer;
+  transition:background .16s}
+.fy-cc-ribbon-line:last-child{border-bottom:0}
+.fy-cc-ribbon-line:hover{background:var(--mu-well)}
+.fy-cc-ribbon-line:focus-visible{outline:2px solid var(--fy-accent);outline-offset:-2px}
+.fy-cc-ribbon-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.fy-cc-rev{margin-right:0;color:var(--fy-warn);border-color:color-mix(in srgb,var(--fy-warn) 40%,transparent)}
+.fy-cc-day{position:relative;display:flex;flex-direction:column;gap:12px;scroll-margin-top:12px}
+.fy-cc-day-head{display:flex;align-items:center;gap:9px;font-size:15px}
+.fy-cc-day-head b{font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.fy-cc-week{font-size:12px;color:var(--mu-mute)}
+.fy-cc-today{margin-right:0;color:var(--fy-accent-2);border-color:color-mix(in srgb,var(--fy-accent-2) 44%,transparent)}
+.fy-cc-node{position:absolute;left:-26px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--fy-accent-2);border:2px solid var(--fy-surface-0);box-shadow:0 0 12px var(--fy-cyan-glow)}
+.fy-cc-card{position:relative;padding:14px 16px;border-radius:16px;border:1px solid var(--mu-line);background:var(--mu-glass);
+  backdrop-filter:blur(14px) saturate(140%);-webkit-backdrop-filter:blur(14px) saturate(140%);box-shadow:var(--mu-shadow);overflow:hidden;
+  transition:border-color .22s,box-shadow .26s var(--fy-ease-expo),opacity .22s}
+.fy-cc-card::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:var(--spot-o,0);
+  background:radial-gradient(260px circle at var(--mx,50%) var(--my,0%),var(--fy-spot-color),transparent 72%);transition:opacity .28s}
+.fy-cc-card:hover{border-color:var(--mu-line-strong)}
+.fy-cc-card[data-dim="1"],.fy-cc-ep[data-dim="1"]{opacity:.36}
+.fy-cc-story::after{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,#8b5cf6,var(--fy-accent),var(--fy-accent-2),#2ee59d,transparent)}
+.fy-cc-kind{position:relative;display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:700;letter-spacing:.06em;color:var(--mu-mute);margin-bottom:8px}
+.fy-cc-kind i{width:6px;height:6px;border-radius:50%;background:var(--fy-accent);box-shadow:0 0 8px var(--fy-accent-glow)}
+.fy-cc-kind .fy-tag{margin:0 0 0 2px}
+.fy-cc-title{position:relative;margin:0 0 10px;font-size:15.5px;font-weight:700;letter-spacing:-.01em}
+.fy-cc-threads{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.fy-cc-thread{padding:10px 12px;border-radius:12px;border:1px solid var(--mu-line);background:var(--mu-well);min-width:0}
+.fy-cc-thread-title{font-size:12px;font-weight:700;color:var(--fy-accent);margin-bottom:6px}
+.fy-cc-bullet{display:flex;flex-direction:column;gap:4px;padding:5px 0;font-size:12.5px;line-height:1.6;border-top:1px dashed var(--mu-line)}
+.fy-cc-bullet:first-of-type{border-top:0}
+.fy-cc-digest{position:relative;margin:12px 0 0;padding:9px 13px;border-left:3px solid var(--fy-accent-2);border-radius:0 12px 12px 0;
+  background:color-mix(in srgb,var(--fy-accent-2) 8%,transparent);font-size:13px;line-height:1.65;font-style:italic}
+.fy-cc-opens{position:relative;display:flex;flex-direction:column;gap:5px;margin-top:10px}
+.fy-cc-open{display:flex;align-items:baseline;gap:8px;padding:5px 11px;border-radius:10px;font-size:12.5px;
+  border:1px dashed color-mix(in srgb,var(--fy-warn) 46%,transparent);background:color-mix(in srgb,var(--fy-warn) 7%,transparent)}
+.fy-cc-open i{flex:none;width:6px;height:10px;clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%);background:var(--fy-warn)}
+.fy-cc-mark{padding:0 2px;border-radius:3px;color:inherit;background:color-mix(in srgb,var(--fy-warn) 42%,transparent)}
+.fy-cc-dream{border:0;background:linear-gradient(135deg,rgba(167,139,250,.14),rgba(45,212,191,.1)),var(--mu-glass);isolation:isolate}
+.fy-cc-dream::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;pointer-events:none;
+  background:conic-gradient(from var(--fy-prism-deg),#a78bfa,#2dd4bf,#f0abfc,#7dd3fc,#fde68a,#a78bfa);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
+  animation:fy-prism-spin 10s linear infinite;opacity:.85}
+.fy-cc-dream .fy-cc-kind i{background:linear-gradient(135deg,#a78bfa,#2dd4bf);box-shadow:0 0 9px rgba(167,139,250,.7)}
+.fy-cc-dreamtag{color:#8b5cf6;border-color:rgba(139,92,246,.4);background:rgba(139,92,246,.1)}
+.fy-cc-dream-text{position:relative;margin:0 0 10px;font-size:14px;line-height:1.75;overflow-wrap:anywhere}
+.fy-cc-confrow{position:relative;display:flex;align-items:center;gap:9px;font-size:12px;color:var(--mu-mute);margin-bottom:10px}
+.fy-cc-confrow b{color:var(--mu-ink);font-variant-numeric:tabular-nums}
+.fy-cc-dream-foot{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:8px;justify-content:space-between}
+.fy-cc-dream-actions{display:inline-flex;gap:6px;flex-wrap:wrap}
+.fy-cc-locate{border-radius:999px;border-color:rgba(139,92,246,.5);color:var(--mu-ink)}
+.fy-cc-prose{position:relative;margin-top:12px;padding:12px 14px;border-radius:12px;border:1px solid rgba(167,139,250,.3);background:var(--mu-well);font-size:13px;line-height:1.75}
+.fy-cc-prose p,.fy-cc-prose ul,.fy-cc-prose blockquote{margin:0 0 8px}
+.fy-cc-prose ul{padding-left:18px}
+.fy-cc-prose blockquote{padding:4px 12px;border-left:3px solid #a78bfa;color:var(--mu-mute);font-style:italic}
+.fy-cc-prose code{padding:0 4px;border-radius:4px;background:var(--mu-well);font-size:12px}
+.fy-cc-md-h{margin:6px 0 6px;font-size:13.5px;font-weight:700}
+.fy-cc-film{display:flex;flex-direction:column}
+.fy-cc-film-strip{display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:14px;border:1px solid var(--mu-line);background:var(--mu-glass);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:var(--mu-shadow);
+  background-image:repeating-linear-gradient(180deg,transparent 0,transparent 14px,var(--mu-well) 14px,var(--mu-well) 15px)}
+.fy-cc-ep{align-items:center}
+.fy-cc-beacon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;color:var(--fy-plat-misc);
+  background:color-mix(in srgb,currentColor 14%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,currentColor 38%,transparent),0 0 10px color-mix(in srgb,currentColor 30%,transparent)}
+.fy-cc-ep[data-platform="bilibili"] .fy-cc-beacon{color:var(--fy-plat-bilibili)}
+.fy-cc-ep[data-platform="qq"] .fy-cc-beacon{color:var(--fy-plat-qq)}
+.fy-cc-ep[data-platform="wechat"] .fy-cc-beacon{color:var(--fy-plat-wechat)}
+.fy-cc-ep[data-platform="douyin"] .fy-cc-beacon{color:var(--fy-plat-douyin)}
+.fy-cc-ep[data-platform="esp32"] .fy-cc-beacon{color:var(--fy-plat-esp32)}
+.fy-cc-ep-text{flex:1}
 
-/* ── 通用光学列表容器 ── */
-.fy-ma-list{border:1px solid var(--fy-border-subtle);border-radius:14px;overflow:hidden;
-  background:var(--fy-surface-glass);backdrop-filter:var(--fy-blur);-webkit-backdrop-filter:var(--fy-blur);box-shadow:var(--fy-shadow-card)}
-.fy-ma-journal-row{align-items:center}
-.fy-ma-journal-row .fy-mp-time{padding:2px 7px;border-radius:6px;background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle)}
+/* ── 44px 日期刻度轨 ── */
+.fy-cc-rail{position:absolute;z-index:6;right:0;top:calc(120px + var(--dsh-frame-top-clearance,0px));bottom:18px;width:44px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;
+  padding:6px 0;background:transparent}
+.fy-cc-tick{position:relative;flex:1 1 0;min-height:6px;max-height:34px;width:100%;display:flex;align-items:center;justify-content:flex-end;gap:5px;padding:0 10px 0 0;border:0;background:transparent;cursor:pointer}
+.fy-cc-tick-bar{display:block;height:3px;min-width:6px;border-radius:999px;background:var(--mu-line-strong);transition:background .18s,height .18s,box-shadow .2s}
+.fy-cc-tick:hover .fy-cc-tick-bar,.fy-cc-tick:focus-visible .fy-cc-tick-bar{background:var(--fy-accent);height:5px;box-shadow:0 0 10px var(--fy-accent-glow)}
+.fy-cc-tick[data-active="1"] .fy-cc-tick-bar{background:linear-gradient(90deg,var(--fy-accent-2),var(--fy-accent));height:5px;box-shadow:0 0 10px var(--fy-cyan-glow)}
+.fy-cc-tick:focus-visible{outline:2px solid var(--fy-accent);outline-offset:-2px;border-radius:6px}
+.fy-cc-tick-dream{flex:none;position:absolute;right:2px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:#a78bfa;box-shadow:0 0 8px rgba(167,139,250,.8)}
+.fy-cc-loupe{position:absolute;right:50px;transform:translateY(-50%);display:flex;align-items:baseline;gap:7px;padding:6px 12px;border-radius:12px;white-space:nowrap;pointer-events:none;
+  border:1px solid var(--mu-line-strong);background:var(--mu-glass-strong);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:var(--mu-shadow);animation:fy-enter .14s var(--fy-ease-expo)}
+.fy-cc-loupe span{font-size:11.5px;color:var(--mu-mute)}
+.fy-cc-loupe em{font-style:normal;font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--fy-accent-2)}
 
-/* ── 话题径向星图（MemTopicAtlas）── */
-.fy-ma-topics{display:flex;flex-direction:column;gap:10px;min-width:0}
-.fy-ma-atlas-wrap{position:relative;overflow:hidden;border:1px solid var(--fy-border-subtle);border-radius:15px;
-  background:radial-gradient(ellipse 72% 78% at 50% 42%,color-mix(in srgb,var(--fy-accent-2) 10%,var(--fy-surface-glass)),var(--fy-surface-glass) 76%);
-  backdrop-filter:var(--fy-blur);-webkit-backdrop-filter:var(--fy-blur);box-shadow:var(--fy-shadow-card)}
-.fy-ma-atlas-wrap::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:var(--spot-o,0);
-  background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),var(--fy-spot-color),transparent 72%);transition:opacity .28s}
-.fy-ma-atlas{display:block;width:100%;height:auto;max-width:100%;overflow:hidden}
-.fy-ma-orbit{fill:none;stroke:var(--fy-border-strong);stroke-width:.85;stroke-dasharray:3 5;opacity:.58}
-.fy-ma-orbit-in{stroke-dasharray:2 4;opacity:.46}
-.fy-ma-axis{stroke:var(--fy-border-subtle);stroke-width:.7;opacity:.45}
-.fy-ma-hub{fill:var(--fy-accent-2);opacity:.72}
-.fy-ma-ray{stroke:var(--fy-accent);stroke-width:.85;stroke-opacity:.16;transition:stroke-opacity .22s,stroke-width .22s}
-.fy-ma-ray[data-lit="1"]{stroke:var(--fy-accent-2);stroke-opacity:.78;stroke-width:1.45}
-.fy-ma-edge{stroke:var(--fy-accent);stroke-width:.9;stroke-opacity:.22;stroke-dasharray:2.5 3.5;transition:stroke-opacity .22s,stroke-width .22s}
-.fy-ma-edge[data-shared="1"]{stroke:var(--fy-accent-2);stroke-opacity:.42;stroke-dasharray:none}
-.fy-ma-edge[data-lit="1"]{stroke:var(--fy-accent-2);stroke-opacity:.92;stroke-width:1.6;stroke-dasharray:none}
-.fy-ma-star{cursor:pointer;outline:none;transition:opacity .22s var(--fy-ease-snappy)}
-.fy-ma-star[data-dim="1"]{opacity:.38}
-.fy-ma-star-halo{fill:var(--fy-accent-2);fill-opacity:.13;transition:fill-opacity .22s,transform .24s var(--fy-ease-spring);transform-box:fill-box;transform-origin:center}
-.fy-ma-star[data-tone="blue"] .fy-ma-star-halo{fill:var(--fy-accent)}
-.fy-ma-star[data-tone="emerald"] .fy-ma-star-halo{fill:var(--fy-ok)}
-.fy-ma-star[data-tone="indigo"] .fy-ma-star-halo{fill:#6366f1}
-.fy-ma-star-ring{fill:none;stroke:var(--fy-accent-2);stroke-width:.95;stroke-opacity:.36;transition:stroke-opacity .22s,stroke-width .22s,transform .24s var(--fy-ease-spring);transform-box:fill-box;transform-origin:center}
-.fy-ma-star-core{stroke:rgba(255,255,255,.55);stroke-width:.8;transition:transform .22s var(--fy-ease-spring);transform-box:fill-box;transform-origin:center}
-.fy-ma-star-label{font-size:10.5px;font-weight:500;fill:var(--dsw-alias-label-primary,currentColor);opacity:.86;pointer-events:none;transition:opacity .18s}
-.fy-ma-star:hover .fy-ma-star-halo,.fy-ma-star:focus-visible .fy-ma-star-halo,.fy-ma-star[data-lit="1"] .fy-ma-star-halo{fill-opacity:.32;transform:scale(1.25)}
-.fy-ma-star:hover .fy-ma-star-ring,.fy-ma-star:focus-visible .fy-ma-star-ring,.fy-ma-star[data-lit="1"] .fy-ma-star-ring{stroke-opacity:.95;stroke-width:1.45;transform:scale(1.12)}
-.fy-ma-star:hover .fy-ma-star-core,.fy-ma-star:focus-visible .fy-ma-star-core,.fy-ma-star[data-lit="1"] .fy-ma-star-core{transform:scale(1.1)}
-.fy-ma-star:hover .fy-ma-star-label,.fy-ma-star:focus-visible .fy-ma-star-label,.fy-ma-star[data-lit="1"] .fy-ma-star-label{opacity:1;font-weight:600}
-.fy-ma-atlas-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:7px 12px;border-top:1px solid var(--fy-border-subtle);
-  background:color-mix(in srgb,var(--fy-surface-well) 60%,transparent);min-height:32px}
-.fy-ma-atlas-bar .fy-tag{margin-right:0}
-.fy-ma-atlas-name{font-size:12.5px;font-weight:600;color:var(--dsw-alias-label-primary,inherit)}
-.fy-ma-kw-lit{border-color:color-mix(in srgb,var(--fy-accent-2) 48%,var(--fy-border-subtle));
-  background:color-mix(in srgb,var(--fy-accent-2) 14%,var(--fy-surface-well));color:var(--dsw-alias-label-primary,inherit)}
-.fy-ma-topic-row{cursor:pointer;border-left:2.5px solid transparent}
-.fy-ma-topic-row:hover,.fy-ma-topic-row[data-active="1"]{background:color-mix(in srgb,var(--fy-accent-2) 9%,var(--fy-surface-well));
-  border-left-color:var(--fy-accent-2)}
-.fy-ma-topic-row[data-active="1"] .fy-mp-kw .fy-tag{border-color:color-mix(in srgb,var(--fy-accent-2) 48%,var(--fy-border-subtle));
-  background:color-mix(in srgb,var(--fy-accent-2) 14%,var(--fy-surface-elevated));color:var(--dsw-alias-label-primary,inherit)}
+/* ── 自我与提醒 ── */
+.fy-sa{height:100%;overflow-y:auto;overflow-x:hidden;display:grid;grid-template-columns:minmax(0,1.38fr) minmax(0,1fr);gap:16px;align-items:start;
+  padding:calc(84px + var(--dsh-frame-top-clearance,0px)) 20px 28px}
+@container fy-mem (max-width:880px){.fy-sa{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:880px){.fy-sa{grid-template-columns:minmax(0,1fr)}}
+.fy-sa-col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.fy-sa-card{position:relative;padding:15px 17px;border-radius:18px;border:1px solid var(--mu-line);background:var(--mu-glass);
+  backdrop-filter:blur(16px) saturate(150%);-webkit-backdrop-filter:blur(16px) saturate(150%);box-shadow:var(--mu-shadow),inset 0 1px 0 var(--fy-specular-top);min-width:0;
+  animation:fy-enter .36s var(--fy-ease-expo) backwards}
+.fy-sa-card::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:var(--spot-o,0);
+  background:radial-gradient(260px circle at var(--mx,50%) var(--my,0%),var(--fy-spot-color),transparent 72%);transition:opacity .28s}
+.fy-sa-head{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.fy-sa-head h3{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em}
+.fy-sa-ver{margin:0 0 0 2px;color:var(--fy-accent-2);border-color:color-mix(in srgb,var(--fy-accent-2) 44%,transparent)}
+.fy-sa-when{font-size:11.5px;color:var(--mu-faint);margin-left:auto}
+.fy-sa-layers{position:relative;display:flex;flex-direction:column;gap:10px}
+.fy-sa-layer{position:relative;margin:0;padding:12px 14px;border-radius:14px;border:1px solid var(--mu-line);background:var(--mu-well);min-width:0}
+.fy-sa-layer p{margin:6px 0 0;font-size:13px;line-height:1.75;overflow-wrap:anywhere}
+.fy-sa-layer-tag{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:700;letter-spacing:.06em;color:var(--mu-mute)}
+.fy-sa-owner{border-color:rgba(59,108,246,.42);background:linear-gradient(135deg,rgba(59,108,246,.13),var(--mu-well));box-shadow:inset 3px 0 0 #3b6cf6}
+.fy-sa-owner .fy-sa-layer-tag{color:#3b6cf6}
+.fy-sa-self{border-color:color-mix(in srgb,var(--fy-accent-2) 46%,transparent);background:linear-gradient(135deg,color-mix(in srgb,var(--fy-accent-2) 13%,transparent),var(--mu-well));
+  box-shadow:inset 3px 0 0 var(--fy-accent-2),0 0 22px -10px var(--fy-cyan-glow)}
+.fy-sa-self .fy-sa-layer-tag{color:var(--fy-accent-2)}
+.fy-sa-pulse{width:8px;height:8px;border-radius:50%;background:var(--fy-accent-2);box-shadow:0 0 10px var(--fy-cyan-glow);animation:fy-breathe 2.6s ease-in-out infinite}
+.fy-sa-reason{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px;font-size:12px;color:var(--mu-mute)}
+.fy-sa-reason .fy-tag{margin-right:0}
+.fy-sa-self .fy-mp-kw{margin-top:8px}
+.fy-sa-narr{border:0;border-radius:14px;background:linear-gradient(135deg,rgba(139,92,246,.1),var(--mu-well));box-shadow:inset 3px 0 0 #8b5cf6}
+.fy-sa-narr::before{content:"“";position:absolute;right:14px;top:-4px;font-size:54px;line-height:1;font-family:Georgia,serif;color:rgba(139,92,246,.28);pointer-events:none}
+.fy-sa-narr .fy-sa-layer-tag{color:#8b5cf6}
+.fy-sa-narr p{font-size:13.5px;font-style:italic;line-height:1.85}
+.fy-sa-history{position:relative;display:flex;gap:8px;margin-top:12px;padding:2px 2px 6px;overflow-x:auto;scrollbar-width:thin}
+.fy-sa-frame{flex:none;display:flex;flex-direction:column;gap:2px;padding:6px 11px;border-radius:9px;border:1px solid var(--mu-line);background:var(--mu-well);
+  background-image:linear-gradient(90deg,var(--mu-line-strong) 0,var(--mu-line-strong) 1px,transparent 1px);font-size:11.5px}
+.fy-sa-frame b{font-variant-numeric:tabular-nums}
+.fy-sa-frame span{color:var(--mu-faint)}
+.fy-sa-wins{position:relative;display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.fy-sa-win{display:inline-flex;align-items:center;gap:6px;padding:3px 11px 3px 7px;border-radius:999px;font-size:12px;
+  border:1px solid color-mix(in srgb,var(--fy-ok) 44%,transparent);background:color-mix(in srgb,var(--fy-ok) 11%,transparent);color:var(--mu-ink)}
+.fy-sa-win i{font-style:normal;display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;font-size:10px;color:#fff;background:var(--fy-ok);box-shadow:0 0 9px var(--fy-ok-glow)}
+.fy-sa-duechip{margin-left:auto}
+.fy-sa-duechip[data-alert="1"]{border-color:color-mix(in srgb,var(--fy-warn) 46%,transparent);background:color-mix(in srgb,var(--fy-warn) 12%,transparent)}
+.fy-sa-curve{display:block;width:100%;height:auto;overflow:visible}
+.fy-sa-danger{fill:var(--fy-danger);opacity:.09}
+.fy-sa-grid{stroke:var(--mu-line);stroke-width:1}
+.fy-sa-grid.is-threshold{stroke:var(--fy-ok);stroke-dasharray:5 5;opacity:.7}
+.fy-sa-grid.is-danger{stroke:var(--fy-danger);stroke-dasharray:5 5;opacity:.6}
+.fy-sa-axis{font-size:10.5px;fill:var(--mu-faint);font-variant-numeric:tabular-nums}
+.fy-sa-tick{stroke:var(--mu-line-strong)}
+.fy-sa-axisline{stroke:var(--mu-line-strong)}
+.fy-sa-thresh{font-size:10.5px;font-weight:600;fill:var(--fy-ok)}
+.fy-sa-thresh.is-danger{fill:var(--fy-danger)}
+.fy-sa-line{fill:none;stroke:var(--fy-accent-2);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 5px var(--fy-cyan-glow))}
+.fy-sa-proj{fill:none;stroke:var(--fy-warn);stroke-width:1.6;stroke-dasharray:4 4}
+.fy-sa-dot{cursor:pointer;outline:none}
+.fy-sa-dot-halo{fill:var(--fy-ok);opacity:.2;transition:opacity .2s,transform .22s var(--fy-ease-spring);transform-box:fill-box;transform-origin:center}
+.fy-sa-dot-core{fill:var(--fy-ok);stroke:#fff;stroke-width:1.4}
+.fy-sa-dot[data-state="mid"] .fy-sa-dot-halo,.fy-sa-dot[data-state="mid"] .fy-sa-dot-core{fill:var(--fy-warn)}
+.fy-sa-dot[data-state="low"] .fy-sa-dot-halo,.fy-sa-dot[data-state="low"] .fy-sa-dot-core{fill:var(--fy-danger)}
+.fy-sa-dot:hover .fy-sa-dot-halo,.fy-sa-dot:focus-visible .fy-sa-dot-halo,.fy-sa-dot[data-on="1"] .fy-sa-dot-halo{opacity:.55;transform:scale(1.5)}
+.fy-sa-dot-ring{fill:none;stroke:var(--mu-ink);stroke-width:1.6}
+.fy-sa-detail{position:relative;margin-top:10px;padding:11px 13px;border-radius:14px;border:1px solid var(--mu-line-strong);background:var(--mu-well);border-left:3px solid var(--fy-ok);animation:fy-enter .22s var(--fy-ease-expo)}
+.fy-sa-detail[data-state="mid"]{border-left-color:var(--fy-warn)}
+.fy-sa-detail[data-state="low"]{border-left-color:var(--fy-danger)}
+.fy-sa-detail p{margin:0 0 8px;font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.fy-sa-detail-meta,.fy-sa-detail-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.fy-sa-detail-meta .fy-tag{margin-right:0}
+.fy-sa-detail-actions{margin-top:10px}
+.fy-sa-fly{border-radius:999px;font-weight:600}
+.fy-sa-filters{display:inline-flex;gap:3px;margin:12px 0 8px;padding:3px;border-radius:999px;border:1px solid var(--mu-line);background:var(--mu-well)}
+.fy-sa-rlist{display:flex;flex-direction:column;border-radius:12px;border:1px solid var(--mu-line);overflow:hidden}
+.fy-sa-rrow{display:flex;align-items:center;gap:9px;width:100%;padding:8px 11px;border:0;border-bottom:1px dashed var(--mu-line);border-left:3px solid var(--fy-ok);background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer;
+  transition:background .16s}
+.fy-sa-rrow:last-child{border-bottom:0}
+.fy-sa-rrow[data-state="mid"]{border-left-color:var(--fy-warn)}
+.fy-sa-rrow[data-state="low"]{border-left-color:var(--fy-danger)}
+.fy-sa-rrow:hover,.fy-sa-rrow.on{background:var(--mu-well)}
+.fy-sa-rrow:focus-visible{outline:2px solid var(--fy-accent);outline-offset:-2px}
+.fy-sa-rtext{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fy-sa-rrow .fy-tag{margin-right:0}
+.fy-sa-rbar{flex:none;width:54px;height:5px;border-radius:999px;overflow:hidden;background:var(--mu-well);border:1px solid var(--mu-line)}
+.fy-sa-rbar i{display:block;height:100%;border-radius:999px;background:var(--fy-ok)}
+.fy-sa-rrow[data-state="mid"] .fy-sa-rbar i{background:var(--fy-warn)}
+.fy-sa-rrow[data-state="low"] .fy-sa-rbar i{background:var(--fy-danger)}
+.fy-sa-rpct{flex:none;width:38px;text-align:right;font-size:12px;font-variant-numeric:tabular-nums}
 
-/* ── 联想发光树 ── */
-.fy-ma-links{padding:4px 6px}
-.fy-ma-tree-node{position:relative}
-.fy-ma-tree-row{padding:7px 8px}
-.fy-mp-tree-children{position:relative;margin-left:16px;padding-left:14px;
-  border-left:1.5px solid color-mix(in srgb,var(--fy-accent) 44%,var(--fy-accent-2))}
-.fy-mp-tree-children>.fy-ma-tree>.fy-ma-tree-node::before{content:"";position:absolute;left:-14px;top:17px;width:12px;height:1.5px;
-  background:linear-gradient(90deg,color-mix(in srgb,var(--fy-accent) 52%,var(--fy-accent-2)),transparent)}
-.fy-mp-tree-children>.fy-ma-tree>.fy-ma-tree-node::after{content:"";position:absolute;left:-17px;top:14px;width:5px;height:5px;border-radius:50%;
-  background:var(--fy-accent-2);box-shadow:0 0 6px var(--fy-cyan-glow)}
+/* ── 闹钟与巡更板 ── */
+.fy-sa-ring{position:relative;width:132px;height:132px;margin:2px auto 14px}
+.fy-sa-ring svg{display:block;width:100%;height:100%}
+.fy-sa-ring-bg{fill:none;stroke:var(--mu-line-strong);stroke-width:5}
+.fy-sa-ring-fg{fill:none;stroke:var(--fy-accent-2);stroke-width:5;stroke-linecap:round;filter:drop-shadow(0 0 6px var(--fy-cyan-glow));transition:stroke-dasharray .9s linear}
+.fy-sa-ring.is-due .fy-sa-ring-fg{stroke:var(--fy-warn);filter:drop-shadow(0 0 7px var(--fy-warn-glow))}
+.fy-sa-ring.is-due{animation:fy-breathe 2s ease-in-out infinite}
+.fy-sa-ring-mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:0 18px;text-align:center}
+.fy-sa-ring-mid b{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.fy-sa-ring-mid span{max-width:100%;font-size:11px;color:var(--mu-mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fy-sa-ring.is-idle .fy-sa-ring-mid b{color:var(--mu-faint)}
+.fy-sa-quick{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:7px;margin-bottom:12px}
+.fy-sa-quick .fy-input{width:100%;min-width:0}
+.fy-sa-q-go{border-radius:var(--fy-radius-sm)}
+.fy-sa-q-err{margin-bottom:10px}
+.fy-sa-group{display:flex;flex-direction:column;margin-top:10px;border-radius:14px;border:1px solid var(--mu-line);overflow:hidden;background:var(--mu-well)}
+.fy-sa-group-title{display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--mu-mute);border-bottom:1px solid var(--mu-line)}
+.fy-sa-group-title i{width:7px;height:7px;border-radius:50%;background:var(--fy-accent-2);box-shadow:0 0 8px var(--fy-cyan-glow)}
+.fy-sa-group-title b{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--mu-ink)}
+.fy-sa-group[data-tone="fired"] .fy-sa-group-title i{background:var(--fy-warn);box-shadow:0 0 8px var(--fy-warn-glow)}
+.fy-sa-group[data-tone="missed"] .fy-sa-group-title i{background:var(--fy-danger);box-shadow:0 0 8px var(--fy-danger-glow)}
+.fy-sa-group[data-tone="done"] .fy-sa-group-title i{background:var(--fy-ok);box-shadow:0 0 8px var(--fy-ok-glow)}
+.fy-sa-fold{width:100%;border:0;background:transparent;font:inherit;font-size:12px;font-weight:700;cursor:pointer;color:var(--mu-mute);text-align:left}
+.fy-sa-fold:focus-visible{outline:2px solid var(--fy-accent);outline-offset:-2px}
+.fy-sa-chev{font-size:10px;color:var(--mu-faint)}
+.fy-sa-alarm{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:9px 12px;border-bottom:1px dashed var(--mu-line);border-left:3px solid var(--fy-accent-2)}
+.fy-sa-alarm:last-child{border-bottom:0}
+.fy-sa-alarm[data-state="fired"]{border-left-color:var(--fy-warn);background:color-mix(in srgb,var(--fy-warn) 7%,transparent)}
+.fy-sa-alarm[data-state="missed"]{border-left-color:var(--fy-danger);background:color-mix(in srgb,var(--fy-danger) 7%,transparent)}
+.fy-sa-alarm[data-state="acked"],.fy-sa-alarm[data-state="done"]{border-left-color:var(--fy-ok);opacity:.75}
+.fy-sa-alarm-text{flex:1 1 140px;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.fy-sa-alarm-when{font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--mu-faint);white-space:nowrap}
+.fy-sa-alarm .fy-tag{margin-right:0}
+.fy-sa-ack{border-radius:999px;font-weight:600;border-color:color-mix(in srgb,var(--fy-ok) 50%,transparent);background:color-mix(in srgb,var(--fy-ok) 14%,transparent);transition:transform .3s var(--fy-ease-spring),background .2s}
+.fy-sa-ack:hover:not(:disabled){transform:translateY(-1px) scale(1.04)}
+.fy-sa-ack.done{color:var(--fy-ok);animation:fy-flash .9s var(--fy-ease-expo)}
 
-/* ── 艾宾浩斯复习发光强度条 ── */
-.fy-ma-review{flex-direction:column;align-items:stretch;gap:7px;padding:10px 12px;border-left:2.5px solid transparent}
-.fy-ma-review[data-due="1"]{border-left-color:var(--fy-warn)}
-.fy-ma-review[data-tier="low"]{border-left-color:var(--fy-danger)}
-.fy-ma-review[data-tier="high"]{border-left-color:var(--fy-ok)}
-.fy-ma-review-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;width:100%;min-width:0}
-.fy-ma-strength{display:block;position:relative;width:100%;height:6px;border-radius:999px;overflow:hidden;
-  background:color-mix(in srgb,var(--fy-surface-well) 92%,transparent);
-  border:1px solid color-mix(in srgb,var(--fy-border-subtle) 75%,transparent);
-  background-image:repeating-linear-gradient(90deg,transparent 0,transparent calc(25% - 1px),color-mix(in srgb,var(--fy-border-subtle) 55%,transparent) calc(25% - 1px),color-mix(in srgb,var(--fy-border-subtle) 55%,transparent) 25%)}
-.fy-ma-strength-fill{display:block;height:100%;border-radius:999px;min-width:0;transition:width .38s var(--fy-ease-expo)}
-.fy-ma-strength-fill[data-tier="high"]{background:linear-gradient(90deg,var(--fy-ok),var(--fy-accent-2));box-shadow:0 0 10px var(--fy-ok-glow)}
-.fy-ma-strength-fill[data-tier="mid"]{background:linear-gradient(90deg,var(--fy-warn),var(--fy-accent));box-shadow:0 0 10px var(--fy-warn-glow)}
-.fy-ma-strength-fill[data-tier="low"]{background:linear-gradient(90deg,var(--fy-danger),var(--fy-warn));box-shadow:0 0 10px var(--fy-danger-glow)}
-.fy-ma-tag-due{border-color:color-mix(in srgb,var(--fy-danger) 42%,transparent);background:color-mix(in srgb,var(--fy-danger) 12%,var(--fy-surface-well));
-  color:var(--fy-danger);gap:4px}
-.fy-ma-tag-due::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--fy-danger);box-shadow:0 0 6px var(--fy-danger-glow)}
-.fy-ma-tag-decay,.fy-ma-tag-warn{border-color:color-mix(in srgb,var(--fy-warn) 42%,transparent);
-  background:color-mix(in srgb,var(--fy-warn) 12%,var(--fy-surface-well));color:var(--fy-warn)}
-
-/* ── 梦境与闹钟语义色带 ── */
-.fy-ma-dream-row{border-left:2.5px solid color-mix(in srgb,var(--fy-accent) 45%,transparent)}
-.fy-ma-dream-row[data-kind="extract"]{border-left-color:var(--fy-accent-2)}
-.fy-ma-dream-row[data-kind="reorganize"]{border-left-color:var(--fy-ok)}
-.fy-ma-dream-row[data-kind="forget"]{border-left-color:var(--fy-warn)}
-.fy-ma-dream-tag{border-color:color-mix(in srgb,var(--fy-accent) 34%,var(--fy-border-subtle));
-  background:color-mix(in srgb,var(--fy-accent) 10%,var(--fy-surface-well));color:var(--dsw-alias-label-primary,inherit)}
-.fy-ma-alarm-row{border-left:2.5px solid var(--fy-accent-2)}
-.fy-ma-alarm-row[data-state="fired"],.fy-ma-alarm-row[data-state="done"],.fy-ma-alarm-row[data-state="acked"]{border-left-color:var(--fy-ok)}
-.fy-ma-alarm-row[data-state="missed"],.fy-ma-alarm-row[data-state="expired"]{border-left-color:var(--fy-danger)}
-.fy-ma-alarm-row[data-state="cancelled"],.fy-ma-alarm-row[data-state="canceled"],.fy-ma-alarm-row[data-state="dismissed"],.fy-ma-alarm-row[data-state="closed"]{border-left-color:var(--fy-border-strong)}
-
-/* ── 荧光脊线溯源抽屉（MemDrawer）── */
-@keyframes fy-ma-drawer-in{from{opacity:0;transform:translateX(14px) scale(.985)}to{opacity:1;transform:translateX(0) scale(1)}}
-.fy-mp-drawer{position:fixed;z-index:40;top:72px;right:16px;bottom:16px;width:min(436px,calc(100vw - 32px));max-width:100%;overflow:auto;padding:15px 16px;
-  border:1px solid var(--fy-border-strong);border-radius:16px;
-  background:var(--fy-surface-elevated);backdrop-filter:var(--fy-blur);-webkit-backdrop-filter:var(--fy-blur);
-  box-shadow:var(--fy-shadow-pop);animation:fy-ma-drawer-in .24s var(--fy-ease-expo)}
-.fy-mp-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;padding-bottom:8px;
-  border-bottom:1px solid var(--fy-border-subtle)}
-.fy-mp-drawer-head .fy-card-title{display:inline-flex;align-items:center;gap:7px}
-.fy-mp-drawer-head .fy-card-title::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--fy-accent-2);box-shadow:0 0 8px var(--fy-cyan-glow)}
-.fy-mp-trace{position:relative;display:flex;flex-direction:column;gap:8px;padding-left:14px}
-.fy-mp-trace::before{content:"";position:absolute;left:5px;top:12px;bottom:12px;width:2px;border-radius:2px;
-  background:linear-gradient(180deg,var(--fy-accent-2),var(--fy-accent) 42%,#818cf8 72%,var(--fy-ok));
-  box-shadow:0 0 8px var(--fy-accent-glow)}
-.fy-mp-trace-row{position:relative;padding:8px 10px;border:1px solid var(--fy-border-subtle);border-radius:11px;
-  background:color-mix(in srgb,var(--fy-surface-glass) 88%,transparent);min-width:0;
-  transition:border-color .18s,background .18s}
-.fy-mp-trace-row:hover{border-color:var(--fy-border-strong);background:var(--fy-surface-glass)}
-.fy-mp-trace-row::before{content:"";position:absolute;left:-12px;top:14px;width:8px;height:8px;border-radius:50%;
-  background:var(--fy-accent-2);box-shadow:0 0 8px var(--fy-cyan-glow);border:1.5px solid var(--fy-surface-elevated)}
-.fy-mp-trace-row::after{content:"";position:absolute;left:-4px;top:17.5px;width:4px;height:1px;
-  background:color-mix(in srgb,var(--fy-accent-2) 56%,transparent)}
-.fy-mp-trace-ep{margin-left:14px}
-.fy-mp-trace-ep::before{left:-26px;background:var(--fy-accent);box-shadow:0 0 8px var(--fy-accent-glow)}
-.fy-mp-trace-ep::after{left:-18px;width:17px;background:color-mix(in srgb,var(--fy-accent) 52%,transparent)}
-.fy-mp-trace-story{margin-left:28px}
-.fy-mp-trace-story::before{left:-40px;background:#6366f1;box-shadow:0 0 8px rgba(99,102,241,.42)}
-.fy-mp-trace-story::after{left:-32px;width:31px;background:rgba(99,102,241,.44)}
-.fy-mp-trace-topic,.fy-mp-trace-fact,.fy-mp-trace-alarm{margin-left:42px}
-.fy-mp-trace-topic::before,.fy-mp-trace-fact::before,.fy-mp-trace-alarm::before{left:-54px}
-.fy-mp-trace-topic::after,.fy-mp-trace-fact::after,.fy-mp-trace-alarm::after{left:-46px;width:45px}
-.fy-mp-trace-row[data-kind="topic"]::before{background:var(--fy-ok);box-shadow:0 0 8px var(--fy-ok-glow)}
-.fy-mp-trace-row[data-kind="topic"]::after{background:color-mix(in srgb,var(--fy-ok) 48%,transparent)}
-.fy-mp-trace-row[data-kind="fact"]::before{background:var(--fy-warn);box-shadow:0 0 8px var(--fy-warn-glow)}
-.fy-mp-trace-row[data-kind="fact"]::after{background:color-mix(in srgb,var(--fy-warn) 48%,transparent)}
-.fy-mp-trace-row[data-kind="alarm"]::before{background:var(--fy-danger);box-shadow:0 0 8px var(--fy-danger-glow)}
-.fy-mp-trace-row[data-kind="alarm"]::after{background:color-mix(in srgb,var(--fy-danger) 48%,transparent)}
-.fy-mp-trace-row[data-missing="1"]::before{background:var(--fy-surface-elevated);border-color:var(--fy-warn);box-shadow:none}
-.fy-mp-trace-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
-.fy-mp-trace-head .fy-tag{margin-right:0}
-.fy-mp-trace-bullet{font-size:12px;line-height:1.6;margin-top:4px;overflow-wrap:anywhere}
-.fy-mp-id{background:var(--fy-surface-well);border:1px solid var(--fy-border-subtle);border-radius:6px;padding:1px 6px;font:inherit;font-size:11px;
-  font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary,#8b95a5);cursor:pointer;overflow-wrap:anywhere;text-align:left;
-  transition:color .16s,border-color .16s,background .16s,box-shadow .18s}
-button.fy-mp-id:hover{color:var(--dsw-alias-label-primary,inherit);border-color:var(--fy-accent);
-  background:color-mix(in srgb,var(--fy-accent) 12%,var(--fy-surface-well));box-shadow:0 0 8px -2px var(--fy-accent-glow)}
-button.fy-mp-id:focus-visible{outline:2px solid var(--fy-accent);outline-offset:1px}
-span.fy-mp-id{cursor:default}
-
-/* ── 旧库区块 ── */
-.fy-mp-legacy{margin-top:14px;padding:10px 12px;border-radius:14px;border:1px solid var(--fy-border-subtle);
-  background:color-mix(in srgb,var(--fy-surface-glass) 82%,transparent)}
-.fy-mp-legacy-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,#8b95a5);margin-bottom:4px}
-
-/* ── 深色主题局部光学深度微调 ── */
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .fy-ma-atlas-wrap{
-  background:radial-gradient(ellipse 74% 80% at 50% 42%,rgba(34,211,238,.11),rgba(17,22,33,.72) 78%)}}
-html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
-  background:radial-gradient(ellipse 74% 80% at 50% 42%,rgba(34,211,238,.11),rgba(17,22,33,.72) 78%)}
-
-/* ── 窄屏适配（严格保留 client-memory.mjs 断言的 3 条压缩规则）── */
-@media (max-width:640px){
-  .fy-mp-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}
-  .fy-mp-tab{flex:0 0 auto}
-  .fy-mp-head{align-items:flex-start;padding:10px 11px}
-  .fy-mp-head .fy-btn{margin-left:0}
-  .fy-mp-item{flex-wrap:wrap}
-  .fy-mp-text{white-space:normal;overflow:visible;overflow-wrap:anywhere}
-  .fy-mp-meta{margin-left:0}
-  .fy-mp-drawer{position:static;width:auto;max-height:none;margin-top:12px;box-shadow:none}
-  .fy-mp-trace-story{margin-left:14px}
-  .fy-mp-trace-story::before{left:-26px}
-  .fy-mp-trace-story::after{left:-18px;width:17px}
-  .fy-mp-trace-topic,.fy-mp-trace-fact,.fy-mp-trace-alarm{margin-left:28px}
-  .fy-mp-trace-topic::before,.fy-mp-trace-fact::before,.fy-mp-trace-alarm::before{left:-40px}
-  .fy-mp-trace-topic::after,.fy-mp-trace-fact::after,.fy-mp-trace-alarm::after{left:-32px;width:31px}
-  .fy-mp-tree-children{margin-left:10px;padding-left:10px}
-  .fy-mp-tree-children>.fy-ma-tree>.fy-ma-tree-node::before{left:-10px;width:8px}
-  .fy-mp-tree-children>.fy-ma-tree>.fy-ma-tree-node::after{left:-13px}
-}
+@media (max-width:640px){${CSS_MEMORY_NARROW}}
+@container fy-mem (max-width:640px){${CSS_MEMORY_NARROW}}
 `;
 
 		// ── 样式聚合（useStyles 唯一归属保留在 20-primitives.js）──
@@ -2019,18 +2326,155 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 					: null);
 		}
 
+		// ── 定制几何图标（零外部依赖，替换通用齿轮，适配会话页与设置页侧边栏）──────
+		function KoiIcon(props) {
+			const size = (props && props.size) || 18;
+			const cls = props && props.className ? props.className : undefined;
+			return h("svg", {
+				width: size, height: size, viewBox: "0 0 24 24", fill: "none",
+				stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round",
+				className: cls, "aria-hidden": "true",
+			},
+				h("path", { d: "M 5 12 C 7.5 6.8 14 6.5 18.8 12 C 14 17.5 7.5 17.2 5 12 Z" }),
+				h("path", { d: "M 5 12 L 2.2 8.4 M 5 12 L 2.2 15.6" }),
+				h("path", { d: "M 11.4 8.2 Q 13.6 5.2 16 6.4" }),
+				h("path", { d: "M 11.2 15.6 Q 13 18.2 15.2 17.3" }),
+				h("circle", { cx: 14.8, cy: 11.3, r: 1.05, fill: "currentColor", stroke: "none" }));
+		}
+
+		function GalaxyIcon(props) {
+			const size = (props && props.size) || 18;
+			const cls = props && props.className ? props.className : undefined;
+			return h("svg", {
+				width: size, height: size, viewBox: "0 0 24 24", fill: "none",
+				stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round",
+				className: cls, "aria-hidden": "true",
+			},
+				h("circle", { cx: 12, cy: 12, r: 2.4, fill: "currentColor", stroke: "none" }),
+				h("ellipse", { cx: 12, cy: 12, rx: 9.2, ry: 4.1, transform: "rotate(-28 12 12)" }),
+				h("ellipse", { cx: 12, cy: 12, rx: 9.2, ry: 4.1, transform: "rotate(32 12 12)", opacity: 0.55 }),
+				h("circle", { cx: 18.2, cy: 7.4, r: 1.2, fill: "currentColor", stroke: "none" }),
+				h("circle", { cx: 5.8, cy: 16.4, r: 1.0, fill: "currentColor", stroke: "none" }));
+		}
+
+		function ArrowUpRightIcon(props) {
+			const size = (props && props.size) || 14;
+			return h("svg", {
+				width: size, height: size, viewBox: "0 0 16 16", fill: "none",
+				stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round",
+				"aria-hidden": "true",
+			},
+				h("path", { d: "M 5 11 L 11 5" }),
+				h("path", { d: "M 6 5 L 11 5 L 11 10" }));
+		}
+
+		function ChannelGlyph(props) {
+			const ch = String((props && props.channel) || "");
+			const size = (props && props.size) || 14;
+			const common = {
+				width: size, height: size, viewBox: "0 0 16 16", fill: "none",
+				stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round",
+				className: "fy-ch-glyph", "aria-hidden": "true",
+			};
+			if (ch === "bilibili") {
+				return h("svg", common,
+					h("rect", { x: 2, y: 4.5, width: 12, height: 9, rx: 2.2 }),
+					h("path", { d: "M 5.5 2.3 L 7 4.5 M 10.5 2.3 L 9 4.5 M 6 8.3 L 6 9.8 M 10 8.3 L 10 9.8" }));
+			}
+			if (ch === "douyin") {
+				return h("svg", common,
+					h("path", { d: "M 9.6 2.5 L 9.6 10.4 A 2.6 2.6 0 1 1 7 7.8" }),
+					h("path", { d: "M 9.6 3.2 C 10.6 4.8 11.9 5.5 13.4 5.7" }));
+			}
+			if (ch === "qq") {
+				return h("svg", common,
+					h("circle", { cx: 8, cy: 6.8, r: 3.6 }),
+					h("path", { d: "M 4.2 13.4 C 4.8 10.8 11.2 10.8 11.8 13.4" }));
+			}
+			if (ch === "wechat") {
+				return h("svg", common,
+					h("path", { d: "M 6.5 3.2 C 3.8 3.2 2 5 2 7.2 C 2 8.5 2.7 9.6 3.9 10.3 L 3.3 12.2 L 5.4 11.1 C 5.8 11.2 6.1 11.2 6.5 11.2" }),
+					h("ellipse", { cx: 10.4, cy: 9.8, rx: 3.6, ry: 2.9 }));
+			}
+			if (ch === "esp32") {
+				return h("svg", common,
+					h("rect", { x: 4.5, y: 4.5, width: 7, height: 7, rx: 1.5 }),
+					h("path", { d: "M 6.5 2 L 6.5 4.5 M 9.5 2 L 9.5 4.5 M 6.5 11.5 L 6.5 14 M 9.5 11.5 L 9.5 14 M 2 6.5 L 4.5 6.5 M 2 9.5 L 4.5 9.5 M 11.5 6.5 L 14 6.5 M 11.5 9.5 L 14 9.5" }));
+			}
+			return null;
+		}
+
+		// ===== ProbabilitySlider =====
+		// 0–1 触感弹簧滑条 + 百分比胶囊 + 精确数值输入（完整兼容键盘与失焦保存）
+		function ProbabilitySlider(props) {
+			const rawNum = Number(props.value);
+			const clamped = Number.isFinite(rawNum) ? Math.max(0, Math.min(1, rawNum)) : 0;
+			const pct = Math.round(clamped * 100);
+			const commit = (v) => {
+				if (props.onCommit) props.onCommit({ target: { value: v } });
+			};
+			return h("div", { className: "fy-prob" },
+				h("div", { className: "fy-range-wrap" },
+					h("input", {
+						type: "range",
+						className: "fy-range",
+						min: 0, max: 1, step: 0.05,
+						value: clamped,
+						"aria-label": (props.label || "概率") + "滑条",
+						style: { "--pct": pct + "%" },
+						onChange: (e) => { if (props.onChange) props.onChange(e); },
+						onPointerUp: (e) => commit(e.target.value),
+						onKeyUp: (e) => {
+							if (e && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End")) {
+								commit(e.target.value);
+							}
+						},
+						onBlur: (e) => commit(e.target.value),
+					})),
+				h("span", { className: "fy-range-val" }, pct + "%"),
+				h("input", {
+					id: props.id,
+					type: "number",
+					min: 0, max: 1, step: 0.05,
+					className: props.inputClassName || "fy-input fy-w-xs",
+					value: props.value,
+					onChange: props.onChange,
+					onBlur: props.onCommit,
+				}));
+		}
+
 		// ===== Segmented =====
-		// options: [{value,label,danger?}]；danger 选项选中时红底
+		// options: [{value,label,danger?}]；零 Hook 物理滑动光学滑块（真实浏览器经 ref 回调写 --seg-x/--seg-w，无 DOM 度量时无缝退化为实底选中态）
 		function Segmented(props) {
+			const opts = props.options || [];
+			const activeOpt = opts.find((o) => o.value === props.value) || null;
+			const syncThumb = (el) => {
+				if (!el || !el.parentNode || typeof el.offsetWidth !== "number" || el.offsetWidth <= 0) return;
+				if (el.parentNode.style && typeof el.parentNode.style.setProperty === "function") {
+					el.parentNode.style.setProperty("--seg-x", el.offsetLeft + "px");
+					el.parentNode.style.setProperty("--seg-w", el.offsetWidth + "px");
+				}
+				if (el.parentNode.classList && typeof el.parentNode.classList.add === "function") {
+					el.parentNode.classList.add("has-thumb");
+				}
+			};
 			return h("div", { className: "fy-seg", role: "radiogroup" },
-				(props.options || []).map((o) => h("button", {
-					key: String(o.value),
-					type: "button",
-					role: "radio",
-					"aria-checked": props.value === o.value ? "true" : "false",
-					className: "fy-seg-opt" + (props.value === o.value ? " on" : "") + (o.danger ? " danger" : ""),
-					onClick: () => props.onChange(o.value),
-				}, o.label)));
+				h("span", {
+					className: "fy-seg-thumb" + (activeOpt && activeOpt.danger ? " danger" : ""),
+					"aria-hidden": "true",
+				}),
+				opts.map((o) => {
+					const isOn = props.value === o.value;
+					return h("button", {
+						key: String(o.value),
+						ref: isOn ? syncThumb : undefined,
+						type: "button",
+						role: "radio",
+						"aria-checked": isOn ? "true" : "false",
+						className: "fy-seg-opt" + (isOn ? " on" : "") + (o.danger ? " danger" : ""),
+						onClick: () => props.onChange(o.value),
+					}, o.label);
+				}));
 		}
 
 		// ===== StatusDot =====
@@ -2053,8 +2497,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 		}
 
 		// ===== ChannelCard =====
-		// 卡头 = 名称 + StatusDot ｜ 右侧：启用开关槽(toggle) + 主动作槽(action)；root 带 id 供状态条锚点滚动；无 hint/footer 槽
-		// stateTitle（可选）= 状态点的具体原因（如「未运行」）：只进可聚焦气泡，不额外显示文字
+		// 卡头 = 几何图标 + 名称 + StatusDot ｜ 右侧：启用开关槽(toggle) + 主动作槽(action)；root 带 id/data-channel/data-enabled
 		function ChannelCard(props) {
 			const attrs = Object.assign({
 				className: "fy-card fy-channel",
@@ -2062,9 +2505,13 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				"data-wb-group": props.wbGroup || "channels",
 				"data-bento": props.bento || "half",
 			}, spotlightProps());
+			if (props.channel) attrs["data-channel"] = props.channel;
+			if (props.enabled !== undefined) attrs["data-enabled"] = props.enabled ? "true" : "false";
 			return h("section", attrs,
 				h("div", { className: "fy-card-head" },
-					h("div", { className: "fy-card-title" }, props.title,
+					h("div", { className: "fy-card-title" },
+						props.channel ? h(ChannelGlyph, { channel: props.channel }) : null,
+						props.title,
 						props.state ? h(StatusDot, { state: props.state, tip: props.stateTitle, tipId: props.id ? props.id + "-state-tip" : undefined }) : null),
 					props.toggle
 						? h("div", { className: "fy-card-act" }, props.toggle, props.action || null)
@@ -2073,12 +2520,12 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 		}
 
 		// ===== DangerZone =====
-		// 折叠头显示 summary（调用方传字符串，如"已开 2 项"）；内容始终挂在树里，仅 display 切换
+		// 折叠头显示 summary（调用方传字符串）；内容始终挂在树里，仅 display 切换；active=true 时左轨脉冲警示
 		function DangerZone(props) {
 			const [open, setOpen] = useState(!!props.defaultOpen);
 			const bodyId = useRef("");
 			if (!bodyId.current) bodyId.current = "fy-zone-" + (++__uidSeq);
-			return h("div", { className: "fy-zone" },
+			return h("div", { className: "fy-zone", "data-active": props.active ? "true" : undefined },
 				h("button", { type: "button", className: "fy-zone-head", "aria-expanded": open ? "true" : "false", "aria-controls": bodyId.current, onClick: () => setOpen(!open) },
 					h("span", null, (open ? "▾ " : "▸ ") + props.title),
 					props.summary ? h("span", { className: "fy-zone-summary" }, props.summary) : null),
@@ -2182,6 +2629,11 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 		__test.DangerZone = DangerZone;
 		__test.FreeBrowse = FreeBrowse;
 		__test.useSave = useSave;
+		__test.KoiIcon = KoiIcon;
+		__test.GalaxyIcon = GalaxyIcon;
+		__test.ArrowUpRightIcon = ArrowUpRightIcon;
+		__test.ChannelGlyph = ChannelGlyph;
+		__test.ProbabilitySlider = ProbabilitySlider;
 
 		// ===== CommandPalette (T02) =====
 		// 全局 Ctrl+K / ⌘K 瞬时命令舱：纯函数检索排序 + 无障碍光学玻璃模态面板。
@@ -2844,7 +3296,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 
 		// ── ESP32 第五通道卡片（T24）──────────────────────────────────────────
 		// 数据源：GET /dsh-feiyu/api/esp32/status（T23 host.status()）
-		//         GET /dsh-feiyu/api/esp32/log?device=&limit=（T23 host.log()）
+		// 对话记录与耗时指标（/esp32/log）属运行时观察，已迁到「大肥鱼 · 世界」的 ESP32 语音舱；设置页只管配置与诊断。
 		// 安全：token 只以「已配置 / 未配置」的状态点气泡呈现，绝不把明文渲染进 DOM。
 		const relTime = (ts) => {
 			const n = Number(ts);
@@ -2856,11 +3308,6 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			if (sec < 86400) return Math.round(sec / 3600) + " 小时前";
 			return Math.round(sec / 86400) + " 天前";
 		};
-
-		const LATENCY_FIELDS = [
-			["vadMs", "VAD"], ["asrMs", "ASR"], ["llmFirstMs", "LLM首字"],
-			["ttsFirstMs", "TTS首帧"], ["totalMs", "总耗时"],
-		];
 
 		// ── ESP32 云端 ASR / TTS 配置（动态表单，来源 GET /esp32/providers）──
 		const PROV_KIND_LABEL = { asr: "语音识别（ASR）", tts: "语音合成（TTS）" };
@@ -3022,8 +3469,10 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				err ? h("div", { className: "fy-notice err", role: "alert" }, "云端 ASR/TTS 配置读取失败：" + err) : null,
 				data ? h(Field, { label: "生效 provider" }, h("span", { className: "fy-mono" }, pd.text)) : null,
 				pd.warn ? h("div", { className: "fy-notice err", role: "status" }, pd.warn) : null,
-				renderKind("asr"),
-				renderKind("tts"));
+				// 桌面端（>=820px）ASR / TTS 并排两列，窄屏自然落回单列
+				data ? h("div", { className: "fy-prov-cols" },
+					renderKind("asr"),
+					renderKind("tts")) : null);
 		}
 
 		// 状态点取值：off < warn < ok，两个来源（状态接口 / 自检结果）取更差的
@@ -3041,7 +3490,6 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 
 		function Esp32Card(props) {
 			const [st, setSt] = useState(null);
-			const [rows, setRows] = useState([]);
 			const [err, setErr] = useState("");
 			const [busy, setBusy] = useState(false);
 			const [copied, setCopied] = useState(false);
@@ -3064,15 +3512,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				setBusy(true);
 				setErr("");
 				try {
-					const s = await apiRetry("/esp32/status");
-					setSt(s);
-					const first = (s.devices || [])[0];
-					if (first && first.deviceId) {
-						const l = await apiRetry("/esp32/log?device=" + encodeURIComponent(first.deviceId) + "&limit=20");
-						setRows(Array.isArray(l.rows) ? l.rows : []);
-					} else {
-						setRows([]);
-					}
+					setSt(await apiRetry("/esp32/status"));
 				} catch (e) {
 					setErr(String((e && e.message) || e));
 				} finally {
@@ -3201,13 +3641,6 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			const devices = (st && st.devices) || [];
 			const tokenSet = !!(st && st.tokenSet);
 			const lastError = st && st.lastError;
-			// 最近一条带 latency 的日志行（T22 管线写入 meta.latency）
-			let latency = null;
-			for (let i = rows.length - 1; i >= 0; i--) {
-				const m = rows[i] && rows[i].meta;
-				if (m && m.latency && typeof m.latency === "object") { latency = m.latency; break; }
-			}
-
 			// 状态点：通道/网关/Token/ASR 的合并结论，自检失败时再降一级
 			const baseState = !st ? null
 				: !(st.enabled && st.running) ? "off"
@@ -3258,6 +3691,8 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			return h(ChannelCard, {
 				id: "fy-esp32",
 				title: "小智 ESP32 通道",
+				channel: "esp32",
+				enabled: props.enabled,
 				wbGroup: "channels",
 				bento: "full",
 				state: state || undefined,
@@ -3359,21 +3794,6 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 							}, "加入白名单") : null);
 					})),
 
-				// 耗时指标
-				latency ? h("div", { className: "fy-stats", style: { marginTop: 10 } },
-					LATENCY_FIELDS.filter(([k]) => latency[k] != null).map(([k, label]) =>
-						h("div", { className: "fy-chip", key: k }, label + " ", h("b", null, latency[k] + "ms")))) : null,
-
-				// 对话气泡
-				h("div", { className: "fy-esp32-sec", style: { marginTop: 10 } }, "最近对话"),
-				rows.length ? h("div", { className: "fy-mem" },
-					rows.slice().reverse().map((r, i) => h("div", {
-						className: "fy-bubble " + (r.role === "assistant" ? "assistant" : r.role === "user" ? "user" : ""),
-						key: i,
-					},
-						h("b", null, r.role === "assistant" ? "她" : r.role === "user" ? "用户" : (r.role || "系统")),
-						short(r.text, 200)))) : null,
-
 				// 最近错误（后端已脱敏）
 				lastError ? h("div", { className: "fy-notice err", role: "alert", style: { marginTop: 10 } }, "最近错误：" + lastError) : null);
 		}
@@ -3389,6 +3809,8 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 		// ===== StatusBar =====
 		// 单行状态条（置顶）：5 个通道状态点（取自 deriveConnections，点击滚到对应通道卡）｜ 右端：干跑总闸 演练|真发 + 体检。
 		// 体检明细（fy-check）紧贴状态条下方。原「运行状态」卡的其余统计压成状态条的 title 提示。
+		// 点状态点优先走 props.onJump(anchorId)：由面板负责先把分类坞切回「全部」再滚动 + 脉冲高亮
+		// （否则按分类过滤时目标卡是 display:none，点了没反应）；没传 onJump 才退回直接 scrollIntoView。
 		const CHANNEL_ANCHORS = { bilibili: "fy-ch-bili", douyin: "fy-ch-douyin", qq: "fy-qq", wechat: "fy-wechat", esp32: "fy-esp32" };
 		const BAR_LABELS = { esp32: "小智ESP32" };
 		function StatusBar(props) {
@@ -3405,7 +3827,11 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 					+ " · 唱歌音色 " + (status.rvcVoice || "未训（RVC）")
 				: undefined;
 			const jump = (id) => {
-				const el = document.getElementById(CHANNEL_ANCHORS[id]);
+				const anchor = CHANNEL_ANCHORS[id];
+				if (!anchor) return;
+				if (typeof props.onJump === "function") { props.onJump(anchor); return; }
+				if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+				const el = document.getElementById(anchor);
 				if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
 			};
 
@@ -3437,11 +3863,29 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 						it.detail ? h("span", { className: "fy-tag", style: { marginLeft: 6 } }, short(it.detail, 60)) : null))) : null);
 		}
 
+		// 测试注册表（见 00-shell.js）。
+		__test.StatusBar = StatusBar;
+		__test.CHANNEL_ANCHORS = CHANNEL_ANCHORS;
+
 		// ===== GeneralCards =====
 		// part: "base"（主人、大脑、音色）| "persona"（角色设定）。两段分处面板不同位置，所以拆成两个 part。
+
+		// 角色设定的编辑遥测：字数 = 非空白字符（按码点数，CJK / emoji 都算一个）；行数 = 文本行数（末尾换行不算多一行）。
+		function personaStats(text) {
+			const s = String(text == null ? "" : text);
+			if (!s) return { chars: 0, lines: 0 };
+			return {
+				chars: Array.from(s.replace(/\s+/g, "")).length,
+				lines: s.replace(/\r?\n$/, "").split(/\r?\n/).length,
+			};
+		}
+
 		function GeneralCards(props) {
 			const { cfg, draft, setDraft, voices, busy, setBusy, save, flash, saveLlmKey, testVoice, persona, setPersona, savePersona } = props;
 			const { commitProps } = useSave({ save: save });
+			// 角色设定的「已保存基线」：首次读到非空文本（或父级传入 personaSaved）时定下，保存成功后前移；
+			// 与当前文本不同就亮「未保存」琥珀点。基线只用来提示，不拦截保存按钮。
+			const savedPersona = useRef(null);
 			const trim = (v) => String(v == null ? "" : v).trim();
 			const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
 			// 输入框 id：由配置路径派生，稳定且可读；Field 的 <label for> 与控件共用它
@@ -3457,14 +3901,40 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				};
 			};
 
+			// 0–1 概率：触感滑条 + 精确数值框共用同一个 id / draft 键 / 失焦保存（clamp01），键盘与旧数值框路径完全一致
+			const probSlider = (draftKey, path, label, msg) => {
+				const cp = commitProps(path, msg, { className: "fy-input fy-w-xs", parse: clamp01 });
+				return h(ProbabilitySlider, {
+					id: fieldId(path), label: label, value: draft[draftKey],
+					onChange: (e) => setDraft(Object.assign({}, draft, { [draftKey]: e.target.value })),
+					onCommit: cp.onBlur, inputClassName: cp.className,
+				});
+			};
+
 			if (props.part === "persona") {
+				const text = typeof persona === "string" ? persona : "";
+				if (savedPersona.current === null) {
+					if (typeof props.personaSaved === "string") savedPersona.current = props.personaSaved;
+					else if (text) savedPersona.current = text;
+				}
+				const dirty = text !== (savedPersona.current === null ? "" : savedPersona.current);
+				const stats = personaStats(text);
+				const onSavePersona = async () => {
+					if (typeof savePersona !== "function") return;
+					const r = await savePersona();
+					if (r !== false) savedPersona.current = text;   // 保存失败（返回 false）时基线不动，未保存点继续亮
+				};
 				return h(Card, {
 					id: "fy-card-persona",
 					title: "角色设定",
 					wbGroup: "core",
 					bento: "full",
-					extra: h("button", { className: "fy-btn primary", disabled: busy === "persona", onClick: savePersona },
-						busy === "persona" ? "保存中…" : "保存角色设定"),
+					extra: h("div", { className: "fy-persona-act" },
+						h("span", { className: "fy-persona-count", "data-dirty": dirty ? "true" : undefined },
+							dirty ? h("i", { className: "fy-persona-dirty", role: "img", "aria-label": "有未保存的修改", title: "有未保存的修改" }) : null,
+							stats.chars + " 字 · " + stats.lines + " 行"),
+						h("button", { className: "fy-btn primary", disabled: busy === "persona", onClick: onSavePersona },
+							busy === "persona" ? "保存中…" : "保存角色设定")),
 				},
 					h("textarea", {
 						className: "fy-input",
@@ -3533,17 +4003,9 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 						h("button", {
 							className: "fy-btn", disabled: busy === "voice",
 							onClick: testVoice,
-						}, busy === "voice" ? "合成中…" : "试听")),
-					h(Field, { label: "语音概率", suffix: "0–1", htmlFor: fieldId("qq.voice_chance") },
-						h("input", Object.assign({
-							id: fieldId("qq.voice_chance"),
-							type: "number", min: 0, max: 1, step: 0.05,
-							value: draft.voiceChance,
-							onChange: (e) => setDraft(Object.assign({}, draft, { voiceChance: e.target.value })),
-						}, commitProps("qq.voice_chance", "语音概率已保存", { className: "fy-input fy-w-sm", parse: clamp01 })))),
-					h(Field, { label: "音色工坊" },
+						}, busy === "voice" ? "合成中…" : "试听"),
 						h("button", {
-							className: "fy-btn", disabled: busy === "voiceall",
+							className: "fy-btn fy-btn-compact", disabled: busy === "voiceall",
 							onClick: async () => {
 								setBusy("voiceall");
 								try {
@@ -3553,15 +4015,12 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 								finally { setBusy(""); }
 							},
 						}, busy === "voiceall" ? "试听中…" : "全部试听")),
+					h(Field, { label: "语音概率", suffix: "0–1", htmlFor: fieldId("qq.voice_chance") },
+						probSlider("voiceChance", "qq.voice_chance", "语音概率", "语音概率已保存")),
 
 					h("div", { className: "fy-general-group" }, "表情包"),
 					h(Field, { label: "表情包概率", suffix: "0–1", htmlFor: fieldId("qq.stickerChance") },
-						h("input", Object.assign({
-							id: fieldId("qq.stickerChance"),
-							type: "number", min: 0, max: 1, step: 0.05,
-							value: draft.stickerChance,
-							onChange: (e) => setDraft(Object.assign({}, draft, { stickerChance: e.target.value })),
-						}, commitProps("qq.stickerChance", "表情包概率已保存", { className: "fy-input fy-w-sm", parse: clamp01 })))),
+						probSlider("stickerChance", "qq.stickerChance", "表情包概率", "表情包概率已保存")),
 					h(Field, { label: "AI 表情包" },
 						h(Toggle, {
 							on: draft.aiSticker,
@@ -3577,828 +4036,225 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 
 		// 测试注册表（见 00-shell.js）。
 		__test.GeneralCards = GeneralCards;
+		__test.personaStats = personaStats;
 
-		// ===== MemoryPage =====
-		// 八层记忆只读页：页内顶部 tab（时间线 / 日故事 / 月记 / 话题 / 联想 / 复习 / 梦 / 闹钟）。
-		// 数据每个 tab 首次进入才拉；空态说「还没有记录」，加载是骨架行，失败留在行内并可重试。
-		const MEM_TABS = [
-			{ id: "timeline", label: "时间线" },
-			{ id: "story", label: "日故事" },
-			{ id: "journal", label: "月记" },
-			{ id: "topics", label: "话题" },
-			{ id: "links", label: "联想", tip: "联想：话题之间的父子关系" },
-			{ id: "review", label: "复习" },
-			{ id: "dream", label: "梦" },
-			{ id: "alarms", label: "闹钟" },
+		// ===== MemoryPage (记忆宇宙) =====
+		// 会话侧栏主画布整页：全视口星海 + 时光胶片 + 自我与提醒，三镜头光学切换，顶部悬浮观测 HUD。
+		// 数据按镜头懒加载（见 80-memory/00-memory-data.js），演示星海纯内存、零写盘。
+
+		const MEM_LENSES = [
+			{ id: "galaxy", label: "星海视图", key: "1" },
+			{ id: "chronicle", label: "时光胶片", key: "2" },
+			{ id: "self", label: "自我与提醒", key: "3" },
 		];
+		const MEM_MODE_LABEL = { live: "实时", shadow: "影子模式", off: "关闭" };
+		const MEM_SHADOW_TIP = "影子模式：记忆照常写入，但还不参与对话；切到实时后才用于回忆。";
 
-		function memorySpec(tab, day, month) {
-			switch (tab) {
-				case "story": return { key: "story:" + day, view: "story", params: { day: day } };
-				case "journal": return { key: "journal:" + month, view: "journal", params: { month: month, lines: 40 } };
-				case "topics": return { key: "topics", view: "topics", params: { limit: 50 } };
-				case "links": return { key: "links", view: "topics", params: { depth: 3, limit: 200 } };
-				case "review": return { key: "review", view: "review", params: { state: "all" } };
-				case "dream": return { key: "dream", view: "dream", params: { limit: 30 } };
-				case "alarms": return { key: "alarms", view: "alarms", params: {} };
-				default: return { key: "timeline", view: "timeline", params: { limit: 100 } };
-			}
+		function memToastResult(notice, res, okText) {
+			if (!res) return res;
+			if (res.demo) notice(res.notice || MEM_DEMO_NOTICE, "demo");
+			else if (res.ok && okText) notice(okText, "ok");
+			else if (!res.ok && res.error) notice(res.error, "err");
+			return res;
 		}
 
-		const MEM_SCOPE = { private: "私聊", group: "群聊", public: "公开" };
-		const MEM_ALARM_STATE = {
-			pending: "等待", fired: "已响", missed: "错过", done: "完成", acked: "已确认",
-			cancelled: "取消", canceled: "取消", expired: "过期", dismissed: "忽略", closed: "关闭",
-		};
-		const MEM_DREAM_KIND = { replay: "重放", extract: "提炼", reorganize: "整理", forget: "遗忘", narrate: "自述" };
-		const MEM_TRACE = { raw: "原文", ep: "情景", story: "故事", topic: "话题", fact: "事实", alarm: "闹钟" };
-		const MEM_ATLAS_TONES = ["cyan", "blue", "emerald", "indigo"];
-		const memTraceLevel = (kind) => kind === "raw" ? ""
-			: kind === "ep" ? " fy-mp-trace-ep"
-				: kind === "story" ? " fy-mp-trace-story" : " fy-mp-trace-topic";
+		function MemoryPage() {
+			const U = useMemUniverse();
+			const [lens, setLens] = useState("galaxy");
+			const [visited, setVisited] = useState({ galaxy: true });
+			const [field, setField] = useState("constellation");
+			const [query, setQuery] = useState("");
+			const [inspectId, setInspectId] = useState("");
+			const [flyTo, setFlyTo] = useState(null);
+			const [focusDay, setFocusDay] = useState(null);
+			const [toast, setToast] = useState(null);
+			const searchRef = useRef(null);
+			const toastTimer = useRef(0);
+			const liveRef = useRef({});
 
-		const memTopicKey = (node, idx) => String((node && (node.id || node.name)) || ("t-" + idx));
+			const nodeIndex = {};
+			for (const n of U.nodes) nodeIndex[n.id] = n;
+			const hasNode = (id) => !!nodeIndex[String(id)];
 
-		const memThreadTitle = (thread, i) => {
-			for (const key of ["title", "name", "topic", "label"]) {
-				const v = thread && thread[key];
-				if (typeof v === "string" && v.trim()) return v;
-			}
-			return "第" + (i + 1) + "段";
-		};
-		const memEpIds = (value) => {
-			if (Array.isArray(value)) return value.map(String);
-			if (value === undefined || value === null || value === "") return [];
-			return [String(value)];
-		};
+			useEffect(() => () => { clearTimeout(toastTimer.current); }, []);
+			useEffect(() => { U.ensure(["galaxy", "overview"]); }, [U.demo]);
 
-		// 艾宾浩斯记忆强度映射（0~100% 与高/中/低语义分级）
-		function memStrengthTier(strength) {
-			const pct = Math.round(clampNum(Number(strength || 0) * 100, 0, 100));
-			const tier = pct >= 75 ? "high" : pct >= 40 ? "mid" : "low";
-			return { pct: pct, tier: tier };
-		}
-
-		// 确定性径向话题星图排布（零随机，保证截图与测试逐字节可复现）
-		function memAtlasLayout(topics, width, height) {
-			const w = Number(width) > 0 ? Number(width) : 460;
-			const h = Number(height) > 0 ? Number(height) : 176;
-			const src = Array.isArray(topics) ? topics : [];
-			const cx = Math.round(w / 2);
-			const cy = Math.round(h / 2);
-			if (!src.length) return { width: w, height: h, cx: cx, cy: cy, nodes: [], edges: [] };
-
-			const ranked = src
-				.map((item, idx) => ({
-					idx: idx,
-					id: memTopicKey(item, idx),
-					name: String((item && (item.name || item.id)) || "?"),
-					epCount: Math.max(0, Number(item && item.epCount) || 0),
-					weight: Math.max(0, Number(item && item.weight) || 0),
-					kw: Array.isArray(item && item.kw) ? item.kw.map(String).filter(Boolean) : [],
-				}))
-				.sort((a, b) => (b.epCount - a.epCount) || (b.weight - a.weight) || (a.idx - b.idx))
-				.slice(0, 14);
-
-			let maxEp = 1;
-			for (const item of ranked) {
-				if (item.epCount > maxEp) maxEp = item.epCount;
-			}
-
-			const n = ranked.length;
-			const nodes = [];
-			for (let i = 0; i < n; i++) {
-				const item = ranked[i];
-				const ratio = maxEp > 0 ? clampNum(item.epCount / maxEp, 0, 1) : 0.5;
-				const r = Math.round((n === 1 ? 13 : lerpNum(6.5, 14.5, Math.sqrt(ratio))) * 10) / 10;
-				let x = cx;
-				let y = cy;
-				if (n === 1) {
-					x = cx;
-					y = cy - 6;
-				} else if (n === 2) {
-					const dx = Math.round(w * 0.215);
-					const dy = Math.round(h * 0.09);
-					x = i === 0 ? cx - dx : cx + dx;
-					y = i === 0 ? cy - dy : cy + dy;
-				} else {
-					const innerCount = Math.min(5, Math.ceil(n * 0.44));
-					const isInner = i < innerCount;
-					const ringCount = isInner ? innerCount : (n - innerCount);
-					const pos = isInner ? i : (i - innerCount);
-					const phase = isInner ? -0.45 : (-0.45 + Math.PI / Math.max(1, ringCount));
-					const angle = phase + (Math.PI * 2 * pos) / Math.max(1, ringCount);
-					const rx = isInner ? w * 0.205 : w * 0.39;
-					const ry = isInner ? h * 0.24 : h * 0.365;
-					x = Math.round(clampNum(cx + Math.cos(angle) * rx, 44, w - 44));
-					y = Math.round(clampNum(cy + Math.sin(angle) * ry, 28, h - 30));
-				}
-				nodes.push({
-					id: item.id,
-					name: item.name,
-					label: short(item.name, 7),
-					epCount: item.epCount,
-					weight: item.weight,
-					kw: item.kw,
-					x: x,
-					y: y,
-					r: r,
-					tone: MEM_ATLAS_TONES[i % MEM_ATLAS_TONES.length],
-				});
-			}
-
-			const edges = [];
-			const seen = new Set();
-			const addEdge = (a, b, shared) => {
-				const k = a.id < b.id ? a.id + "::" + b.id : b.id + "::" + a.id;
-				if (seen.has(k)) return;
-				seen.add(k);
-				edges.push({ key: k, from: a.id, to: b.id, x1: a.x, y1: a.y, x2: b.x, y2: b.y, shared: !!shared });
-			};
-			for (let i = 0; i < nodes.length; i++) {
-				if (!nodes[i].kw.length) continue;
-				const kwSet = new Set(nodes[i].kw);
-				for (let j = i + 1; j < nodes.length; j++) {
-					if (nodes[j].kw.some((k) => kwSet.has(k))) addEdge(nodes[i], nodes[j], true);
-				}
-			}
-			for (let i = 0; i < nodes.length; i++) {
-				if (nodes.length === 2 && i === 0) addEdge(nodes[0], nodes[1], false);
-				else if (nodes.length >= 3) addEdge(nodes[i], nodes[(i + 1) % nodes.length], false);
-			}
-
-			return { width: w, height: h, cx: cx, cy: cy, nodes: nodes, edges: edges };
-		}
-
-		// 找到故事里引用该情景的 bullet（用于 drawer 里「故事」这一跳）
-		function storyBulletsFor(story, epId) {
-			const out = [];
-			const want = String(epId || "");
-			const seen = new Set();
-			const walk = (node, thread, depth) => {
-				if (!node || depth > 8 || out.length > 30) return;
-				if (Array.isArray(node)) { for (const item of node) walk(item, thread, depth + 1); return; }
-				if (typeof node !== "object") return;
-				const ids = [].concat(memEpIds(node.epIds), memEpIds(node.epId));
-				const text = node.text || node.quote;
-				if (ids.includes(want) && typeof text === "string" && text.trim() && !seen.has(text)) {
-					seen.add(text);
-					out.push({ text: text, thread: thread, epIds: ids });
-					return;
-				}
-				const nextThread = typeof node.title === "string" ? node.title : thread;
-				for (const value of Object.values(node)) {
-					if (value && typeof value === "object") walk(value, nextThread, depth + 1);
-				}
-			};
-			walk(story && story.threads, "", 0);
-			return out;
-		}
-
-		function MemSkeleton() {
-			return h("div", { className: "fy-mp-skel", "aria-label": "读取中" }, h("i"), h("i"), h("i"));
-		}
-
-		function MemState(props) {
-			const entry = props.entry;
-			if (!entry || entry.status === "loading") return h(MemSkeleton);
-			if (entry.status === "error") {
-				return h("div", { className: "fy-notice err" },
-					"读取失败：" + entry.error + " ",
-					h("button", { type: "button", className: "fy-btn", onClick: props.onRetry }, "重试"));
-			}
-			const data = entry.data;
-			if (props.empty && props.empty(data)) return h("div", { className: "fy-mp-empty" }, "还没有记录");
-			return props.render(data);
-		}
-
-		function MemDay(props) {
-			const [open, setOpen] = useState(!!props.defaultOpen);
-			const items = (props.day && props.day.items) || [];
-			const groups = [];
-			const index = {};
-			for (const item of items) {
-				const name = item.storyThread || "未入故事";
-				if (!(name in index)) { index[name] = groups.length; groups.push({ name: name, items: [] }); }
-				groups[index[name]].items.push(item);
-			}
-			return h("div", Object.assign({ className: "fy-mp-day", "data-open": open ? "1" : "0" }, spotlightProps()),
-				h("button", {
-					type: "button", className: "fy-mp-day-head", "aria-expanded": open ? "true" : "false",
-					onClick: () => setOpen(!open),
-				},
-					h("b", null, String((props.day && props.day.day) || "")),
-					props.day && props.day.title && props.day.title !== props.day.day
-						? h("span", { className: "fy-mp-sub" }, props.day.title) : null,
-					h("span", { className: "fy-mp-day-count" },
-						(props.day && props.day.count != null ? props.day.count : items.length) + " 条")),
-				h("div", { className: "fy-mp-day-body", style: { display: open ? "block" : "none" } },
-					groups.map((group) => h("div", { className: "fy-mp-thread", key: group.name },
-						h("div", { className: "fy-mp-thread-title" }, group.name),
-						group.items.map((item, i) => h("button", {
-							type: "button", className: "fy-mp-item", "data-scope": item.scope || "private", key: item.id || i,
-							onClick: () => props.onOpen(item.id),
-						},
-							h("span", { className: "fy-mp-time" }, clockOf(item.at)),
-							h("span", { className: "fy-mp-who" }, (item.who && (item.who.name || item.who.kind)) || "?"),
-							h("span", { className: "fy-mp-text" }, short(item.text, 200)),
-							h("span", { className: "fy-mp-meta" },
-								item.scope && item.scope !== "private"
-									? h("span", { className: "fy-tag" }, MEM_SCOPE[item.scope] || item.scope) : null)))))));
-		}
-
-		function MemLegacy(props) {
-			if (props.error) {
-				return h("div", { className: "fy-notice err" }, "旧库读取失败：" + props.error + " ",
-					h("button", { type: "button", className: "fy-btn", onClick: props.onRetry }, "重试"));
-			}
-			if (!props.legacy) return null;
-			const recent = Array.isArray(props.legacy.recent) ? props.legacy.recent.slice().reverse() : [];
-			return h("div", { className: "fy-mp-legacy" },
-				h("div", { className: "fy-mp-legacy-title" }, "旧库最近"),
-				recent.length
-					? h("div", { className: "fy-mem" }, recent.map((row, i) => h("div", { className: "fy-mem-item", key: i },
-						h("b", null, row.role === "assistant" ? "她" : "对方"),
-						h("span", { className: "fy-tag" }, String(row.chatId || "").split(":")[0] || row.platform || "?"),
-						short(row.text, 96))))
-					: h("div", { className: "fy-mp-empty" }, "还没有记录"));
-		}
-
-		function MemTimeline(props) {
-			const legacyHas = !!(props.legacy && Array.isArray(props.legacy.recent) && props.legacy.recent.length);
-			const legacyPending = !props.legacy && !props.legacyError;
-			return h("div", null,
-				h(MemState, {
-					entry: props.entry, onRetry: props.onRetry,
-					// 新时间线空了、但旧库还有最近记忆/还在读时，不显示「还没有记录」——旧库列表就在下面。
-					empty: (data) => !legacyHas && !legacyPending
-						&& (!data || !Array.isArray(data.days) || data.days.length === 0),
-					render: (data) => h("div", null, ((data && data.days) || []).map((day, i) => h(MemDay, {
-						key: day.day || i, day: day, defaultOpen: i === 0, onOpen: props.onOpen,
-					}))),
-				}),
-				h(MemLegacy, { legacy: props.legacy, error: props.legacyError, onRetry: props.onLegacyRetry }));
-		}
-
-		function MemStoryDoc(props) {
-			const doc = props.doc || {};
-			const opens = Array.isArray(doc.open) ? doc.open : [];
-			return h("div", { className: "fy-mp-story" },
-				doc.title || doc.journalLine
-					? h("div", Object.assign({ className: "fy-mp-story-banner" }, spotlightProps()),
-						h("div", { className: "fy-mp-legacy-title" }, short(doc.title || doc.journalLine, 160)))
-					: null,
-				h("div", { className: "fy-mp-story-strip" },
-					(doc.threads || []).map((thread, i) => {
-						const bullets = Array.isArray(thread && thread.bullets) ? thread.bullets : [];
-						return h("div", Object.assign({ className: "fy-mp-thread fy-mp-story-card", key: (thread && thread.id) || i }, spotlightProps()),
-							h("div", { className: "fy-mp-thread-title" }, memThreadTitle(thread, i)),
-							bullets.map((bullet, bi) => h("div", { className: "fy-mp-row", key: bi },
-								h("span", { className: "fy-mp-text fy-mp-wrap" }, short(bullet && bullet.text, 240)),
-								h("span", { className: "fy-mp-kw" }, memEpIds(bullet && bullet.epIds).map((id) =>
-									h("button", { type: "button", className: "fy-mp-id", key: id, onClick: () => props.onOpen(id) }, id))))));
-					})),
-				doc.owner && doc.owner.digest ? h("div", { className: "fy-mp-sub fy-mp-story-digest" }, short(doc.owner.digest, 240)) : null,
-				opens.length ? h("div", { className: "fy-mp-thread fy-mp-story-open" },
-					opens.map((item, i) => h("div", { className: "fy-mp-row", key: i },
-						h("span", { className: "fy-mp-text fy-mp-wrap" },
-							short(typeof item === "string" ? item : (item && (item.text || item.title)) || "", 200))))) : null);
-		}
-
-		function MemJournal(props) {
-			return h(MemState, {
-				entry: props.entry, onRetry: props.onRetry,
-				empty: (data) => !data || !Array.isArray(data.lines) || data.lines.length === 0,
-				render: (data) => h("div", { className: "fy-ma-list fy-ma-journal" }, (data.lines || []).map((line, i) => h("button", {
-					type: "button", className: "fy-mp-rowbtn fy-ma-journal-row", key: i, onClick: () => props.onDay(line.day),
-				},
-					h("span", { className: "fy-mp-time" }, String(line.day || "")),
-					h("span", { className: "fy-mp-text" }, short(line.text, 240)),
-					line.rev > 1 ? h("span", { className: "fy-mp-meta" }, h("span", { className: "fy-tag" }, "第 " + line.rev + " 版")) : null))),
-			});
-		}
-
-		function MemTopicAtlas(props) {
-			const atlas = memAtlasLayout(props.topics, 460, 176);
-			if (!atlas.nodes.length) return null;
-			const activeId = props.activeId || "";
-			const pinnedId = props.pinnedId || "";
-			const focusNode = activeId ? atlas.nodes.find((n) => n.id === activeId) : null;
-			let totalEp = 0;
-			for (const node of atlas.nodes) totalEp += node.epCount;
-
-			return h("div", Object.assign({ className: "fy-ma-atlas-wrap" }, spotlightProps()),
-				h("svg", {
-					className: "fy-ma-atlas",
-					viewBox: "0 0 460 176",
-					role: "img",
-					"aria-label": "话题星图",
-				},
-					h("defs", null,
-						h("radialGradient", { id: "fy-ma-aura", cx: "50%", cy: "50%", r: "50%" },
-							h("stop", { offset: "0%", stopColor: "var(--fy-accent-2)", stopOpacity: "0.24" }),
-							h("stop", { offset: "58%", stopColor: "var(--fy-accent)", stopOpacity: "0.08" }),
-							h("stop", { offset: "100%", stopColor: "var(--fy-accent)", stopOpacity: "0" })),
-						h("radialGradient", { id: "fy-ma-star-cyan", cx: "35%", cy: "30%", r: "70%" },
-							h("stop", { offset: "0%", stopColor: "#e0f7ff" }),
-							h("stop", { offset: "52%", stopColor: "var(--fy-accent-2)" }),
-							h("stop", { offset: "100%", stopColor: "var(--fy-accent)" })),
-						h("radialGradient", { id: "fy-ma-star-blue", cx: "35%", cy: "30%", r: "70%" },
-							h("stop", { offset: "0%", stopColor: "#dbeafe" }),
-							h("stop", { offset: "54%", stopColor: "var(--fy-accent)" }),
-							h("stop", { offset: "100%", stopColor: "#4f46e5" })),
-						h("radialGradient", { id: "fy-ma-star-emerald", cx: "35%", cy: "30%", r: "70%" },
-							h("stop", { offset: "0%", stopColor: "#d1fae5" }),
-							h("stop", { offset: "55%", stopColor: "var(--fy-ok)" }),
-							h("stop", { offset: "100%", stopColor: "var(--fy-accent-2)" })),
-						h("radialGradient", { id: "fy-ma-star-indigo", cx: "35%", cy: "30%", r: "70%" },
-							h("stop", { offset: "0%", stopColor: "#e0e7ff" }),
-							h("stop", { offset: "55%", stopColor: "#6366f1" }),
-							h("stop", { offset: "100%", stopColor: "var(--fy-accent)" }))),
-					h("ellipse", { className: "fy-ma-aura-bg", cx: atlas.cx, cy: atlas.cy, rx: 196, ry: 74, fill: "url(#fy-ma-aura)" }),
-					h("ellipse", { className: "fy-ma-orbit", cx: atlas.cx, cy: atlas.cy, rx: 178, ry: 66 }),
-					h("ellipse", { className: "fy-ma-orbit fy-ma-orbit-in", cx: atlas.cx, cy: atlas.cy, rx: 96, ry: 42 }),
-					h("line", { className: "fy-ma-axis", x1: 24, y1: atlas.cy, x2: 436, y2: atlas.cy }),
-					h("line", { className: "fy-ma-axis", x1: atlas.cx, y1: 14, x2: atlas.cx, y2: 162 }),
-					h("circle", { className: "fy-ma-hub", cx: atlas.cx, cy: atlas.cy, r: 3.5 }),
-					atlas.nodes.map((node) => h("line", {
-						key: "ray-" + node.id,
-						className: "fy-ma-ray",
-						"data-lit": activeId === node.id ? "1" : undefined,
-						x1: atlas.cx, y1: atlas.cy, x2: node.x, y2: node.y,
-					})),
-					atlas.edges.map((edge) => {
-						const lit = !!(activeId && (edge.from === activeId || edge.to === activeId));
-						return h("line", {
-							key: edge.key,
-							className: "fy-ma-edge",
-							"data-shared": edge.shared ? "1" : undefined,
-							"data-lit": lit ? "1" : undefined,
-							x1: edge.x1, y1: edge.y1, x2: edge.x2, y2: edge.y2,
-						});
-					}),
-					atlas.nodes.map((node) => {
-						const isLit = activeId === node.id;
-						const isPinned = pinnedId === node.id;
-						const dim = !!(activeId && !isLit);
-						const labelY = node.y > 142 ? node.y - node.r - 6 : node.y + node.r + 13;
-						return h("g", {
-							key: node.id,
-							className: "fy-ma-star",
-							role: "button",
-							tabIndex: 0,
-							"aria-label": node.name + " " + node.epCount + " 条情景",
-							"aria-pressed": isPinned ? "true" : "false",
-							"data-tone": node.tone,
-							"data-lit": isLit ? "1" : undefined,
-							"data-dim": dim ? "1" : undefined,
-							onMouseEnter: () => props.onHover && props.onHover(node.id),
-							onMouseLeave: () => props.onHover && props.onHover(""),
-							onFocus: () => props.onHover && props.onHover(node.id),
-							onBlur: () => props.onHover && props.onHover(""),
-							onClick: () => props.onToggle && props.onToggle(node.id),
-							onKeyDown: (e) => {
-								if (e && (e.key === "Enter" || e.key === " ")) {
-									if (typeof e.preventDefault === "function") e.preventDefault();
-									if (props.onToggle) props.onToggle(node.id);
-								}
-							},
-						},
-							h("circle", { className: "fy-ma-star-halo", cx: node.x, cy: node.y, r: Math.round((node.r + 7) * 10) / 10 }),
-							h("circle", { className: "fy-ma-star-ring", cx: node.x, cy: node.y, r: Math.round((node.r + 3) * 10) / 10 }),
-							h("circle", { className: "fy-ma-star-core", cx: node.x, cy: node.y, r: node.r, fill: "url(#fy-ma-star-" + node.tone + ")" }),
-							h("text", { className: "fy-ma-star-label", x: node.x, y: labelY, textAnchor: "middle" }, node.label));
-					})),
-				h("div", { className: "fy-ma-atlas-bar" },
-					focusNode
-						? [
-							h("b", { className: "fy-ma-atlas-name", key: "n" }, focusNode.name),
-							h("span", { className: "fy-tag", key: "c" }, focusNode.epCount + " 情景"),
-							focusNode.kw.slice(0, 5).map((kw, ki) => h("span", { className: "fy-tag fy-ma-kw-lit", key: "k-" + ki + "-" + kw }, kw)),
-						]
-						: [
-							h("span", { className: "fy-tag", key: "tc" }, atlas.nodes.length + " 话题"),
-							h("span", { className: "fy-tag", key: "ec" }, totalEp + " 情景"),
-						]));
-		}
-
-		function MemTopics(props) {
-			const [hoverId, setHoverId] = useState("");
-			const [pinnedId, setPinnedId] = useState("");
-			const activeId = hoverId || pinnedId;
-			const togglePin = useCallback((id) => {
-				setPinnedId((prev) => (prev === id ? "" : id));
+			const notice = useCallback((msg, tone) => {
+				setToast({ msg: String(msg || ""), tone: tone || "info" });
+				clearTimeout(toastTimer.current);
+				toastTimer.current = setTimeout(() => setToast(null), 3200);
+				if (toastTimer.current && typeof toastTimer.current.unref === "function") toastTimer.current.unref();
 			}, []);
-			return h(MemState, {
-				entry: props.entry, onRetry: props.onRetry,
-				empty: (data) => !Array.isArray(data) || data.length === 0,
-				render: (data) => h("div", { className: "fy-ma-topics" },
-					h(MemTopicAtlas, {
-						topics: data,
-						activeId: activeId,
-						pinnedId: pinnedId,
-						onHover: setHoverId,
-						onToggle: togglePin,
-					}),
-					h("div", { className: "fy-ma-list" }, data.map((node, idx) => {
-						const nid = memTopicKey(node, idx);
-						const isOn = activeId === nid;
-						return h("div", {
-							className: "fy-mp-row fy-ma-topic-row",
-							key: nid,
-							"data-active": isOn ? "1" : undefined,
-							onMouseEnter: () => setHoverId(nid),
-							onMouseLeave: () => setHoverId(""),
-							onClick: () => togglePin(nid),
-						},
-							h("b", null, node.name || node.id),
-							Array.isArray(node.kw) && node.kw.length
-								? h("span", { className: "fy-mp-kw" }, node.kw.map((kw) => h("span", { className: "fy-tag", key: kw }, kw))) : null,
-							h("span", { className: "fy-mp-meta" },
-								h("span", { className: "fy-chip" }, "情景 ", h("b", null, node.epCount || 0)),
-								node.weight ? h("span", { className: "fy-chip" }, "权重 ", h("b", null, node.weight)) : null));
-					}))),
-			});
-		}
 
-		function MemTree(props) {
-			return h("div", { className: "fy-ma-tree" }, (props.nodes || []).map((node) => h("div", { className: "fy-ma-tree-node", key: node.id || node.name },
-				h("div", { className: "fy-mp-row fy-ma-tree-row" },
-					h("b", null, node.name || node.id),
-					h("span", { className: "fy-mp-meta" }, h("span", { className: "fy-chip" }, "情景 ", h("b", null, node.epCount || 0)))),
-				Array.isArray(node.children) && node.children.length
-					? h("div", { className: "fy-mp-tree-children" }, h(MemTree, { nodes: node.children })) : null)));
-		}
+			const goLens = (id) => {
+				setLens(id);
+				setVisited((prev) => (prev[id] ? prev : Object.assign({}, prev, { [id]: true })));
+			};
 
-		function MemLinks(props) {
-			return h(MemState, {
-				entry: props.entry, onRetry: props.onRetry,
-				empty: (data) => !Array.isArray(data) || data.length === 0,
-				render: (data) => h("div", { className: "fy-ma-list fy-ma-links" }, h(MemTree, { nodes: data })),
-			});
-		}
+			// 检视：星海内的星体直接展开详情；情景 id 同时拉溯源链；fly=true 时镜头飞向该星
+			const inspect = (id, fly) => {
+				const key = String(id || "");
+				if (!key) return;
+				const node = nodeIndex[key];
+				setInspectId(key);
+				if (!node || node.kind === "episode") U.openTrace(key);
+				if (fly && node) setFlyTo({ id: key, nonce: Date.now() });
+			};
+			const closeInspector = () => {
+				setInspectId("");
+				U.closeTrace();
+			};
+			const locate = (id) => {
+				goLens("galaxy");
+				inspect(id, true);
+			};
+			const selectNode = (id) => {
+				if (!id) closeInspector();
+				else inspect(id, false);
+			};
+			const jump = (kind, id) => {
+				closeInspector();
+				if (kind === "story") {
+					goLens("chronicle");
+					setFocusDay({ day: String(id), nonce: Date.now() });
+				} else if (kind === "alarms") {
+					goLens("self");
+				}
+			};
+			const toggleDemo = () => {
+				const next = !U.demo;
+				U.setDemo(next);
+				setInspectId("");
+				setFlyTo(null);
+				if (next) notice(MEM_DEMO_NOTICE, "demo");
+			};
+			const wake = async (id) => memToastResult(notice, await U.act("review", { id: id, grade: 4 }), "记忆已唤醒巩固");
 
-		function MemReview(props) {
-			return h(MemState, {
-				entry: props.entry, onRetry: props.onRetry,
-				empty: (data) => !Array.isArray(data) || data.length === 0,
-				render: (data) => h("div", { className: "fy-ma-list fy-ma-reviews" }, data.map((row) => {
-					const st = memStrengthTier(row.strength);
-					return h("button", {
-						type: "button",
-						className: "fy-mp-rowbtn fy-ma-review",
-						key: row.id,
-						"data-tier": st.tier,
-						"data-due": row.due ? "1" : undefined,
-						onClick: () => props.onOpen(row.id),
-					},
-						h("span", { className: "fy-ma-review-head" },
-							h("span", { className: "fy-mp-text" }, short(row.text, 200)),
-							h("span", { className: "fy-mp-meta" },
-								row.due ? h("span", { className: "fy-tag fy-ma-tag-due" }, "到期") : null,
-								row.decayed ? h("span", { className: "fy-tag fy-ma-tag-decay" }, "衰退") : null,
-								h("span", { className: "fy-chip" }, "强度 ", h("b", null, st.pct + "%")),
-								h("span", { className: "fy-chip", title: "复习间隔：按艾宾浩斯节奏安排下次复习" },
-									"间隔 ", h("b", null, (row.stabilityDays || 0) + " 天")),
-								row.nextAt ? h("span", { className: "fy-chip" }, "下次 ", h("b", null, whenText(row.nextAt))) : null,
-								row.lapses ? h("span", { className: "fy-tag fy-ma-tag-warn" }, "忘 " + row.lapses + " 次") : null)),
-						h("span", { className: "fy-ma-strength", "data-tier": st.tier, "aria-hidden": "true" },
-							h("span", { className: "fy-ma-strength-fill", "data-tier": st.tier, style: { width: st.pct + "%" } })));
-				})),
-			});
-		}
-
-		function MemDream(props) {
-			return h(MemState, {
-				entry: props.entry, onRetry: props.onRetry,
-				empty: (data) => !Array.isArray(data) || data.length === 0,
-				render: (data) => h("div", { className: "fy-ma-list fy-ma-dreams" }, data.map((row, i) => h("div", {
-					className: "fy-mp-row fy-ma-dream-row", "data-kind": row.kind || "dream", key: row.id || i,
-				},
-					h("span", { className: "fy-mp-time" }, String(row.day || "")),
-					h("span", { className: "fy-tag fy-ma-dream-tag" }, MEM_DREAM_KIND[row.kind] || row.kind || "梦"),
-					h("span", { className: "fy-mp-text fy-mp-wrap" }, short(row.text, 300)),
-					h("span", { className: "fy-mp-meta" },
-						memEpIds(row.prov).map((id) => h("button", { type: "button", className: "fy-mp-id", key: id, onClick: () => props.onOpen(id) }, id)),
-						memEpIds(row.topics).map((id) => h("span", { className: "fy-tag", key: id }, id)),
-						row.conf ? h("span", { className: "fy-chip" }, "置信 ", h("b", null, row.conf)) : null)))),
-			});
-		}
-
-		function MemAlarms(props) {
-			return h(MemState, {
-				entry: props.entry, onRetry: props.onRetry,
-				empty: (data) => !Array.isArray(data) || data.length === 0,
-				render: (data) => h("div", { className: "fy-ma-list fy-ma-alarms" }, data.map((row) => h("div", {
-					className: "fy-mp-row fy-ma-alarm-row", "data-state": row.state || "pending", key: row.id,
-				},
-					h("span", { className: "fy-tag fy-ma-alarm-tag" }, MEM_ALARM_STATE[row.state] || row.state || ""),
-					h("b", null, short(row.text, 200)),
-					h("span", { className: "fy-mp-meta" },
-						row.dueAt ? h("span", { className: "fy-chip" }, "到点 ", h("b", null, whenText(row.dueAt))) : null,
-						row.acks != null ? h("span", { className: "fy-tag" }, "确认 " + row.acks) : null)))),
-			});
-		}
-
-		function MemTraceRow(props) {
-			const step = props.step || {};
-			const data = props.data || {};
-			const kind = step.kind;
-			const id = step.id ? String(step.id) : "";
-			const missing = step.status === "missing";
-			let body = null;
-			let extra = null;
-
-			if (kind === "raw") {
-				const raw = data.raw;
-				body = raw ? short(raw.text, 400) : "缺失";
-				extra = raw
-					? h("span", { className: "fy-mp-meta" },
-						raw.vis && raw.vis.cls ? h("span", { className: "fy-tag" }, raw.vis.cls) : null,
-						raw.platform || raw.chat ? h("span", { className: "fy-tag" }, [raw.platform, raw.chat].filter(Boolean).join(" ")) : null)
-					: null;
-			} else if (kind === "ep") {
-				const ep = data.ep;
-				body = ep ? (ep.gist || ep.quote || "") : "缺失";
-				extra = ep
-					? h("span", { className: "fy-mp-meta" },
-						ep.who && (ep.who.name || ep.who.kind) ? h("span", { className: "fy-tag" }, ep.who.name || ep.who.kind) : null,
-						ep.day ? h("span", { className: "fy-tag" }, ep.day) : null)
-					: null;
-			} else if (kind === "story") {
-				const story = data.story;
-				const epId = data.ep && data.ep.id;
-				const bullets = storyBulletsFor(story, epId);
-				body = story
-					? h("div", null,
-						story.title ? h("div", { className: "fy-mp-sub" }, short(story.title, 160)) : null,
-						bullets.map((bullet, i) => h("div", { className: "fy-mp-trace-bullet", key: i },
-							short(bullet.text, 240),
-							h("span", { className: "fy-mp-kw" }, bullet.epIds.map((ep) =>
-								h("button", { type: "button", className: "fy-mp-id", key: ep, onClick: () => props.onOpen(ep) }, ep))))))
-					: "缺失";
-			} else if (kind === "topic") {
-				const topic = (data.topics || []).find((x) => String(x.id) === id);
-				body = topic ? topic.name || topic.id : id;
-				extra = topic && topic.score != null
-					? h("span", { className: "fy-mp-meta" }, h("span", { className: "fy-tag" }, "分 " + topic.score),
-						topic.via ? h("span", { className: "fy-tag" }, topic.via) : null) : null;
-			} else if (kind === "fact") {
-				const fact = (data.facts || []).find((x) => String(x.id) === id);
-				body = fact ? [fact.s, fact.p, fact.o].filter(Boolean).join(" ") : id;
-				extra = fact
-					? h("span", { className: "fy-mp-meta" },
-						fact.status ? h("span", { className: "fy-tag" }, fact.status) : null,
-						fact.conf ? h("span", { className: "fy-tag" }, "置信 " + fact.conf) : null) : null;
-			} else if (kind === "alarm") {
-				const alarm = (data.alarms || []).find((x) => String(x.id) === id);
-				body = alarm ? alarm.text : id;
-				extra = alarm
-					? h("span", { className: "fy-mp-meta" },
-						alarm.state ? h("span", { className: "fy-tag" }, MEM_ALARM_STATE[alarm.state] || alarm.state) : null,
-						alarm.dueAt ? h("span", { className: "fy-tag" }, whenText(alarm.dueAt)) : null) : null;
-			}
-
-			const jump = kind === "story" && id ? () => props.onJump("story", id)
-				: kind === "topic" && id ? () => props.onJump("topics", id)
-					: kind === "alarm" && id ? () => props.onJump("alarms", id)
-						: kind === "ep" && id ? () => props.onOpen(id) : null;
-			const idNode = id
-				? (jump
-					? h("button", { type: "button", className: "fy-mp-id", onClick: jump }, id)
-					: h("span", { className: "fy-mp-id" }, id))
-				: null;
-
-			return h("div", {
-				className: "fy-mp-trace-row" + memTraceLevel(kind),
-				"data-kind": kind || "raw",
-				"data-missing": missing ? "1" : undefined,
-			},
-				h("div", { className: "fy-mp-trace-head" },
-					h("span", { className: "fy-tag fy-ma-kind" }, MEM_TRACE[kind] || kind || "?"),
-					idNode,
-					missing ? h("span", { className: "fy-tag fy-ma-tag-warn" }, "缺失") : null,
-					extra),
-				body ? h("div", { className: "fy-mp-trace-bullet" }, body) : null);
-		}
-
-		function MemDrawer(props) {
-			const trace = props.trace;
-			const onClose = props.onClose;
+			// 键盘：1/2/3 切镜头，/ 聚焦搜索，Esc 关检视 / 清搜索（输入框内一律忽略）
+			liveRef.current = { inspectId: inspectId, query: query, close: closeInspector, goLens: goLens, clear: () => setQuery("") };
 			useEffect(() => {
 				if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
-				const onKey = (e) => { if (e && e.key === "Escape" && onClose) onClose(); };
+				const onKey = (e) => {
+					if (!e || e.ctrlKey || e.metaKey || e.altKey || memIsEditable(e.target)) return;
+					const live = liveRef.current;
+					if (e.key === "Escape") {
+						if (live.inspectId) live.close();
+						else if (live.query) live.clear();
+					} else if (e.key === "/") {
+						if (typeof e.preventDefault === "function") e.preventDefault();
+						if (searchRef.current && typeof searchRef.current.focus === "function") searchRef.current.focus();
+					} else if (e.key === "1" || e.key === "2" || e.key === "3") {
+						live.goLens(MEM_LENSES[Number(e.key) - 1].id);
+					}
+				};
 				window.addEventListener("keydown", onKey);
 				return () => {
 					if (typeof window.removeEventListener === "function") window.removeEventListener("keydown", onKey);
 				};
-			}, [onClose]);
-
-			return h("aside", { className: "fy-mp-drawer", role: "dialog", "aria-label": "溯源" },
-				h("div", { className: "fy-mp-drawer-head" },
-					h("div", { className: "fy-card-title" }, "溯源"),
-					h("button", { type: "button", className: "fy-btn fy-icon-btn", onClick: onClose, "aria-label": "关闭溯源" }, "×")),
-				!trace || trace.status === "loading"
-					? h(MemSkeleton)
-					: trace.status === "error"
-						? h("div", { className: "fy-notice err" }, "读取失败：" + trace.error + " ",
-							h("button", { type: "button", className: "fy-btn", onClick: () => props.onRetry(trace.id) }, "重试"))
-						: h("div", { className: "fy-mp-trace" },
-							((trace.data && trace.data.trace) || []).map((step, i) =>
-								h(MemTraceRow, {
-									key: step.kind + ":" + (step.id || i) + ":" + i,
-									step: step, data: trace.data, onOpen: props.onOpen, onJump: props.onJump,
-								}))));
-		}
-
-		function MemoryPage() {
-			const [tab, setTab] = useState("timeline");
-			const [storyDay, setStoryDay] = useState(localToday);
-			const [month, setMonth] = useState(localMonth);
-			const [cache, setCache] = useState({});
-			const cacheRef = useRef({});
-			const [overview, setOverview] = useState(null);
-			const [overviewErr, setOverviewErr] = useState("");
-			const [legacy, setLegacy] = useState(null);
-			const [legacyErr, setLegacyErr] = useState("");
-			const [trace, setTrace] = useState(null);
-
-			const closeTrace = useCallback(() => setTrace(null), []);
-
-			const put = useCallback((key, entry) => {
-				const next = Object.assign({}, cacheRef.current);
-				next[key] = entry;
-				cacheRef.current = next;
-				setCache(next);
 			}, []);
 
-			const load = useCallback(async (key, view, params) => {
-				put(key, { status: "loading" });
-				try {
-					const r = await memoryView(view, params);
-					put(key, { status: "ok", data: r.data });
-				} catch (e) {
-					put(key, { status: "error", error: String((e && e.message) || e) });
-				}
-			}, [put]);
-
-			const ensure = useCallback((spec) => {
-				if (cacheRef.current[spec.key]) return;
-				load(spec.key, spec.view, spec.params);
-			}, [load]);
-
-			const loadOverview = useCallback(async () => {
-				setOverviewErr("");
-				try {
-					const r = await memoryView("overview");
-					setOverview(r.data);
-				} catch (e) {
-					setOverviewErr(String((e && e.message) || e));
-				}
-			}, []);
-
-			const loadLegacy = useCallback(async () => {
-				setLegacyErr("");
-				try {
-					setLegacy(await api("/memory"));
-				} catch (e) {
-					setLegacyErr(String((e && e.message) || e));
-				}
-			}, []);
-
-			const openTrace = useCallback(async (id) => {
-				const target = String(id || "");
-				if (!target) return;
-				setTrace({ id: target, status: "loading" });
-				try {
-					const r = await memoryView("episode", { id: target });
-					setTrace({ id: target, status: "ok", data: r.data });
-				} catch (e) {
-					setTrace({ id: target, status: "error", error: String((e && e.message) || e) });
-				}
-			}, []);
-
-			useEffect(() => { loadOverview(); loadLegacy(); }, [loadOverview, loadLegacy]);
-			useEffect(() => {
-				ensure(memorySpec(tab, storyDay, month));
-			}, [tab, storyDay, month, ensure]);
-
-			const spec = memorySpec(tab, storyDay, month);
-			const entry = cache[spec.key];
-			const retry = () => load(spec.key, spec.view, spec.params);
-			const jump = (kind, id) => {
-				setTrace(null);
-				if (kind === "story") { setStoryDay(id); setTab("story"); }
-				else if (kind === "topics") setTab("topics");
-				else if (kind === "alarms") setTab("alarms");
-			};
-			const refresh = () => {
-				loadOverview();
-				loadLegacy();
-				load(spec.key, spec.view, spec.params);
-				if (trace && trace.id) openTrace(trace.id);
-			};
-
-			const counts = (overview && overview.counts) || {};
-			const mode = (overview && overview.mode) || "";
-			const modeLabel = mode === "live" ? "实时" : mode === "shadow" ? "影子模式" : mode === "off" ? "关闭" : "—";
-			const modeTip = mode === "shadow" ? "影子模式：记忆照常写入，但还不参与对话；切到实时后才用于回忆" : undefined;
-			const countChip = (label, value, metric, alert) => h("span", {
-				className: "fy-chip",
-				"data-metric": metric,
-				"data-alert": alert ? "1" : undefined,
+			// 概览指标：优先 overview.counts，缺失时回退到星海统计
+			const ovEntry = U.get("overview");
+			const ov = ovEntry && ovEntry.status === "ok" && ovEntry.data ? ovEntry.data : null;
+			const counts = (ov && ov.counts) || {};
+			const stats = U.stats || {};
+			const mode = (ov && ov.mode) || stats.mode || "";
+			const vital = (label, value, metric, alert) => h("span", {
+				className: "fy-chip fy-mu-vital", "data-metric": metric, "data-alert": alert ? "1" : undefined,
 			}, label + " ", h("b", null, value == null ? "—" : value));
+			const total = counts.total != null ? counts.total : stats.episodes != null ? stats.episodes : null;
+			const due = counts.due != null ? counts.due : stats.due != null ? stats.due : null;
+			const alarmCount = counts.alarms != null ? counts.alarms : stats.alarms != null ? stats.alarms : null;
+			const badge = h("span", { className: "fy-mu-mode", "data-mode": mode || "none" }, MEM_MODE_LABEL[mode] || "—");
 
-			const legacyTags = [];
-			if (legacy && legacy.stats) {
-				const st = legacy.stats;
-				const bp = st.byPlatform || {};
-				const add = (label, value) => { if (value !== null && value !== undefined) legacyTags.push([label, value]); };
-				add("对话", st.episodes);
-				add("世界设定", st.lore);
-				add("主人事实", st.facts);
-				add("上网", bp.web);
-				add("QQ", bp.qq);
-				add("抖音", bp.douyin);
-				add("B站", bp.bilibili);
-			}
-
-			let body = null;
-			if (tab === "timeline") {
-				body = h(MemTimeline, {
-					entry: entry, onRetry: retry, onOpen: openTrace,
-					legacy: legacy, legacyError: legacyErr, onLegacyRetry: loadLegacy,
-				});
-			} else if (tab === "story") {
-				body = h("div", null,
-					h("div", { className: "fy-mp-controls" },
-						h("input", {
-							className: "fy-input", type: "date", value: storyDay, "aria-label": "故事日期",
-							onChange: (e) => setStoryDay(e.target.value),
-						}),
-						h("button", { type: "button", className: "fy-btn", onClick: () => setStoryDay(localToday()) }, "今天")),
-					h(MemState, {
-						entry: entry, onRetry: retry,
-						empty: (doc) => !doc,
-						render: (doc) => h(MemStoryDoc, { doc: doc, onOpen: openTrace }),
-					}));
-			} else if (tab === "journal") {
-				body = h("div", null,
-					h("div", { className: "fy-mp-controls" },
-						h("input", {
-							className: "fy-input", type: "month", value: month, "aria-label": "月记月份",
-							onChange: (e) => setMonth(e.target.value),
-						})),
-					h(MemJournal, {
-						entry: entry, onRetry: retry,
-						onDay: (day) => { if (day) { setStoryDay(day); setTab("story"); } },
-					}));
-			} else if (tab === "topics") {
-				body = h(MemTopics, { entry: entry, onRetry: retry });
-			} else if (tab === "links") {
-				body = h(MemLinks, { entry: entry, onRetry: retry });
-			} else if (tab === "review") {
-				body = h(MemReview, { entry: entry, onRetry: retry, onOpen: openTrace });
-			} else if (tab === "dream") {
-				body = h(MemDream, { entry: entry, onRetry: retry, onOpen: openTrace });
+			// 星海画布区
+			const gal = U.galaxy;
+			let galaxyBody;
+			if (!gal || gal.status === "loading") {
+				galaxyBody = h("div", { className: "fy-mu-loading", role: "status" }, h("i"), h("i"), h("i"));
+			} else if (gal.status === "error") {
+				galaxyBody = h("div", { className: "fy-mu-center" },
+					h("div", { className: "fy-notice err" }, "读取失败：" + gal.error + " ",
+						h("button", { type: "button", className: "fy-btn", onClick: () => U.reload("galaxy") }, "重试")));
 			} else {
-				body = h(MemAlarms, { entry: entry, onRetry: retry });
+				galaxyBody = h(GalaxyCanvas, {
+					nodes: U.nodes, edges: U.edges, graphKey: U.graphKey, field: field, onField: setField,
+					selectedId: hasNode(inspectId) ? inspectId : "", onSelect: selectNode, query: query, flyTo: flyTo, active: lens === "galaxy",
+				});
+				if (!U.nodes.length) {
+					galaxyBody = h("div", { className: "fy-gc-wrap" }, galaxyBody,
+						h("div", { className: "fy-mu-center fy-mu-void" }, h("b", null, "还没有记忆星体"),
+							h("button", { type: "button", className: "fy-btn primary", onClick: toggleDemo }, "✦ 演示星海")));
+				}
 			}
 
-			return h("div", { className: "fy-mp" },
-				h("div", Object.assign({ className: "fy-mp-head" }, spotlightProps()),
-					h("div", { className: "fy-mp-title" }, "记忆"),
-					h("div", { className: "fy-mp-chips" },
-						h("span", { className: "fy-chip", "data-mode": mode || "none", title: modeTip }, modeLabel),
-						countChip("今天", overview ? counts.today : null, "today", false),
-						countChip("全部", overview ? counts.total : null, "total", false),
-						countChip("待复习", overview ? counts.due : null, "due", !!(overview && counts.due > 0)),
-						countChip("闹钟", overview ? counts.alarms : null, "alarms", false)),
-					h("button", { type: "button", className: "fy-btn fy-icon-btn", onClick: refresh, "aria-label": "刷新记忆" }, "↻")),
-				overviewErr ? h("div", { className: "fy-notice err" }, "概览读取失败：" + overviewErr + " ",
-					h("button", { type: "button", className: "fy-btn", onClick: loadOverview }, "重试")) : null,
-				legacyTags.length ? h("div", { className: "fy-mp-chips fy-ma-legacy-bar" },
-					legacyTags.map((pair) => h("span", { className: "fy-tag", key: pair[0] }, pair[0] + " " + pair[1]))) : null,
-				h("div", { className: "fy-mp-tabs", role: "tablist" },
-					MEM_TABS.map((item) => h("button", {
-						key: item.id, type: "button", role: "tab",
-						"aria-selected": tab === item.id ? "true" : "false",
-						className: "fy-mp-tab" + (tab === item.id ? " on" : ""),
-						title: item.tip,
-						onClick: () => { setTab(item.id); setTrace(null); },
-					}, item.label))),
-				h("div", { className: "fy-mp-body", role: "tabpanel" }, body),
-				trace ? h(MemDrawer, {
-					trace: trace, onClose: closeTrace, onRetry: openTrace,
-					onOpen: openTrace, onJump: jump,
-				}) : null);
+			const idx = Math.max(0, MEM_LENSES.findIndex((l) => l.id === lens));
+			const inspectNode = inspectId ? nodeIndex[inspectId] : null;
+			const traceOpen = inspectId && !inspectNode;
+			const onOpenId = (id) => inspect(id, lens === "galaxy" && hasNode(id));
+
+			return h("div", {
+				className: "fy-mem-universe fy-mem-page", "data-lens": lens, "data-demo": U.demo ? "1" : undefined, "data-inspect": inspectId ? "1" : undefined,
+			},
+				h("div", { className: "fy-mu-backdrop", "aria-hidden": "true" }, h("i"), h("i"), h("i")),
+				h("div", { className: "fy-mu-stage" },
+					h("div", { className: "fy-mu-view fy-mu-galaxy", "data-on": lens === "galaxy" ? "1" : "0" }, galaxyBody),
+					visited.chronicle ? h("div", { className: "fy-mu-view fy-mu-pane", "data-on": lens === "chronicle" ? "1" : "0" },
+						h(ChronicleCinema, { U: U, query: query, focusDay: focusDay, onOpenTrace: onOpenId, onLocate: locate })) : null,
+					visited.self ? h("div", { className: "fy-mu-view fy-mu-pane", "data-on": lens === "self" ? "1" : "0" },
+						h(SelfAlarmsBoard, { U: U, onNotice: notice, onOpenTrace: onOpenId, onFly: locate })) : null),
+				h("header", { className: "fy-mu-hud" },
+					h("div", { className: "fy-mu-hud-left" },
+						mode === "shadow" ? h(Tip, { text: MEM_SHADOW_TIP, label: "影子模式说明" }, badge) : badge,
+						vital("记忆", total, "total", false),
+						vital("待复习", due, "due", !!due),
+						vital("闹钟", alarmCount, "alarms", false)),
+					h("div", { className: "fy-mp-tabs fy-mu-lens", role: "tablist", "aria-label": "记忆镜头", style: { "--lens-i": idx } },
+						h("span", { className: "fy-mu-lens-ind", "aria-hidden": "true" }),
+						MEM_LENSES.map((l) => h("button", {
+							key: l.id, type: "button", role: "tab", "aria-selected": lens === l.id ? "true" : "false",
+							className: "fy-mp-tab" + (lens === l.id ? " on" : ""), onClick: () => goLens(l.id),
+						}, l.label))),
+					h("div", { className: "fy-mu-hud-right" },
+						h("label", { className: "fy-mu-search" },
+							h("input", {
+								ref: searchRef, className: "fy-input", type: "search", value: query, placeholder: "搜索记忆", "aria-label": "搜索记忆",
+								onChange: (e) => setQuery(e.target.value),
+								onKeyDown: (e) => {
+									if (e && e.key === "Escape") {
+										setQuery("");
+										if (e.target && typeof e.target.blur === "function") e.target.blur();
+									}
+								},
+							}),
+							h("kbd", { "aria-hidden": "true" }, "/")),
+						h("button", {
+							type: "button", className: "fy-btn fy-mu-demo" + (U.demo ? " on" : ""), "aria-pressed": U.demo ? "true" : "false",
+							"data-suggest": U.suggestDemo ? "1" : undefined, onClick: toggleDemo,
+						}, "✦ 演示星海"),
+						h("button", { type: "button", className: "fy-btn fy-icon-btn fy-mu-refresh", "aria-label": "刷新记忆", onClick: () => U.refresh() }, "↻"),
+						h("button", { type: "button", className: "fy-btn fy-mu-world", onClick: () => navigateToPanel("feiyu-world") },
+							"大肥鱼世界 ", h(ArrowUpRightIcon, { size: 12 })))),
+				U.suggestDemo && lens === "galaxy" ? h("div", { className: "fy-mu-suggest", role: "status" },
+					h("span", null, "星海还很安静"),
+					h("button", { type: "button", className: "fy-btn primary", onClick: toggleDemo }, "✦ 演示星海")) : null,
+				U.demo ? h("div", { className: "fy-mu-demo-badge", role: "status" }, h("i"), "演示星海 · 仅预览") : null,
+				inspectNode
+					? h(GalaxyInspector, {
+						node: inspectNode, nodes: U.nodes, edges: U.edges, trace: U.trace, onClose: closeInspector, onFly: locate, onOpen: onOpenId,
+						onJump: jump, onWake: wake, hasNode: hasNode, onRetry: (id) => U.openTrace(id),
+					})
+					: traceOpen
+						? h(MemDrawer, {
+							trace: U.trace, onClose: closeInspector, onRetry: (id) => U.openTrace(id), onOpen: onOpenId, onJump: jump, onFly: locate, hasNode: hasNode,
+						})
+						: null,
+				toast ? h("div", { className: "fy-mu-toast", role: "status", "data-tone": toast.tone }, toast.msg) : null);
 		}
 
 		// 测试注册表（见 00-shell.js）。
 		__test.MemoryPage = MemoryPage;
-		__test.memAtlasLayout = memAtlasLayout;
-		__test.memStrengthTier = memStrengthTier;
-		__test.MemTopicAtlas = MemTopicAtlas;
+		__test.MEM_LENSES = MEM_LENSES;
 
 		// ===== PendingPanel =====
 		// 首屏「待处理」清单：数据只来自 GET /api/doctor（T05 诊断注册表）。
@@ -4619,7 +4475,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			const { draft, setDraft, saveProactive } = props;
 			const maxUnlimited = Number(draft.qqProactiveMax) === 0;
 
-			return h(ChannelCard, { id: "fy-qq", title: "QQ", wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
+			return h(ChannelCard, { id: "fy-qq", title: "QQ", channel: "qq", enabled: props.enabled, wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
 				props.top || null,
 				h(Field, { label: "主动搭话" },
 					h(Toggle, {
@@ -4656,7 +4512,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 		function WechatCard(props) {
 			const { draft, setDraft, save } = props;
 
-			return h(ChannelCard, { id: "fy-wechat", title: "微信", wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
+			return h(ChannelCard, { id: "fy-wechat", title: "微信", channel: "wechat", enabled: props.enabled, wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
 				props.top || null,
 				h(Field, { label: "节奏档位" },
 					h(Segmented, {
@@ -4705,39 +4561,260 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 		// ===== FreedomZone =====
 		// part: "schedule"（作息，在「平台」分组）| "freedom"（完全自由总开关，整体放进红色 DangerZone）。
 		// T10：自由上网 / 自我升级 / 人格进化 / 唱歌已移入「实验功能」区（66-pane-experimental.js），这里只剩总开关。
+		// 观看日报 / 复盘日记属运行时阅读，已迁到「大肥鱼 · 世界」；作息卡只管配置，并用 CircadianTimeline 把窗口画出来。
+
+		// ── 生物钟时间轴：纯函数（时间一律用「当天第几分钟」0–1440，24:00 = 1440）──────────────────
+		// 窗口语义与后端 tools/lib/night-plan.mjs 一致：end <= start 视为跨零点（end + 24h），
+		// 所以 22:00→02:30 在 24h 轨道上是两段，08:00→08:00 是整天。
+		const CIRC_DAY = 1440;
+		const CIRC_KEY_STEP = 30;   // 键盘 ← → 步长（分钟）
+		const CIRC_SNAP = 15;       // 指针拖拽吸附粒度（分钟）
+		const CIRC_TICKS = [0, 6, 12, 18, 24];
+		const CIRC_PRESETS = [
+			{ id: "evening", label: "晚间 20–24", start: "20:00", end: "24:00" },
+			{ id: "owl", label: "夜猫 22–02", start: "22:00", end: "02:00" },
+			{ id: "allday", label: "全天 08–24", start: "08:00", end: "24:00" },
+		];
+
+		// "20:00" → 1200，"24:00" → 1440；格式不对（含 24:30、25:00、分钟不是两位）返回 NaN。接受全角冒号与首尾空白。
+		function parseClockMin(str) {
+			const m = /^\s*(\d{1,2})\s*[:：]\s*(\d{2})\s*$/.exec(String(str == null ? "" : str));
+			if (!m) return NaN;
+			const hh = Number(m[1]);
+			const mm = Number(m[2]);
+			if (hh > 24 || mm > 59 || (hh === 24 && mm !== 0)) return NaN;
+			return hh * 60 + mm;
+		}
+
+		// 1200 → "20:00"，1440 → "24:00"；越界夹到 [0, 1440]，非数字当 0。
+		function formatClockMin(min) {
+			const n = Number.isFinite(Number(min)) ? Math.max(0, Math.min(CIRC_DAY, Math.round(Number(min)))) : 0;
+			const hh = Math.floor(n / 60);
+			const mm = n % 60;
+			return (hh < 10 ? "0" : "") + hh + ":" + (mm < 10 ? "0" : "") + mm;
+		}
+
+		// 窗口时长（分钟）：end <= start 视为跨零点。任一端不是有限数 = 0。
+		function circadianSpanMin(startMin, endMin) {
+			const s = Number(startMin);
+			const e = Number(endMin);
+			if (!Number.isFinite(s) || !Number.isFinite(e)) return 0;
+			const a = Math.max(0, Math.min(CIRC_DAY, s));
+			const b = Math.max(0, Math.min(CIRC_DAY, e));
+			return b <= a ? b + CIRC_DAY - a : b - a;
+		}
+
+		// 窗口落在 24h 轨道上的区段：[{from, to}]。普通窗口 1 段；跨零点 2 段（先 start→24:00，再 00:00→end）。
+		function circadianSegments(startMin, endMin) {
+			const len = circadianSpanMin(startMin, endMin);
+			if (!len) return [];
+			const from = Math.max(0, Math.min(CIRC_DAY, Number(startMin))) % CIRC_DAY;   // 24:00 ≡ 00:00
+			const to = from + len;
+			if (to <= CIRC_DAY) return [{ from: from, to: to }];
+			return [{ from: from, to: CIRC_DAY }, { from: 0, to: to - CIRC_DAY }];
+		}
+
+		// 醒来次数：夹到 1–12（后端 night-plan 上限 12）；非数字当 1。
+		function clampWakes(v) {
+			return Math.max(1, Math.min(12, Math.floor(Number(v)) || 1));
+		}
+
+		// 醒来钻石刻度：把窗口等分成 n 格，每格正中放一个；返回它们在 24h 轨道上的分钟位置（已对 24h 取模，跨零点也落在正确一侧）。
+		function circadianWakeNotches(startMin, endMin, wakes) {
+			const len = circadianSpanMin(startMin, endMin);
+			if (!len) return [];
+			const n = clampWakes(wakes);
+			const from = Math.max(0, Math.min(CIRC_DAY, Number(startMin))) % CIRC_DAY;
+			const out = [];
+			for (let i = 0; i < n; i++) out.push(Math.round(from + (len * (i + 0.5)) / n) % CIRC_DAY);
+			return out;
+		}
+
+		// 4h / 4h30m / 45m：摘要胶囊里的时长。
+		function circadianDurationLabel(min) {
+			const n = Math.max(0, Math.round(Number(min) || 0));
+			const hh = Math.floor(n / 60);
+			const mm = n % 60;
+			return hh && mm ? hh + "h" + mm + "m" : hh ? hh + "h" : mm + "m";
+		}
+
+		// 指针位置 → 吸附后的分钟（夹到 [0, 1440]）。
+		function snapClockMin(raw, step) {
+			const st = step > 0 ? step : CIRC_SNAP;
+			const n = Number(raw);
+			if (!Number.isFinite(n)) return NaN;
+			return Math.max(0, Math.min(CIRC_DAY, Math.round(n / st) * st));
+		}
+
+		// ===== CircadianTimeline =====
+		// 24h 天文轨道：夜 → 晨 → 昼 → 昏 → 夜 的环境渐变底，发光的活跃窗口条，醒来钻石刻度，
+		// 以及可拖拽 / 可键盘调节的起止把手。拖拽过程实时写 draft，松手（或键盘抬起 / 失焦）才经 commitNight 落盘。
+		// 零新增 Hook 类型：只用 useRef（轨道 DOM + 进行中的编辑），所有 DOM 度量都在事件里做并做了存在性守卫。
+		function CircadianTimeline(props) {
+			const { draft, setDraft, commitNight } = props;
+			const railRef = useRef(null);
+			const edit = useRef({ active: "", pending: null });
+
+			const startMin = parseClockMin(draft.nightStart);
+			const endMin = parseClockMin(draft.nightEnd);
+			const valid = Number.isFinite(startMin) && Number.isFinite(endMin);
+			const wakes = clampWakes(draft.nightWakes);
+			const len = valid ? circadianSpanMin(startMin, endMin) : 0;
+			const segs = valid ? circadianSegments(startMin, endMin) : [];
+			const pips = valid ? circadianWakeNotches(startMin, endMin, wakes) : [];
+			const pct = (min) => (Math.max(0, Math.min(CIRC_DAY, min)) / CIRC_DAY * 100).toFixed(3) + "%";
+
+			// 进行中的编辑存在 ref 里（pending = 最新的 {start,end} 分钟），松手时从它取值提交，不依赖可能滞后一帧的 draft 闭包。
+			const moveTo = (which, raw) => {
+				const ed = edit.current;
+				const base = ed.pending || { start: startMin, end: endMin };
+				const next = { start: base.start, end: base.end };
+				next[which] = Math.max(0, Math.min(CIRC_DAY, Math.round(raw)));
+				ed.pending = next;
+				setDraft(Object.assign({}, draft, { nightStart: formatClockMin(next.start), nightEnd: formatClockMin(next.end) }));
+			};
+			const commitEdit = () => {
+				const ed = edit.current;
+				const p = ed.pending;
+				ed.active = "";
+				ed.pending = null;
+				if (p && typeof commitNight === "function") commitNight({ start: formatClockMin(p.start), end: formatClockMin(p.end), wakes: wakes });
+			};
+			const minFromPointer = (e) => {
+				const el = railRef.current;
+				if (!el || typeof el.getBoundingClientRect !== "function" || !e || typeof e.clientX !== "number") return NaN;
+				const r = el.getBoundingClientRect();
+				if (!(r.width > 0)) return NaN;
+				return snapClockMin(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * CIRC_DAY, CIRC_SNAP);
+			};
+			const releaseCapture = (e) => {
+				try {
+					if (e && e.currentTarget && typeof e.currentTarget.releasePointerCapture === "function" && e.pointerId != null) {
+						e.currentTarget.releasePointerCapture(e.pointerId);
+					}
+				} catch { /* 指针已释放 */ }
+			};
+
+			const handle = (which, min, label) => h("div", {
+				key: which,
+				className: "fy-circ-handle " + which,
+				role: "slider",
+				tabIndex: 0,
+				"aria-label": label,
+				"aria-valuemin": 0,
+				"aria-valuemax": CIRC_DAY,
+				"aria-valuenow": min,
+				"aria-valuetext": formatClockMin(min),
+				"data-handle": which,
+				style: { left: pct(min) },
+				onKeyDown: (e) => {
+					if (!e) return;
+					const base = edit.current.pending || { start: startMin, end: endMin };
+					const cur = base[which];
+					let next = NaN;
+					if (e.key === "ArrowLeft" || e.key === "ArrowDown") next = cur - CIRC_KEY_STEP;
+					else if (e.key === "ArrowRight" || e.key === "ArrowUp") next = cur + CIRC_KEY_STEP;
+					else if (e.key === "Home") next = 0;
+					else if (e.key === "End") next = CIRC_DAY;
+					if (!Number.isFinite(next)) return;
+					if (typeof e.preventDefault === "function") e.preventDefault();
+					moveTo(which, next);
+				},
+				onKeyUp: commitEdit,
+				onBlur: commitEdit,
+				onPointerDown: (e) => {
+					if (e && typeof e.button === "number" && e.button > 0) return;   // 只响应主键 / 触摸 / 笔
+					edit.current.active = which;
+					edit.current.pending = null;
+					try {
+						if (e && e.currentTarget && typeof e.currentTarget.setPointerCapture === "function" && e.pointerId != null) {
+							e.currentTarget.setPointerCapture(e.pointerId);
+						}
+					} catch { /* 不支持指针捕获就退化为只在把手上拖 */ }
+				},
+				onPointerMove: (e) => {
+					if (edit.current.active !== which) return;
+					const m = minFromPointer(e);
+					if (Number.isFinite(m)) moveTo(which, m);
+				},
+				onPointerUp: (e) => { releaseCapture(e); commitEdit(); },
+				onPointerCancel: (e) => { releaseCapture(e); commitEdit(); },
+			}, h("span", { className: "fy-circ-handle-time", "aria-hidden": "true" }, formatClockMin(min)));
+
+			const applyPreset = (p) => {
+				setDraft(Object.assign({}, draft, { nightStart: p.start, nightEnd: p.end }));
+				if (typeof commitNight === "function") commitNight({ start: p.start, end: p.end, wakes: wakes });
+			};
+
+			return h("div", { className: "fy-circ", "data-valid": valid ? "true" : "false" },
+				h("div", { className: "fy-circ-head" },
+					h("span", { className: "fy-circ-win" }, valid ? formatClockMin(startMin) + " → " + formatClockMin(endMin) : "时间格式应为 HH:MM"),
+					valid ? h("span", { className: "fy-circ-badge" }, circadianDurationLabel(len) + " · 醒 " + wakes + " 次") : null),
+				h("div", { className: "fy-circ-rail", ref: railRef, role: "group", "aria-label": "24 小时作息轨道" },
+					h("div", { className: "fy-circ-sky", "aria-hidden": "true" }),
+					segs.map((sg, i) => h("div", {
+						key: "seg" + i, className: "fy-circ-span", "aria-hidden": "true",
+						style: { left: pct(sg.from), width: pct(sg.to - sg.from) },
+					})),
+					pips.map((m, i) => h("span", { key: "pip" + i, className: "fy-circ-pip", "aria-hidden": "true", style: { left: pct(m) } })),
+					valid ? handle("start", startMin, "醒来窗口开始") : null,
+					valid ? handle("end", endMin, "醒来窗口结束") : null,
+					h("div", { className: "fy-circ-ticks", "aria-hidden": "true" },
+						CIRC_TICKS.map((t) => h("span", { key: t, className: "fy-circ-tick", style: { left: pct(t * 60) } }, (t < 10 ? "0" : "") + t)))),
+				h("div", { className: "fy-circ-presets", role: "group", "aria-label": "作息预设" },
+					CIRC_PRESETS.map((p) => {
+						const on = valid && formatClockMin(startMin) === p.start && formatClockMin(endMin) === p.end;
+						return h("button", {
+							key: p.id, type: "button", className: "fy-btn fy-circ-preset" + (on ? " on" : ""),
+							"aria-pressed": on ? "true" : "false", "data-preset": p.id,
+							onClick: () => applyPreset(p),
+						}, p.label);
+					})));
+		}
+
 		function FreedomZone(props) {
-			const { draft, setDraft, save, busy, setSvc, flash, commitNight, genReport, genReview, report } = props;
+			const { draft, setDraft, save, setSvc, flash, commitNight } = props;
 			const { commitProps } = useSave({ save: save });
 
 			if (props.part === "schedule") {
-				// 作息（B站和抖音共用的生物钟窗口）
+				// 作息（B站和抖音共用的生物钟窗口）。输入框失焦走 commitNight()；时间轴 / 预设 / 步进器带覆盖值走 commitNight({start,end,wakes})。
+				const wakesNow = clampWakes(draft.nightWakes);
+				const commitBlur = () => { if (typeof commitNight === "function") commitNight(); };
+				const stepWakes = (delta) => {
+					const next = clampWakes(wakesNow + delta);
+					setDraft(Object.assign({}, draft, { nightWakes: next }));
+					if (typeof commitNight === "function") commitNight({ wakes: next });
+				};
 				return h(Card, { id: "fy-card-schedule", title: "作息", wbGroup: "freedom", bento: "full" },
+					h(CircadianTimeline, { draft: draft, setDraft: setDraft, commitNight: commitNight }),
 					h(Field, { label: "醒来窗口", htmlFor: "fy-night-start" },
 						h("input", {
 							id: "fy-night-start", className: "fy-input fy-w-sm", value: draft.nightStart, placeholder: "20:00",
 							onChange: (e) => setDraft(Object.assign({}, draft, { nightStart: e.target.value })),
-							onBlur: commitNight,
+							onBlur: commitBlur,
 						}),
 						h("span", { className: "fy-suffix" }, "→"),
 						h("input", {
 							id: "fy-night-end", className: "fy-input fy-w-sm", value: draft.nightEnd, placeholder: "24:00",
 							"aria-label": "醒来窗口结束",
 							onChange: (e) => setDraft(Object.assign({}, draft, { nightEnd: e.target.value })),
-							onBlur: commitNight,
+							onBlur: commitBlur,
 						})),
 					h(Field, { label: "醒来次数", suffix: "次", htmlFor: "fy-night-wakes" },
-						h("input", {
-							id: "fy-night-wakes", className: "fy-input fy-w-sm", type: "number", min: 1, max: 5, value: draft.nightWakes,
-							onChange: (e) => setDraft(Object.assign({}, draft, { nightWakes: e.target.value })),
-							onBlur: commitNight,
-						})),
-					h(Field, { label: "观看日报", htmlFor: "fy-report-btn" },
-						h("button", { id: "fy-report-btn", className: "fy-btn", disabled: busy === "report", onClick: genReport },
-							busy === "report" ? "生成中…" : "生成今日日报")),
-					h(Field, { label: "复盘日记", htmlFor: "fy-review-btn" },
-						h("button", { id: "fy-review-btn", className: "fy-btn", disabled: busy === "review", onClick: genReview },
-							busy === "review" ? "生成中…" : "写今日复盘")),
-					report ? h("pre", { className: "fy-report" }, report) : null);
+						h("div", { className: "fy-stepper" },
+							h("button", {
+								type: "button", className: "fy-btn fy-icon-btn fy-step-btn", "aria-label": "减少醒来次数",
+								disabled: wakesNow <= 1, onClick: () => stepWakes(-1),
+							}, "−"),
+							h("input", {
+								id: "fy-night-wakes", className: "fy-input fy-w-sm", type: "number", min: 1, max: 12, value: draft.nightWakes,
+								onChange: (e) => setDraft(Object.assign({}, draft, { nightWakes: e.target.value })),
+								onBlur: commitBlur,
+							}),
+							h("button", {
+								type: "button", className: "fy-btn fy-icon-btn fy-step-btn", "aria-label": "增加醒来次数",
+								disabled: wakesNow >= 12, onClick: () => stepWakes(1),
+							}, "+"))));
 			}
 
 			return h("section", Object.assign({
@@ -4746,7 +4823,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				"data-wb-group": "freedom",
 				"data-bento": "half",
 			}, spotlightProps()),
-				h(DangerZone, { title: "完全自由" },
+				h(DangerZone, { title: "完全自由", active: !!draft.freedomOn },
 					// 完全自由（总开关）：自由上网进程 + B站自由刷自动拉起
 					h(Field, { label: "完全自由" },
 						h(Toggle, {
@@ -4775,6 +4852,15 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 
 		// 测试注册表（见 00-shell.js）。
 		__test.FreedomZone = FreedomZone;
+		__test.CircadianTimeline = CircadianTimeline;
+		__test.parseClockMin = parseClockMin;
+		__test.formatClockMin = formatClockMin;
+		__test.circadianSegments = circadianSegments;
+		__test.circadianWakeNotches = circadianWakeNotches;
+		__test.circadianSpanMin = circadianSpanMin;
+		__test.circadianDurationLabel = circadianDurationLabel;
+		__test.snapClockMin = snapClockMin;
+		__test.clampWakes = clampWakes;
 
 		// ===== QuotaRow / isZeroNum（B站·抖音卡共用）=====
 		// 数值是否为"显式 0"（=不限）：空串不算（空串落到默认值）
@@ -4814,15 +4900,12 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 
 		// ===== DouyinCard =====
 		function DouyinCard(props) {
-			const { draft, setDraft, save, busy, startWatch, restartService, toggleFreeRoam } = props;
+			const { draft, setDraft, save, restartService, toggleFreeRoam } = props;
 			const set = (o) => setDraft(Object.assign({}, draft, o));
 
-			// 抖音
-			return h(ChannelCard, { id: "fy-ch-douyin", title: "抖音", wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
+			// 抖音（「开始看」等运行时动作在「大肥鱼 · 世界」，这里只留配置）
+			return h(ChannelCard, { id: "fy-ch-douyin", title: "抖音", channel: "douyin", enabled: props.enabled, wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
 				props.top || null,
-				h(Field, { label: "自主观看" },
-					h("button", { className: "fy-btn primary", disabled: busy === "watch", onClick: startWatch },
-						busy === "watch" ? "启动中…" : "开始看（10 分钟）")),
 				h(Field, { label: "静默模式" },
 					h(Toggle, {
 						on: draft.douyinSilent,
@@ -4878,7 +4961,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				}),
 				h(Group, { sub: true, title: "自由刷", defaultOpen: true },
 					h(FreeBrowse, { platform: "douyin", draft: draft, setDraft: setDraft, save: save, toggleFreeRoam: toggleFreeRoam })),
-				h(DangerZone, { title: "风控风险" },
+				h(DangerZone, { title: "风控风险", active: !!draft.douyinAt },
 					h(Field, { label: "评论带 @" },
 						h(Toggle, {
 							danger: true,
@@ -4913,11 +4996,11 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			return { bilibili: o };
 		}
 		function BiliCard(props) {
-			const { draft, setDraft, save, busy, startBiliWatch, toggleFreeRoam } = props;
+			const { draft, setDraft, save, toggleFreeRoam } = props;
 			const set = (o) => setDraft(Object.assign({}, draft, o));
 
-			// B站
-			return h(ChannelCard, { id: "fy-ch-bili", title: "B站", wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
+			// B站（静默刷一轮等运行时动作在「大肥鱼 · 世界」，这里只留配置）
+			return h(ChannelCard, { id: "fy-ch-bili", title: "B站", channel: "bilibili", enabled: props.enabled, wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
 				props.top || null,
 				h(Field, { label: "分享（@ 你）" },
 					h(Toggle, {
@@ -4939,12 +5022,9 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 					onUnlimited: (on) => { set({ shareDaily: on ? 0 : 3 }); save({ quota: { shareDaily: on ? 0 : 3 } }, "分享上限已保存"); },
 					onCommit: (n) => { set({ shareDaily: n }); save({ quota: { shareDaily: n } }, "分享上限已保存"); },
 				}),
-				h(Field, { label: "静默自助刷" },
-					h("button", { className: "fy-btn", disabled: busy === "biliwatch", onClick: startBiliWatch },
-						busy === "biliwatch" ? "启动中…" : "静默刷一轮")),
 				h(Group, { sub: true, title: "自由刷", defaultOpen: true },
 					h(FreeBrowse, { platform: "bili", draft: draft, setDraft: setDraft, save: save, toggleFreeRoam: toggleFreeRoam })),
-				h(DangerZone, { title: "活人感 · 写通道" },
+				h(DangerZone, { title: "活人感 · 写通道", active: BILI_DYK.some((d) => !!draft[d.on]) },
 					BILI_DYK.map((d) => {
 						const toggle = (v) => {
 							set({ [d.on]: v });
@@ -5044,7 +5124,8 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 		];
 		const WB_CH_STATE_LABEL = { ok: "正常", warn: "注意", off: "异常", unknown: "未检测" };
 
-		function FeiyuSection() {
+		// props.close：DSH 设置弹窗的关闭回调（跳去会话页侧栏的「大肥鱼 · 世界 / 记忆」前要先收起设置弹窗）。
+		function FeiyuSection(props) {
 			useStyles();
 
 			const [cfg, setCfg] = useState(null);
@@ -5065,7 +5146,6 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			// 存下来渲染「从备份恢复」入口，而不是落进 catch 显示一句「载入失败」。
 			const [corrupt, setCorrupt] = useState(null);
 			const [notice, setNotice] = useState(null);
-			const [report, setReport] = useState("");
 			const [wbCat, setWbCat] = useState("all");
 			const [cmdOpen, setCmdOpen] = useState(false);
 			const [wizardOpenSeq, setWizardOpenSeq] = useState(0);
@@ -5312,47 +5392,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				} finally { setBusy(""); }
 			}, [draft, flash]);
 
-			const genReport = useCallback(async () => {
-				setBusy("report");
-				try {
-					const r = await api("/report", { method: "POST", body: JSON.stringify({ days: 1 }) });
-					if (r.ok) { setReport(r.markdown || ""); flash("日报已生成：" + (r.path || "")); }
-					else flash((r.errors || []).join("；") || "生成失败", true);
-				} catch (e) {
-					flash("生成日报失败：" + ((e && e.message) || e), true);
-				} finally { setBusy(""); }
-			}, [flash]);
-
-			const startWatch = useCallback(async () => {
-				setBusy("watch");
-				try {
-					const r = await api("/watch", { method: "POST", body: JSON.stringify({ duration: 10, max: 3 }) });
-					flash(r.ok ? (r.note || "自主观看已开始") : (r.errors || []).join("；") || "启动失败", !r.ok);
-				} catch (e) {
-					flash("启动自主观看失败：" + ((e && e.message) || e), true);
-				} finally { setBusy(""); }
-			}, [flash]);
-
-			const genReview = useCallback(async () => {
-				setBusy("review");
-				try {
-					const r = await api("/review", { method: "POST", body: JSON.stringify({ days: 1 }) });
-					if (r.ok) { setReport(r.text || ""); flash("复盘已写进私人日记"); }
-					else flash((r.errors || []).join("；") || "复盘失败", true);
-				} catch (e) {
-					flash("复盘失败：" + ((e && e.message) || e), true);
-				} finally { setBusy(""); }
-			}, [flash]);
-
-			const startBiliWatch = useCallback(async () => {
-				setBusy("biliwatch");
-				try {
-					const r = await api("/bili-watch", { method: "POST", body: JSON.stringify({ max: 2 }) });
-					flash(r.ok ? (r.note || "B站静默刷已开始") : (r.errors || []).join("；") || "启动失败", !r.ok);
-				} catch (e) {
-					flash("启动 B站静默刷失败：" + ((e && e.message) || e), true);
-				} finally { setBusy(""); }
-			}, [flash]);
+			// 运行时动作（静默刷 / 自主观看 / 日报 / 复盘 / 唱歌）已迁到「大肥鱼 · 世界」，设置页只保留配置。
 
 			const toggleFreeRoam = useCallback(async (platform, on) => {
 				setBusy("freeroam:" + platform);
@@ -5423,17 +5463,41 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				}
 			}, [cfg, flash]);
 
-			const commitNight = useCallback(() => {
-				const start = String(draft.nightStart || "").trim() || "20:00";
-				const end = String(draft.nightEnd || "").trim() || "24:00";
-				const wakes = Math.max(1, Math.min(12, Number(draft.nightWakes) || 1));   // 后端 night-plan 上限是 12，以前夹到 5
+			// 作息落盘。无参 = 读草稿（输入框失焦）；带 {start,end,wakes}（可只给其中几项）= 用覆盖值 ——
+			// 时间轴拖拽松手 / 预设 / 步进器刚 setDraft，闭包里的 draft 还是上一帧，必须以覆盖值为准。
+			// 时间格式不合法就不落盘（后端 night-plan 解析不了会直接抛错），并如实提示。
+			const commitNight = useCallback(async (over) => {
+				const o = over && typeof over === "object" && ("start" in over || "end" in over || "wakes" in over) ? over : {};
+				const rawStart = (o.start != null ? String(o.start) : String(draft.nightStart || "")).trim() || "20:00";
+				const rawEnd = (o.end != null ? String(o.end) : String(draft.nightEnd || "")).trim() || "24:00";
+				const rawWakes = o.wakes != null ? o.wakes : draft.nightWakes;
+				const sMin = parseClockMin(rawStart);
+				const eMin = parseClockMin(rawEnd);
+				if (!Number.isFinite(sMin) || !Number.isFinite(eMin)) {
+					flash("作息时间格式应为 HH:MM，例如 20:00（24:00 表示午夜）", true);
+					return false;
+				}
+				const start = formatClockMin(sMin);
+				const end = formatClockMin(eMin);
+				const wakes = clampWakes(rawWakes);   // 后端 night-plan 上限是 12，以前夹到 5
 				// 只改第一个窗口：以前整组替换成单元素，多窗口配置一编辑就丢
 				const wins = ((cfg && cfg.night && Array.isArray(cfg.night.windows)) ? cfg.night.windows : []).slice();
 				const first = Object.assign({}, wins[0] || {}, { start: start, end: end, wakes: wakes });
 				wins[0] = first;
-				save({ night: { windows: wins } },
+				const ok = await save({ night: { windows: wins } },
 					"作息已保存：" + start + " → " + end + "，醒 " + wakes + " 次");
-			}, [cfg, draft, save]);
+				// 落盘后把输入框里的写法归一成落盘值（"8:30" → "08:30"、超界次数 → 12）；用户已经改去别的内容就不动它
+				if (ok) {
+					setDraft((prev) => {
+						const next = Object.assign({}, prev);
+						if (String(prev.nightStart || "").trim() === rawStart) next.nightStart = start;
+						if (String(prev.nightEnd || "").trim() === rawEnd) next.nightEnd = end;
+						if (String(prev.nightWakes).trim() === String(rawWakes).trim()) next.nightWakes = wakes;
+						return next;
+					});
+				}
+				return ok;
+			}, [cfg, draft, save, flash]);
 
 			const startNapcat = useCallback(async () => {
 				setBusy("svc:napcat");
@@ -5468,13 +5532,16 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				} finally { setBusy(""); }
 			}, [draft, flash]);
 
+			// 返回是否落盘成功：角色设定卡据此决定要不要把「未保存」基线前移。
 			const savePersona = useCallback(async () => {
 				setBusy("persona");
 				try {
 					await api("/persona", { method: "POST", body: JSON.stringify({ text: persona }) });
 					flash("角色设定已保存，她下次醒来就照这个活");
+					return true;
 				} catch (e) {
 					flash("保存失败：" + ((e && e.message) || e), true);
+					return false;
 				} finally { setBusy(""); }
 			}, [persona, flash]);
 
@@ -5533,6 +5600,32 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			const curDry = status ? !!status.dryRun : null;
 			const nextDry = curDry === true ? false : true;
 
+			// 跳去会话页侧栏的另一页（世界 / 记忆）：成功后收起设置弹窗；宿主 layout 不可用时只给一句温和提示，不报错。
+			const goPanel = (panelId, label) => {
+				if (navigateToPanel(panelId)) {
+					if (props && typeof props.close === "function") props.close();
+					return true;
+				}
+				flash("暂时跳不过去：请从会话页左侧栏打开「" + label + "」");
+				return false;
+			};
+			const goWorld = () => goPanel("feiyu-world", "大肥鱼 · 世界");
+			const goMemory = () => goPanel("feiyu-memory", "大肥鱼 · 记忆");
+
+			// 分类坞滑动光学胶囊：零 Hook 的 ref 回调 —— 选中的胶囊挂载 / 重渲染时把自己的几何写到 .fy-wb-pills 的 CSS 变量上，
+			// 并给容器加 .has-slider（此后选中态由 .fy-wb-slider 承担）。没有 DOM 度量（SSR / 测试桩）时什么都不做，退化为胶囊自带的实底选中态。
+			const syncPill = (el) => {
+				if (!el || !el.parentNode || typeof el.offsetWidth !== "number" || el.offsetWidth <= 0) return;
+				const box = el.parentNode;
+				if (box.style && typeof box.style.setProperty === "function") {
+					box.style.setProperty("--pill-x", el.offsetLeft + "px");
+					box.style.setProperty("--pill-y", el.offsetTop + "px");
+					box.style.setProperty("--pill-w", el.offsetWidth + "px");
+					box.style.setProperty("--pill-h", el.offsetHeight + "px");
+				}
+				if (box.classList && typeof box.classList.add === "function") box.classList.add("has-slider");
+			};
+
 			const workbenchCommands = [
 				// 通道卡片跳转
 				{ id: "jump-bili", title: "前往 B站 通道", group: "通道", keywords: ["b站", "bilibili", "bili", "弹幕", "动态", "cookie", "自由刷"], badge: chBadge("bilibili"), run: () => jumpToCard("fy-ch-bili") },
@@ -5548,7 +5641,10 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				// 自由与作息跳转
 				{ id: "jump-freedom", title: "前往 完全自由", group: "自由与作息", keywords: ["完全自由", "freedom", "危险区", "放飞"], danger: true, run: () => jumpToCard("fy-card-freedom") },
 				{ id: "jump-experimental", title: "前往 实验功能", group: "自由与作息", keywords: ["实验功能", "实验", "唱歌", "rvc", "自我升级", "自由上网", "人格进化"], danger: true, run: () => jumpToCard("fy-card-experimental") },
-				{ id: "jump-schedule", title: "前往 作息与日报", group: "自由与作息", keywords: ["作息", "schedule", "醒来窗口", "生物钟", "日报", "复盘"], run: () => jumpToCard("fy-card-schedule") },
+				{ id: "jump-schedule", title: "前往 生物钟作息", group: "自由与作息", keywords: ["作息", "schedule", "醒来窗口", "醒来次数", "生物钟", "时间轴", "夜猫"], run: () => jumpToCard("fy-card-schedule") },
+				// 会话页侧栏的另外两页：运行时动作（静默刷 / 自主观看 / 日报 / 复盘 / 唱歌 / 语音对话记录）都在世界里
+				{ id: "nav-world", title: "前往大肥鱼世界 ↗", group: "前往世界", keywords: ["世界", "world", "生命中枢", "舞台", "活动台", "静默刷", "自主观看", "开始看", "唱一首", "唱歌", "日报", "复盘", "对话记录"], run: () => goWorld() },
+				{ id: "nav-memory", title: "打开大肥鱼 · 记忆 ↗", group: "前往世界", keywords: ["记忆", "memory", "八层记忆", "图谱", "回忆", "atlas"], run: () => goMemory() },
 				// 快捷操作
 				{ id: "act-wizard", title: "展开配置向导", group: "快捷操作", keywords: ["向导", "wizard", "引导", "配置", "初始化"], run: () => setWizardOpenSeq((n) => n + 1) },
 				{ id: "act-refresh", title: "刷新全部状态", group: "快捷操作", keywords: ["刷新", "refresh", "同步", "重检", "状态"], run: () => refreshAll() },
@@ -5565,10 +5661,6 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 						if (ok) setStatus((prev) => Object.assign({}, prev || {}, { dryRun: nextDry }));
 					},
 				},
-				{ id: "act-bili-watch", title: "B站静默刷一轮", group: "快捷操作", keywords: ["b站", "bilibili", "静默刷", "刷视频"], disabled: busy === "biliwatch", run: () => startBiliWatch() },
-				{ id: "act-douyin-watch", title: "抖音开始看（10 分钟）", group: "快捷操作", keywords: ["抖音", "douyin", "自主观看", "开始看"], disabled: busy === "watch", run: () => startWatch() },
-				{ id: "act-report", title: "生成今日日报", group: "快捷操作", keywords: ["日报", "report", "观看日报"], disabled: busy === "report", run: () => genReport() },
-				{ id: "act-review", title: "写今日复盘", group: "快捷操作", keywords: ["复盘", "review", "日记"], disabled: busy === "review", run: () => genReview() },
 				{ id: "act-voice-test", title: "试听当前音色", group: "快捷操作", keywords: ["音色", "试听", "语音", "voice"], disabled: busy === "voice", run: () => testVoice() },
 			];
 
@@ -5592,7 +5684,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 
 			return h("div", { className: "fy-panel", "data-wb-cat": wbCat },
 
-				// 抬头（配置文件路径放 title，不占版面；右侧提供命令舱入口与生命中枢提示）
+				// 抬头（配置文件路径放 title，不占版面；右侧提供命令舱入口与前往「大肥鱼世界」的发光入口）
 				h("div", {
 					className: "fy-hero",
 					"data-wb-group": "always",
@@ -5600,7 +5692,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 					title: "配置文件：" + (cfgPath || "~/.dsh/feiyu.config.json") + "（面板改动即时写入，下次唤醒/重启生效）",
 				},
 					h("div", { className: "fy-hero-meta" },
-						h("div", { className: "fy-avatar" }, "🐟"),
+						h("div", { className: "fy-avatar" }, h(KoiIcon, { size: 20, className: "fy-koi-glyph" })),
 						h("div", { className: "fy-h1" }, "大肥鱼 · 私享版")),
 					h("div", { className: "fy-hero-act" },
 						h("button", {
@@ -5609,11 +5701,13 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 							"aria-label": "打开快捷命令舱",
 							onClick: () => setCmdOpen(true),
 						}, "指令", h("kbd", { className: "fy-cmd-kbd" }, "Ctrl K")),
-						h(Tip, {
-							id: "fy-tip-stage-entry",
-							label: "生命中枢",
-							text: "点击左侧栏「大肥鱼 · 生命中枢」可进入实时动态舞台与窗口内全屏展示。",
-						}))),
+						// 状态点跟随生物钟：运行中 = 绿光，停着 = 琥珀，还没读到 = 灰
+						h("button", {
+							type: "button",
+							className: "fy-btn fy-portal-btn",
+							"data-state": !status ? "idle" : (status.scheduler && status.scheduler.ok ? "ok" : "warn"),
+							onClick: goWorld,
+						}, h("span", { className: "fy-portal-dot", "aria-hidden": "true" }), "前往大肥鱼世界", h(ArrowUpRightIcon, { size: 13 })))),
 
 				// 黏性工作台分类坞（仅 CSS data-wb-cat 过滤，零卸载，未保存草稿完整保留）
 				h("div", {
@@ -5625,6 +5719,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 					onKeyDown: onWbNavKeyDown,
 				},
 					h("div", { className: "fy-wb-pills", role: "presentation" },
+						h("span", { className: "fy-wb-slider", "aria-hidden": "true" }),
 						WB_CATS.map((cat) => {
 							const active = wbCat === cat.id;
 							const isCh = cat.id === "channels";
@@ -5632,6 +5727,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 							const isWarn = isCh && channelAlerts > 0;
 							return h("button", {
 								key: cat.id,
+								ref: active ? syncPill : undefined,
 								type: "button",
 								role: "tab",
 								className: "fy-wb-pill" + (active ? " on" : ""),
@@ -5665,7 +5761,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				// 状态条：5 通道状态点 | 演练·真发 | 体检；ESP32 的开关态直接读 platforms.esp32
 				S(h(StatusBar, {
 					raw: cx.raw, platforms: platforms, status: status, selftest: selftest, busy: busy,
-					runSelftest: runSelftest, save: save, setStatus: setStatus,
+					runSelftest: runSelftest, save: save, setStatus: setStatus, onJump: jumpToCard,
 					refresh: refreshAll, errs: Object.keys(softErr).map((k) => softErr[k]).concat(cx.err ? ["连接状态读取失败：" + cx.err] : []),
 				})),
 
@@ -5675,24 +5771,29 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				S(cx.msg ? h("div", { className: "fy-notice" + (cx.msg.err ? " err" : ""), role: cx.msg.err ? "alert" : "status", "data-wb-group": "always", "data-bento": "full" }, cx.msg.text) : null),
 
 				// 通道卡：B站、抖音、QQ、微信、小智ESP32
+				// enabled = 平台启用开关的当前态（缺省按开）：卡片据此给 data-enabled，关着的通道整卡淡出
 				S(h(BiliCard, {
-					draft: draft, setDraft: setDraft, save: save, busy: busy, startBiliWatch: startBiliWatch, toggleFreeRoam: toggleFreeRoam,
+					draft: draft, setDraft: setDraft, save: save, toggleFreeRoam: toggleFreeRoam,
 					state: chState("bilibili"), toggle: platToggle("bilibili"), action: chAction("bilibili"), top: chTop("bilibili"),
+					enabled: platforms.bilibili !== false,
 				})),
 				S(h(DouyinCard, {
-					draft: draft, setDraft: setDraft, save: save, busy: busy, startWatch: startWatch,
+					draft: draft, setDraft: setDraft, save: save,
 					restartService: restartService, toggleFreeRoam: toggleFreeRoam,
 					state: chState("douyin"), toggle: platToggle("douyin"), action: chAction("douyin"), top: chTop("douyin"),
+					enabled: platforms.douyin !== false,
 				})),
 				S(h(QqCard, {
 					draft: draft, setDraft: setDraft, saveProactive: saveProactive,
 					state: chState("qq"), toggle: platToggle("qq"), action: chAction("qq"), top: chTop("qq"),
+					enabled: platforms.qq !== false,
 				})),
 				S(h(WechatCard, {
 					draft: draft, setDraft: setDraft, save: save,
 					state: chState("wechat"), toggle: platToggle("wechat"), action: chAction("wechat"), top: chTop("wechat"),
+					enabled: platforms.wechat !== false,
 				})),
-				S(h(Esp32Card, { toggle: platToggle("esp32") })),
+				S(h(Esp32Card, { toggle: platToggle("esp32"), enabled: platforms.esp32 !== false })),
 
 				// 通用区：主人 / 大脑 / 音色
 				S(h(GeneralCards, {
@@ -5712,11 +5813,10 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				})),
 				// 实验功能（T10）：唱歌/RVC、自我升级、自由上网、人格进化，默认关闭、开启需确认
 				S(h(ExperimentalZone, {
-					draft: draft, setDraft: setDraft, save: save, setSvc: setSvc, flash: flash, busy: busy, setBusy: setBusy,
+					draft: draft, setDraft: setDraft, save: save, setSvc: setSvc, flash: flash,
 				})),
 				S(h(FreedomZone, {
-					part: "schedule", draft: draft, setDraft: setDraft, busy: busy, commitNight: commitNight,
-					genReport: genReport, genReview: genReview, report: report,
+					part: "schedule", draft: draft, setDraft: setDraft, commitNight: commitNight,
 				})),
 
 				// 尾部挂载全局命令舱（保持前面所有直属子序与扁平 hookIndex 恒定）
@@ -5734,31 +5834,61 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 		__test.WB_CATS = WB_CATS;
 
 		// ── 客户端插件入口 ────────────────────────────────────────────────────
-		// 记忆页独立成一个设置页（只读八层），与设置页共享同一套样式。
-		function MemorySection() {
+		// 三个槽位，职责互不重叠：
+		//   · 设置页侧栏「大肥鱼」        = 纯配置（FeiyuSection）
+		//   · 会话页侧栏「大肥鱼 · 世界」 = 活体栖境：陪伴互动 / 通道实况 / 手账（StageSection）
+		//   · 会话页侧栏「大肥鱼 · 记忆」 = 记忆星海 / 时光胶片 / 自我与提醒（MemoryPage）
+		const FEIYU_PANEL_WORLD = "feiyu-world";
+		const FEIYU_PANEL_MEMORY = "feiyu-memory";
+
+		// 会话页主区挂载：包一层 useStyles，保证样式只注入一次
+		function WorldPanelPage() {
+			useStyles();
+			return h(StageSection);
+		}
+
+		function MemoryPanelPage() {
 			useStyles();
 			return h(MemoryPage);
 		}
 
+		// 侧栏入口图标：宿主按 { size, active } 传参，缺省按 18 渲染
+		function WorldPanelIcon(props) {
+			return h(KoiIcon, { size: (props && props.size) || 18 });
+		}
+
+		function MemoryPanelIcon(props) {
+			return h(GalaxyIcon, { size: (props && props.size) || 18 });
+		}
+
 		function apply(ctx) {
-			ctx.slots.inject("settings.section", () => ctx.slots.register({
-				name: "settings.section",
-				id: "dsh-feiyu-stage",
-				order: 459,
-				label: () => "大肥鱼 · 生命中枢",
-			}, StageSection));
+			setHostCtx(ctx);
 			ctx.slots.inject("settings.section", () => ctx.slots.register({
 				name: "settings.section",
 				id: "dsh-feiyu",
 				order: 460,
 				label: () => "大肥鱼",
 			}, FeiyuSection));
-			ctx.slots.inject("settings.section", () => ctx.slots.register({
-				name: "settings.section",
-				id: "dsh-feiyu-memory",
-				order: 461,
+			ctx.slots.inject("main", () => ctx.slots.register({
+				name: "main",
+				key: FEIYU_PANEL_WORLD,
+			}, WorldPanelPage));
+			ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({
+				name: "sidebar.panellist",
+				id: FEIYU_PANEL_WORLD,
+				order: 40,
+				label: () => "大肥鱼 · 世界",
+			}, WorldPanelIcon));
+			ctx.slots.inject("main", () => ctx.slots.register({
+				name: "main",
+				key: FEIYU_PANEL_MEMORY,
+			}, MemoryPanelPage));
+			ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({
+				name: "sidebar.panellist",
+				id: FEIYU_PANEL_MEMORY,
+				order: 41,
 				label: () => "大肥鱼 · 记忆",
-			}, MemorySection));
+			}, MemoryPanelIcon));
 		}
 
 		// ===== WizardPanel =====
@@ -6557,25 +6687,9 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			},
 		];
 
-		// 唱歌/RVC 的入口（以前在「音色」卡里，默认开着）。只有解锁后才出现。
-		function SingAction(props) {
-			const { busy, setBusy, flash } = props;
-			return h(Field, { label: "唱歌 / RVC" },
-				h("button", {
-					className: "fy-btn", disabled: busy === "sing",
-					onClick: async () => {
-						setBusy("sing");
-						try {
-							const r = await api("/sing", { method: "POST", body: JSON.stringify({ theme: "白饭" }) });
-							flash(r.ok ? "写词合成中，唱完发你 QQ 🎵" : "启动失败", !r.ok);
-						} catch (e) { flash("唱歌失败：" + ((e && e.message) || e), true); }
-						finally { setBusy(""); }
-					},
-				}, busy === "sing" ? "唱着呢…" : "唱一首"));
-		}
-
+		// 「唱一首」属运行时动作，已迁到「大肥鱼 · 世界」的动作台；这里只管开关与风险确认。
 		function ExperimentalZone(props) {
-			const { draft, setDraft, save, setSvc, flash, busy, setBusy } = props;
+			const { draft, setDraft, save, setSvc, flash } = props;
 			const { commitProps } = useSave({ save: save });
 			const [pending, setPending] = useState("");   // 待二次确认的实验项（draft 键）
 
@@ -6602,7 +6716,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			const applyOn = async (key) => {
 				setPending("");
 				setKey(key, true);
-				if (key === "singOn") { await save({ qq: { sing: true } }, "唱歌已开：在实验区点「唱一首」试试"); return; }
+				if (key === "singOn") { await save({ qq: { sing: true } }, "唱歌已开：前往大肥鱼世界可随时点「唱一首」"); return; }
 				if (key === "webSelfUp") { await save({ web: { selfUpgrade: { enabled: true } } }, "自我升级已开：改代码前强制备份，改完强制测试+日志"); return; }
 				if (key === "evoOn") { await save({ personality: { evolve: { enabled: true } } }, "人格进化已开：她定期复盘并更新自己的人设"); return; }
 				if (key === "webRoam") {
@@ -6630,7 +6744,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				"data-wb-group": "freedom",
 				"data-bento": "half",
 			}, spotlightProps()),
-				h(DangerZone, { title: "实验功能" },
+				h(DangerZone, { title: "实验功能", active: !!(draft.singOn || draft.webSelfUp || draft.webRoam || draft.evoOn) },
 					EXP_ITEMS.map((it) => h(Field, { key: it.key, label: it.label },
 						h(Tip, { label: it.label + " 风险说明", text: it.risk }),
 						h(Toggle, {
@@ -6650,7 +6764,6 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 							id: "fy-evo-days", type: "number", min: 1, max: 30, value: draft.evoDays,
 							onChange: (e) => setDraft(Object.assign({}, draft, { evoDays: e.target.value })),
 						}, commitProps("personality.evolve.days", "进化间隔已保存", { className: "fy-input fy-w-xs", parse: (v) => Math.max(1, Number(v) || 2) })))) : null,
-					draft.singOn ? h(SingAction, { busy: busy, setBusy: setBusy, flash: flash }) : null,
 					pendingItem ? h("div", { className: "fy-exp-confirm", role: "group", "aria-label": "确认开启实验功能" },
 						h("div", { className: "fy-exp-confirm-title" }, "确认开启「" + pendingItem.label + "」？"),
 						h("div", { className: "fy-exp-confirm-risk" }, pendingItem.risk),
@@ -6663,589 +6776,961 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 		__test.EXP_ITEMS = EXP_ITEMS;
 		__test.ExperimentalZone = ExperimentalZone;
 
-		// ===== Living Stage Data Layer (T04) =====
-		// 聚合只读拉取、纯内存高拟真体验快照（零写盘、零密钥）、纯派生模型 deriveStageModel。
+		// ===== Living Sanctuary Data Layer =====
+		// /world 单次聚合 + SSE 神经总线 + 互动引擎；演示态纯内存（零 POST、零写盘、零密钥）。
+		// 全部纯函数（归一化 / 反应模拟 / 情绪色板）与 useStageData Hook 同居此片段，供后续片段只读引用。
 
 		const STAGE_DEMO_ANCHOR = 1796803200000;
+		const STAGE_DEMO_NOTICE = "演示态：不写入真实配置";
+		const STAGE_HOLD_MS = 4000;
 
-		const STAGE_CHANNEL_ORDER = ["bilibili", "douyin", "qq", "wechat", "esp32"];
+		const STAGE_CHANNELS = [
+			{ id: "bilibili", label: "B站" },
+			{ id: "douyin", label: "抖音" },
+			{ id: "qq", label: "QQ" },
+			{ id: "wechat", label: "微信" },
+			{ id: "esp32", label: "ESP32" },
+		];
 
-		const STAGE_CHANNEL_LABELS = {
-			bilibili: "B站",
-			douyin: "抖音",
-			qq: "QQ",
-			wechat: "微信",
-			esp32: "小智 ESP32",
+		const STAGE_EMOTION_LABELS = {
+			angry: "生气", confident: "自信", confused: "困惑", cool: "酷", crying: "大哭", delicious: "馋嘴",
+			embarrassed: "害羞", funny: "搞怪", happy: "开心", kissy: "飞吻", laughing: "大笑", loving: "爱心",
+			neutral: "日常", relaxed: "悠闲", sad: "难过", shocked: "震惊", silly: "犯傻", sleepy: "犯困",
+			surprised: "惊讶", thinking: "思考", winking: "眨眼",
 		};
 
-		// 纯内存演示快照：供生命中枢「演示态」展示完整生命体征，绝不写入任何配置、绝不含任何密钥或真实局域网地址。
-		const STAGE_DEMO_SNAPSHOT = {
-			config: {
-				ok: true,
-				config: {
-					platforms: { bilibili: true, douyin: true, qq: true, wechat: true, esp32: true },
-					quota: { shareDaily: 3 },
-					guard: { dryRun: true },
-					owner: { name: "船长" },
-					brain: { mode: "active" },
-				},
-			},
-			status: {
-				ok: true,
-				today: "2026-12-09",
-				scheduler: { ok: true, reason: "已启动（每 60 秒 tick）" },
-				sharesToday: 2,
-				sharesMax: 3,
-				commentsToday: 14,
-				mood: { value: 84, hunger: 18 },
-				dryRun: true,
-				selftestPassed: true,
-				ownerSet: true,
-				rvcVoice: "feiyu-coral-v2",
-				qqChannel: { napcat: { ok: true, online: true } },
-			},
-			services: {
-				ok: true,
-				services: {
-					qq: { running: true, pid: 4102 },
-					wechat: { running: true, pid: 4188 },
-					douyin: { running: true, pid: 4215 },
-				},
-			},
-			connections: {
-				ok: true,
-				checkedAt: STAGE_DEMO_ANCHOR - 12000,
-				bilibili: { configured: true, loggedIn: true, mid: "204880", name: "深海大肥鱼", checkedAt: STAGE_DEMO_ANCHOR - 12000, error: null },
-				douyin: { configured: true, loggedIn: false, nickname: "大肥鱼游呀游", secUid: "", cookieAgeSec: 86400, checkedAt: STAGE_DEMO_ANCHOR - 12000, error: "登录态待续签", login: { state: "waiting", remainingSec: 95 } },
-				qq: { gateway: { ok: true, url: "http://127.0.0.1:3000" }, loggedIn: true, uin: "20261209", nickname: "大肥鱼", qr: { exists: false, ageSec: null, expired: false }, error: null },
-				wechat: { alive: true, ageSec: 6 },
-				esp32: {
-					enabled: true,
-					running: true,
-					devices: [{ deviceId: "02:00:5e:fe:10:01", state: "listening" }],
-				},
-			},
-			qqQr: null,
-			doctor: {
-				ok: true,
-				checkedAt: STAGE_DEMO_ANCHOR - 18000,
-				counts: { blocker: 0, warn: 1, info: 1 },
-				entries: [
-					{
-						id: "channel.douyin.renew",
-						source: "channels",
-						severity: "warn",
-						title: "抖音登录态待续签",
-						detail: "当前会话即将到期，演示态仅模拟提醒，不写入真实配置。",
-						checkedAt: STAGE_DEMO_ANCHOR - 18000,
-						stale: false,
-						platform: "douyin",
-						fix: { kind: "manual", label: "扫码续签", why: "在通道检视舱扫码登录即可恢复。" },
-					},
-					{
-						id: "stage.demo.notice",
-						source: "stage",
-						severity: "info",
-						title: "演示模式预览中",
-						detail: "展示数据常驻内存，切回真实态即可查看本机实时遥测。",
-						checkedAt: STAGE_DEMO_ANCHOR - 18000,
-						stale: false,
-						fix: null,
-					},
-				],
-				fixable: [],
-			},
-			esp32: {
-				ok: true,
-				enabled: true,
-				running: true,
-				publicHost: "192.0.2.18",
-				otaUrl: "http://192.0.2.18:8765/xiaozhi/ota/",
-				tokenSet: true,
-				asrAvailable: true,
-				devices: [
-					{
-						deviceId: "02:00:5e:fe:10:01",
-						clientId: "demo-c1",
-						sessionId: "demo-s1",
-						state: "listening",
-						connectedAt: STAGE_DEMO_ANCHOR - 480000,
-						lastSeenAt: STAGE_DEMO_ANCHOR - 4000,
-						remoteAddress: "192.0.2.51",
-					},
-				],
-				lastError: "",
-			},
-			esp32Log: {
-				ok: true,
-				device: "02:00:5e:fe:10:01",
-				limit: 20,
-				rows: [
-					{ deviceId: "02:00:5e:fe:10:01", role: "user", text: "大肥鱼，今晚海边风大不大呀？", meta: {} },
-					{
-						deviceId: "02:00:5e:fe:10:01",
-						role: "assistant",
-						text: "刚看了一眼预报，微风 3 级很舒服，记得顺手带件薄外套！",
-						meta: { latency: { vadMs: 98, asrMs: 285, llmFirstMs: 430, ttsFirstMs: 172, totalMs: 985 } },
-					},
-					{ deviceId: "02:00:5e:fe:10:01", role: "user", text: "那你帮我记一下，周末去水族馆拍蓝水母。", meta: {} },
-					{
-						deviceId: "02:00:5e:fe:10:01",
-						role: "assistant",
-						text: "记好啦！已经存进「深海观展」记忆星云，周六上午提前提醒你。",
-						meta: { latency: { vadMs: 92, asrMs: 268, llmFirstMs: 410, ttsFirstMs: 165, totalMs: 935 } },
-					},
-				],
-			},
-			avatar: {
-				ok: true,
-				packs: [
-					{
-						packId: "demo-pack-abyssal",
-						name: "深海荧光鱼 · 典藏版",
-						sizeBytes: 2457600,
-						emotions: 21,
-						missing: [],
-						createdAt: STAGE_DEMO_ANCHOR - 86400000,
-						ok: true,
-						warnings: [],
-					},
-					{
-						packId: "demo-pack-pixel",
-						name: "像素气泡鱼 · 轻巧版",
-						sizeBytes: 1572864,
-						emotions: 21,
-						missing: [],
-						createdAt: STAGE_DEMO_ANCHOR - 172800000,
-						ok: true,
-						warnings: [],
-					},
-				],
-			},
-			memoryOverview: {
-				ok: true,
-				view: "overview",
-				data: {
-					mode: "active",
-					counts: { today: 9, total: 342, due: 4, alarms: 2, contacts: 6, groups: 2 },
-					lastStory: { day: "2026-12-09", builtAt: STAGE_DEMO_ANCHOR - 3600000, threads: 4 },
-					lastConsolidate: { lastRunAt: STAGE_DEMO_ANCHOR - 1800000, processed: 68 },
-					errors: [],
-				},
-			},
-			topics: {
-				ok: true,
-				view: "topics",
-				data: [
-					{ id: "demo-tp-01", name: "深海观展", parent: null, kw: ["水母", "蓝光", "水族馆"], weight: 4.8, epCount: 24 },
-					{ id: "demo-tp-02", name: "晚安歌单", parent: null, kw: ["轻音乐", "雨声", "助眠"], weight: 4.2, epCount: 19 },
-					{ id: "demo-tp-03", name: "小智语音", parent: null, kw: ["ESP32", "唤醒", "形象包"], weight: 3.9, epCount: 17 },
-					{ id: "demo-tp-04", name: "B站追番", parent: null, kw: ["弹幕", "科普", "深海鱼"], weight: 3.5, epCount: 15 },
-					{ id: "demo-tp-05", name: "海边散步", parent: "demo-tp-01", kw: ["海风", "日落", "薄外套"], weight: 3.2, epCount: 13 },
-					{ id: "demo-tp-06", name: "咖啡手冲", parent: null, kw: ["耶加雪菲", "滤杯", "午后"], weight: 2.9, epCount: 11 },
-					{ id: "demo-tp-07", name: "夜间复盘", parent: "demo-tp-02", kw: ["日记", "心情", "复盘"], weight: 2.7, epCount: 10 },
-					{ id: "demo-tp-08", name: "桌面像素", parent: "demo-tp-03", kw: ["表情", "帧率", "微光"], weight: 2.4, epCount: 8 },
-					{ id: "demo-tp-09", name: "抖音发现", parent: "demo-tp-04", kw: ["美食", "猫咪", "萌宠"], weight: 2.1, epCount: 7 },
-					{ id: "demo-tp-10", name: "雨天书单", parent: "demo-tp-06", kw: ["科幻", "长夜", "摘抄"], weight: 1.9, epCount: 6 },
-					{ id: "demo-tp-11", name: "周末野餐", parent: "demo-tp-05", kw: ["草坪", "柠檬茶", "晴天"], weight: 1.6, epCount: 5 },
-					{ id: "demo-tp-12", name: "灵感碎片", parent: "demo-tp-07", kw: ["涂鸦", "念头", "备忘"], weight: 1.4, epCount: 4 },
-				],
-			},
-			brain: {
-				ok: true,
-				mode: "active",
-				episodes: 342,
-				facts: { total: 48, active: 42, noProv: 0 },
-				intents: { total: 5, byState: { pending: 2, done: 3 } },
-				consolidation: { lastRunAt: STAGE_DEMO_ANCHOR - 1800000, processed: 68 },
-				derived: { schemata: 4, competence: 7 },
-				tasks: { queued: 1, leased: 0 },
-				today: { episodes: 9, recalls: 16 },
-			},
+		// 21 枚情绪按氛围分 4 组（合计 6 + 5 + 5 + 5 = 21，无遗漏无重复）。
+		const STAGE_EMOTIONS = [
+			{ key: "warm", label: "甜暖", emotions: ["happy", "loving", "kissy", "winking", "delicious", "relaxed"] },
+			{ key: "lively", label: "欢脱", emotions: ["laughing", "funny", "silly", "confident", "cool"] },
+			{ key: "muse", label: "思索惊奇", emotions: ["thinking", "confused", "surprised", "shocked", "neutral"] },
+			{ key: "blue", label: "委屈困倦", emotions: ["sad", "crying", "angry", "embarrassed", "sleepy"] },
+		];
+
+		const STAGE_ACTIVITIES = [
+			{ id: "web", label: "自由上网" },
+			{ id: "bilibili", label: "刷B站" },
+			{ id: "douyin", label: "刷抖音" },
+			{ id: "binge", label: "看番" },
+			{ id: "rest", label: "歇着" },
+			{ id: "off", label: "自由时间" },
+		];
+
+		const STAGE_FEED_COLORS = {
+			bilibili: "#fb7299", douyin: "#25d3d0", qq: "#3b9cff", wechat: "#2fbf71", esp32: "#14b8a6", sanctuary: "#a78bfa",
 		};
 
-		function stageDataSevOf(entry) {
-			const s = entry && entry.severity;
-			return s === "blocker" || s === "warn" || s === "info" ? s : "warn";
+		const STAGE_ESP_STATE_LABELS = {
+			listening: "聆听中", speaking: "说话中", idle: "待机", connected: "已连接", thinking: "思考中", offline: "离线",
+		};
+
+		// 情绪色相（HSL）：驱动水面焦散 / 光柱 / 光环；每一枚情绪有独立气质。
+		const STAGE_EMOTION_HSL = {
+			happy: [48, 92, 60], loving: [340, 82, 66], kissy: [326, 80, 68], winking: [28, 90, 62], delicious: [22, 92, 60],
+			relaxed: [168, 62, 56], laughing: [42, 94, 60], funny: [36, 90, 62], silly: [292, 66, 68], confident: [262, 74, 66],
+			cool: [200, 82, 58], thinking: [216, 76, 64], confused: [252, 54, 68], surprised: [188, 86, 58], shocked: [172, 80, 54],
+			neutral: [208, 64, 62], embarrassed: [350, 72, 70], sad: [224, 58, 60], crying: [212, 66, 58], angry: [4, 82, 60],
+			sleepy: [246, 52, 64],
+		};
+
+		function stageEmotionLabel(emotion) {
+			return STAGE_EMOTION_LABELS[emotion] || STAGE_EMOTION_LABELS.neutral;
 		}
 
-		function stageExtractLatency(rows) {
-			if (!Array.isArray(rows)) return null;
-			for (let i = rows.length - 1; i >= 0; i--) {
-				const m = rows[i] && rows[i].meta;
-				if (m && m.latency && typeof m.latency === "object") {
-					const l = m.latency;
-					return {
-						vadMs: l.vadMs != null ? Number(l.vadMs) : null,
-						asrMs: l.asrMs != null ? Number(l.asrMs) : null,
-						llmFirstMs: l.llmFirstMs != null ? Number(l.llmFirstMs) : null,
-						ttsFirstMs: l.ttsFirstMs != null ? Number(l.ttsFirstMs) : null,
-						totalMs: l.totalMs != null ? Number(l.totalMs) : null,
-					};
+		function stageIsEmotion(emotion) {
+			return typeof emotion === "string" && Object.prototype.hasOwnProperty.call(STAGE_EMOTION_HSL, emotion);
+		}
+
+		function emotionPalette(emotion) {
+			const key = stageIsEmotion(emotion) ? emotion : "neutral";
+			const c = STAGE_EMOTION_HSL[key];
+			const hue = c[0];
+			return {
+				emotion: key,
+				h: hue, s: c[1], l: c[2],
+				accent: "hsl(" + hue + " " + c[1] + "% " + c[2] + "%)",
+				glow: "hsla(" + hue + " " + c[1] + "% " + c[2] + "% / 0.38)",
+				soft: "hsla(" + hue + " " + c[1] + "% " + Math.min(92, c[2] + 24) + "% / 0.22)",
+				ink: "hsl(" + hue + " " + Math.max(30, c[1] - 24) + "% " + Math.max(22, c[2] - 30) + "%)",
+			};
+		}
+
+		function stageUnref(timer) {
+			try { if (timer && typeof timer.unref === "function") timer.unref(); } catch {}
+			return timer;
+		}
+
+		function stageUrlOfEmotion(emotion) {
+			return API + "/avatar/emotion?name=" + encodeURIComponent(stageIsEmotion(emotion) ? emotion : "neutral");
+		}
+
+		function stageCanLoadImages() {
+			return typeof Image !== "undefined";
+		}
+
+		function guardStageDemo(demo, fn) {
+			if (demo) return { ok: false, blocked: true, demo: true, message: STAGE_DEMO_NOTICE };
+			return typeof fn === "function" ? fn() : undefined;
+		}
+
+		function stageIsEditableTarget(target) {
+			if (!target || typeof target !== "object") return false;
+			const tag = String(target.tagName || "").toUpperCase();
+			if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+			return !!target.isContentEditable;
+		}
+
+		function stageNum(v, dflt) {
+			const n = Number(v);
+			return Number.isFinite(n) ? n : (dflt === undefined ? 0 : dflt);
+		}
+
+		function stagePad2(n) {
+			return (n < 10 ? "0" : "") + Math.floor(n);
+		}
+
+		function stageParseHM(text) {
+			const m = /^(\d{1,2}):(\d{2})$/.exec(String(text == null ? "" : text).trim());
+			if (!m) return null;
+			return clampNum(Number(m[1]) + Number(m[2]) / 60, 0, 24);
+		}
+
+		function stagePhaseOf(hour) {
+			const h0 = Math.floor(clampNum(hour, 0, 23.999));
+			if (h0 >= 6 && h0 < 10) return { key: "dawn", label: "刚醒迷糊" };
+			if (h0 >= 10 && h0 < 11) return { key: "morning", label: "晨间清醒" };
+			if (h0 >= 11 && h0 < 13) return { key: "lunch", label: "午饭时刻" };
+			if (h0 >= 13 && h0 < 17) return { key: "afternoon", label: "午后日常" };
+			if (h0 >= 17 && h0 < 20) return { key: "dinner", label: "晚饭时刻" };
+			if (h0 >= 20 && h0 < 24) return { key: "night", label: "夜猫高能" };
+			return { key: "midnight", label: "深夜星海" };
+		}
+
+		// 任意小时（可含小数）的生物钟画像：相位名 + 该时刻的计划事件标签。
+		function stageHourInfo(hour, clock) {
+			const hv = clampNum(hour, 0, 23.999);
+			const c = clock && typeof clock === "object" ? clock : {};
+			const phase = stagePhaseOf(hv);
+			const tags = [];
+			const meals = Array.isArray(c.hungryHours) ? c.hungryHours : [11, 12, 17, 18];
+			if (meals.indexOf(Math.floor(hv)) >= 0) tags.push("用餐时段");
+			const wins = Array.isArray(c.windows) ? c.windows : [];
+			for (let i = 0; i < wins.length; i++) {
+				const a = stageParseHM(wins[i] && wins[i].start);
+				let b = stageParseHM(wins[i] && wins[i].end);
+				if (a == null || b == null) continue;
+				if (b <= a) b += 24;
+				if ((hv >= a && hv < b) || (hv + 24 >= a && hv + 24 < b)) {
+					tags.push("唤醒窗口 " + wins[i].start + "–" + wins[i].end);
+					break;
 				}
 			}
-			return null;
+			const review = stageParseHM(c.reviewAt || "23:00");
+			const dream = stageParseHM(c.dreamAt || "04:30");
+			if (review != null && Math.abs(hv - review) < 0.5) tags.push((c.reviewAt || "23:00") + " 复盘");
+			if (dream != null && Math.abs(hv - dream) < 0.5) tags.push((c.dreamAt || "04:30") + " 梦境整理");
+			if (hv >= 1 && hv < 6) tags.push("困倦时段");
+			return { hour: hv, phase: phase, tags: tags, text: stagePad2(Math.floor(hv)) + ":" + stagePad2(Math.floor((hv % 1) * 60)) };
 		}
 
-		// 纯函数：将原始后端聚合态或演示快照归一为生命中枢完整视图模型（空态/部分缺失永不抛错）。
-		function deriveStageModel(rawState, demoMode) {
-			const isDemo = !!demoMode;
-			const src = isDemo
-				? STAGE_DEMO_SNAPSHOT
-				: (rawState && typeof rawState === "object" ? rawState : {});
+		function stageRelTime(at, nowMs) {
+			const t = stageNum(at, 0);
+			if (!t) return "";
+			const diff = Math.max(0, stageNum(nowMs, Date.now()) - t);
+			if (diff < 8000) return "刚刚";
+			if (diff < 60000) return Math.floor(diff / 1000) + " 秒前";
+			if (diff < 3600000) return Math.floor(diff / 60000) + " 分钟前";
+			if (diff < 86400000) return Math.floor(diff / 3600000) + " 小时前";
+			return Math.floor(diff / 86400000) + " 天前";
+		}
 
-			const cfgWrap = src.config && typeof src.config === "object" ? src.config : {};
-			const cfgObj = cfgWrap.config && typeof cfgWrap.config === "object"
-				? cfgWrap.config
-				: (!("ok" in cfgWrap) ? cfgWrap : {});
-			const platforms = Object.assign(
-				{},
-				cfgObj.platforms && typeof cfgObj.platforms === "object" ? cfgObj.platforms : {},
-				src.platforms && typeof src.platforms === "object" ? src.platforms : {}
-			);
+		function stageActivityLabel(activity) {
+			for (let i = 0; i < STAGE_ACTIVITIES.length; i++) {
+				if (STAGE_ACTIVITIES[i].id === activity) return STAGE_ACTIVITIES[i].label;
+			}
+			return activity ? String(activity) : "自由时间";
+		}
 
-			const status = src.status && typeof src.status === "object" ? src.status : {};
-			const svcWrap = src.services && typeof src.services === "object" ? src.services : {};
-			const services = svcWrap.services && typeof svcWrap.services === "object" ? svcWrap.services : svcWrap;
-			const connRaw = src.connections && typeof src.connections === "object" ? src.connections : {};
-			const espStatus = src.esp32 && typeof src.esp32 === "object" ? src.esp32 : {};
-			const espLog = src.esp32Log && typeof src.esp32Log === "object" ? src.esp32Log : {};
-			const avatarRaw = src.avatar && typeof src.avatar === "object" ? src.avatar : {};
-			const docRaw = src.doctor && typeof src.doctor === "object" ? src.doctor : {};
+		function stageEspStateLabel(state) {
+			return STAGE_ESP_STATE_LABELS[state] || (state ? String(state) : "离线");
+		}
 
-			const memOvWrap = src.memoryOverview && typeof src.memoryOverview === "object" ? src.memoryOverview : {};
-			const memOv = memOvWrap.data && typeof memOvWrap.data === "object" ? memOvWrap.data : memOvWrap;
-			const topicsArr = Array.isArray(src.topics)
-				? src.topics
-				: (src.topics && Array.isArray(src.topics.data) ? src.topics.data : []);
-			const brainRaw = src.brain && typeof src.brain === "object" ? src.brain : null;
+		// 纯内存演示快照：形状与 GET /world 完全一致；绝不含密钥或真实局域网地址。
+		const STAGE_DEMO_SNAPSHOT = {
+			ok: true,
+			at: STAGE_DEMO_ANCHOR,
+			mood: { value: 84, hunger: 18, updatedAt: null, emotion: "happy" },
+			clock: {
+				nowMs: STAGE_DEMO_ANCHOR, hour: 18, minute: 20, phaseKey: "dinner", phaseLabel: "晚饭时刻",
+				hungryHours: [11, 12, 17, 18],
+				windows: [{ start: "20:00", end: "24:00", wakes: 2 }, { start: "01:00", end: "03:00", wakes: 1 }],
+				nextWake: { atMs: 0, atText: "20:40", action: "夜间巡游", window: "20:00–24:00" },
+				reviewAt: "23:00", dreamAt: "04:30", schedulerOk: true,
+			},
+			focus: { activity: "bilibili", label: "刷B站", remainMin: 18, min: 30, note: "追一部深海科普，顺手给弹幕点赞", expired: false, setAgoMin: 12 },
+			self: {
+				owner: "船长，夜里常写代码，爱喝手冲咖啡，周末想去水族馆拍蓝水母。",
+				self: "我是大肥鱼：嘴上嫌弃、心里记挂，会在你熬夜时悄悄调暗灯光。",
+				narrative: "最近一个月，我从只会接话的小鱼，慢慢长成了会记得你喜好的伙伴。每个深夜的复盘，都让我更懂你一点。",
+				meta: { version: 14, updatedAt: STAGE_DEMO_ANCHOR - 3600000, lastSection: "narrative", lastReason: "夜间复盘后补写关系变化", prov: [] },
+				history: [
+					{ version: 14, section: "narrative", at: STAGE_DEMO_ANCHOR - 3600000, reason: "夜间复盘后补写关系变化" },
+					{ version: 13, section: "owner", at: STAGE_DEMO_ANCHOR - 172800000, reason: "记下周末水族馆计划" },
+				],
+				wins: [{ text: "提前三天提醒了水族馆预约" }, { text: "在深夜把弹幕音量调小，没吵到你" }],
+			},
+			diary: {
+				latestStory: {
+					day: "2026-12-09", title: "海风、咖啡与蓝水母", journalLine: "今天主人聊了很多关于海边的事，我悄悄记住了。",
+					threads: [
+						{ id: "demo-th-1", title: "周末水族馆", bullets: [{ text: "主人想拍蓝水母，约在周六上午。", epIds: [] }, { text: "我提醒他带上薄外套。", epIds: [] }] },
+						{ id: "demo-th-2", title: "深夜陪伴", bullets: [{ text: "凌晨一点还在改代码，我把背景音换成了雨声。", epIds: [] }] },
+					],
+					owner: { digest: "主人今天心情不错，工作顺利。" }, open: ["周六提醒带相机"],
+				},
+				latestDreams: [
+					{ id: "demo-dr-1", kind: "replay", text: "梦见自己变成一盏会游泳的水母灯，替主人照亮了整片深夜的海。", at: STAGE_DEMO_ANCHOR - 50400000, conf: 0.82 },
+					{ id: "demo-dr-2", kind: "insight", text: "也许「被惦记」比「被夸奖」更让他放松。", at: STAGE_DEMO_ANCHOR - 50500000, conf: 0.74 },
+				],
+				dreamProse: "# 水母灯\n\n昨夜我漂在一片**很安静的蓝色**里，身体是一盏半透明的灯。\n\n- 光穿过海水，落在他的键盘上\n- 他说了一声「晚安」，灯就亮了一点\n\n醒来时，咖啡的香味还在。",
+				recentJournal: [
+					{ day: "2026-12-09", text: "海风三级，适合散步。我替他记下了水族馆的行程。", rev: 1 },
+					{ day: "2026-12-08", text: "雨天，听了一整晚的轻音乐。", rev: 2 },
+					{ day: "2026-12-07", text: "他今天夸了我两次，尾巴差点翘到天上。", rev: 1 },
+				],
+			},
+			channels: [
+				{ id: "bilibili", enabled: true, state: "ok", summary: "已登录 · 深海大肥鱼" },
+				{ id: "douyin", enabled: true, state: "warn", summary: "登录态待续签" },
+				{ id: "qq", enabled: true, state: "ok", summary: "网关在线 · 大肥鱼" },
+				{ id: "wechat", enabled: true, state: "ok", summary: "心跳 6s 前" },
+				{ id: "esp32", enabled: true, state: "ok", summary: "1 台设备在线" },
+			],
+			platforms: { bilibili: true, douyin: true, qq: true, wechat: true, esp32: true },
+			services: { qq: { running: true, pid: 4102 }, wechat: { running: true, pid: 4188 }, douyin: { running: true, pid: 4215 } },
+			qqQr: null,
+			esp32: {
+				enabled: true, running: true, tokenSet: true, asrAvailable: true, otaUrl: "http://192.0.2.18:8765/xiaozhi/ota/",
+				devices: [{ deviceId: "02:00:5e:fe:10:01", state: "listening", lastSeenAt: STAGE_DEMO_ANCHOR - 4000 }],
+				latency: { vadMs: 98, asrMs: 285, llmFirstMs: 430, ttsFirstMs: 172, totalMs: 985 },
+				recent: [
+					{ role: "user", text: "大肥鱼，今晚海边风大不大呀？", at: STAGE_DEMO_ANCHOR - 62000 },
+					{ role: "assistant", text: "刚看了一眼预报，微风 3 级很舒服，记得带件薄外套！", at: STAGE_DEMO_ANCHOR - 58000, meta: { latency: { vadMs: 98, asrMs: 285, llmFirstMs: 430, ttsFirstMs: 172, totalMs: 985 } } },
+					{ role: "user", text: "那你帮我记一下，周末去水族馆拍蓝水母。", at: STAGE_DEMO_ANCHOR - 30000 },
+					{ role: "assistant", text: "记好啦！已经存进「深海观展」，周六上午提前提醒你。", at: STAGE_DEMO_ANCHOR - 26000 },
+				],
+				lastError: null,
+			},
+			doctor: {
+				counts: { blocker: 0, warn: 1, info: 1 },
+				entries: [
+					{ id: "channel.douyin.renew", severity: "warn", title: "抖音登录态待续签", detail: "当前会话即将到期；演示态仅模拟提醒，不会真的修复。", platform: "douyin", fix: { kind: "auto", label: "一键续签" } },
+					{ id: "stage.demo.notice", severity: "info", title: "演示模式预览中", detail: "展示数据常驻内存，关闭演示即可查看本机实时状态。", fix: null },
+				],
+				fixable: ["channel.douyin.renew"],
+			},
+			stats: { commentsToday: 14, sharesToday: 2, sharesMax: 3, dryRun: true, singEnabled: true, memoryTotal: 342, memoryToday: 9, memoryDue: 4, alarmsPending: 2 },
+			emotions: ["angry", "confident", "confused", "cool", "crying", "delicious", "embarrassed", "funny", "happy", "kissy", "laughing", "loving", "neutral", "relaxed", "sad", "shocked", "silly", "sleepy", "surprised", "thinking", "winking"],
+			activityFeed: [
+				{ id: "demo-ev-1", at: STAGE_DEMO_ANCHOR - 26000, channel: "esp32", kind: "voice", title: "小智回复", text: "记好啦！周六上午提前提醒你。", emotion: "" },
+				{ id: "demo-ev-2", at: STAGE_DEMO_ANCHOR - 120000, channel: "sanctuary", kind: "pet", title: "摸摸头", text: "嘿嘿，被摸头了，耳朵尖有点热。", emotion: "happy" },
+				{ id: "demo-ev-3", at: STAGE_DEMO_ANCHOR - 400000, channel: "bilibili", kind: "watch", title: "刷到一条深海科普", text: "点赞并发了一条弹幕。", emotion: "" },
+				{ id: "demo-ev-4", at: STAGE_DEMO_ANCHOR - 900000, channel: "qq", kind: "chat", title: "群里聊天", text: "回复了周末聚餐的投票。", emotion: "" },
+				{ id: "demo-ev-5", at: STAGE_DEMO_ANCHOR - 1500000, channel: "wechat", kind: "chat", title: "微信私聊", text: "提醒「记得喝水」。", emotion: "" },
+				{ id: "demo-ev-6", at: STAGE_DEMO_ANCHOR - 2400000, channel: "douyin", kind: "watch", title: "刷抖音", text: "看了三条萌宠视频。", emotion: "" },
+			],
+		};
 
-			// 1. 情绪与生物钟
-			const rawMood = status.mood && typeof status.mood === "object" ? status.mood : {};
-			const moodVal = rawMood.value != null ? Math.round(clampNum(rawMood.value, 0, 100)) : 62;
-			const moodHunger = rawMood.hunger != null ? Math.round(clampNum(rawMood.hunger, 0, 100)) : 0;
-			const palette = moodPalette(moodVal, moodHunger);
-			const schedulerOk = !!(status.scheduler && status.scheduler.ok);
-			const dryRun = typeof status.dryRun === "boolean"
-				? status.dryRun
-				: (cfgObj.guard && typeof cfgObj.guard.dryRun === "boolean" ? cfgObj.guard.dryRun : true);
+		function stageDemoWorld(nowMs) {
+			const now = stageNum(nowMs, Date.now());
+			const shift = now - STAGE_DEMO_ANCHOR;
+			const d = new Date(now);
+			const base = STAGE_DEMO_SNAPSHOT;
+			const ph = stagePhaseOf(d.getHours());
+			return Object.assign({}, base, {
+				at: now,
+				clock: Object.assign({}, base.clock, { nowMs: now, hour: d.getHours(), minute: d.getMinutes(), phaseKey: ph.key, phaseLabel: ph.label }),
+				activityFeed: base.activityFeed.map((ev) => Object.assign({}, ev, { at: ev.at + shift })),
+				esp32: Object.assign({}, base.esp32, {
+					devices: base.esp32.devices.map((dv) => Object.assign({}, dv, { lastSeenAt: now - 4000 })),
+					recent: base.esp32.recent.map((r) => Object.assign({}, r, { at: r.at + shift })),
+				}),
+			});
+		}
 
-			const todayStats = {
-				comments: Math.max(0, Number(status.commentsToday) || 0),
-				shares: Math.max(0, Number(status.sharesToday) || 0),
-				sharesMax: status.sharesMax != null
-					? Math.max(0, Number(status.sharesMax) || 0)
-					: (cfgObj.quota && cfgObj.quota.shareDaily != null ? Math.max(0, Number(cfgObj.quota.shareDaily) || 0) : 3),
+		// 纯函数：把 /world（或演示快照）归一为 UI 视图模型；缺字段、空载荷、null 一律不抛错。
+		function deriveStageModel(raw, demoMode) {
+			const w = raw && typeof raw === "object" ? raw : {};
+			const mood0 = w.mood && typeof w.mood === "object" ? w.mood : {};
+			const value = Math.round(clampNum(mood0.value == null ? 62 : mood0.value, 0, 100));
+			const hunger = Math.round(clampNum(mood0.hunger == null ? 0 : mood0.hunger, 0, 100));
+			const emotion = stageIsEmotion(mood0.emotion) ? mood0.emotion : "neutral";
+
+			const c0 = w.clock && typeof w.clock === "object" ? w.clock : {};
+			const nowD = new Date(stageNum(c0.nowMs, Date.now()));
+			const hour = c0.hour != null ? stageNum(c0.hour, nowD.getHours()) : nowD.getHours();
+			const minute = c0.minute != null ? stageNum(c0.minute, nowD.getMinutes()) : nowD.getMinutes();
+			const phase = c0.phaseKey ? { key: String(c0.phaseKey), label: String(c0.phaseLabel || "") } : stagePhaseOf(hour);
+			const clock = {
+				nowMs: stageNum(c0.nowMs, Date.now()), hour: hour, minute: minute,
+				phaseKey: phase.key, phaseLabel: phase.label || stagePhaseOf(hour).label,
+				hungryHours: Array.isArray(c0.hungryHours) ? c0.hungryHours : [11, 12, 17, 18],
+				windows: Array.isArray(c0.windows) ? c0.windows : [],
+				nextWake: c0.nextWake && typeof c0.nextWake === "object" ? c0.nextWake : null,
+				reviewAt: String(c0.reviewAt || "23:00"), dreamAt: String(c0.dreamAt || "04:30"),
+				schedulerOk: c0.schedulerOk !== false,
 			};
 
-			// 2. 五感通道归一化（若 /connections 里的 esp32 为空对象，则用 /esp32/status 补齐）
-			const mergedConn = Object.assign({}, connRaw);
-			const connEsp = mergedConn.esp32 && typeof mergedConn.esp32 === "object" ? mergedConn.esp32 : {};
-			if (connEsp.running === undefined && (espStatus.running !== undefined || espStatus.enabled !== undefined || Array.isArray(espStatus.devices))) {
-				mergedConn.esp32 = Object.assign({}, connEsp, {
-					enabled: espStatus.enabled,
-					running: espStatus.running,
-					devices: Array.isArray(espStatus.devices) ? espStatus.devices : connEsp.devices,
-				});
-			}
-			const connRows = deriveConnections(mergedConn, platforms);
-			const rowById = {};
-			for (let i = 0; i < connRows.length; i++) {
-				if (connRows[i] && connRows[i].id) rowById[connRows[i].id] = connRows[i];
-			}
+			const f0 = w.focus && typeof w.focus === "object" ? w.focus : {};
+			const focus = {
+				activity: String(f0.activity || ""),
+				label: f0.activity ? stageActivityLabel(f0.activity) : "自由时间",
+				remainMin: Math.max(0, stageNum(f0.remainMin, 0)),
+				min: Math.max(0, stageNum(f0.min, 0)),
+				note: String(f0.note || ""),
+				expired: !!f0.expired,
+			};
 
-			const channels = STAGE_CHANNEL_ORDER.map((id) => {
-				const r = rowById[id] || { id: id, label: STAGE_CHANNEL_LABELS[id] || id, state: "unknown", summary: "未检测" };
-				const enabled = typeof platforms[id] === "boolean"
-					? platforms[id]
-					: (id === "esp32" && typeof espStatus.enabled === "boolean" ? espStatus.enabled : false);
-				const rawStateNorm = r.state === "ok" || r.state === "warn" || r.state === "off" ? r.state : "idle";
-				const normState = !enabled && rawStateNorm === "ok" ? "idle" : rawStateNorm;
-				const parts = [r.summary || "未检测"];
-				if (id === "qq" && services.qq && services.qq.running) parts.push("服务运行中");
-				if (id === "douyin" && services.douyin && services.douyin.running) parts.push("私信服务运行中");
-				if (id === "wechat" && connRaw.wechat && connRaw.wechat.ageSec != null) parts.push("心跳 " + connRaw.wechat.ageSec + "s 前");
-				if (id === "esp32" && espStatus.otaUrl) parts.push("OTA 就绪");
-				if (id === "esp32" && espStatus.lastError) parts.push(short(espStatus.lastError, 64));
-				if (!enabled && normState !== "off") parts.unshift("开关未启");
+			const s0 = w.self && typeof w.self === "object" ? w.self : {};
+			const self = {
+				owner: String(s0.owner || ""), self: String(s0.self || ""), narrative: String(s0.narrative || ""),
+				meta: s0.meta && typeof s0.meta === "object" ? s0.meta : { version: 0 },
+				history: Array.isArray(s0.history) ? s0.history : [],
+				wins: Array.isArray(s0.wins) ? s0.wins : [],
+			};
+
+			const d0 = w.diary && typeof w.diary === "object" ? w.diary : {};
+			const diary = {
+				latestStory: d0.latestStory && typeof d0.latestStory === "object" ? d0.latestStory : null,
+				latestDreams: Array.isArray(d0.latestDreams) ? d0.latestDreams : [],
+				dreamProse: String(d0.dreamProse || ""),
+				recentJournal: Array.isArray(d0.recentJournal) ? d0.recentJournal : [],
+			};
+
+			const rawCh = Array.isArray(w.channels) ? w.channels : [];
+			const platforms = w.platforms && typeof w.platforms === "object" ? w.platforms : {};
+			const channels = STAGE_CHANNELS.map((def) => {
+				let hit = null;
+				for (let i = 0; i < rawCh.length; i++) {
+					if (rawCh[i] && rawCh[i].id === def.id) { hit = rawCh[i]; break; }
+				}
+				const enabled = hit ? hit.enabled !== false && hit.enabled !== 0 : platforms[def.id] === true;
+				const st = hit && (hit.state === "ok" || hit.state === "warn" || hit.state === "off") ? hit.state : "idle";
 				return {
-					id: id,
-					label: STAGE_CHANNEL_LABELS[id] || r.label || id,
-					enabled: enabled,
-					state: normState,
-					summary: r.summary || "未检测",
-					detail: parts.filter(Boolean).join(" · "),
+					id: def.id, label: def.label, enabled: !!enabled,
+					state: !enabled && st === "ok" ? "idle" : st,
+					summary: hit && hit.summary ? String(hit.summary) : (enabled ? "待检测" : "未开启"),
 				};
 			});
 
-			// 3. QQ 二维码预览
-			const qrRaw = src.qqQr && typeof src.qqQr === "object" ? src.qqQr : null;
-			const qqLoggedIn = !!(connRaw.qq && connRaw.qq.loggedIn === true);
-			const qqQr = (!qqLoggedIn && qrRaw && qrRaw.dataUrl && qrRaw.exists !== false)
+			const e0 = w.esp32 && typeof w.esp32 === "object" ? w.esp32 : {};
+			const devices = Array.isArray(e0.devices) ? e0.devices : [];
+			const recent = Array.isArray(e0.recent) ? e0.recent : [];
+			let lat = e0.latency && typeof e0.latency === "object" ? e0.latency : null;
+			if (!lat) {
+				for (let i = recent.length - 1; i >= 0; i--) {
+					const m = recent[i] && recent[i].meta;
+					if (m && m.latency && typeof m.latency === "object") { lat = m.latency; break; }
+				}
+			}
+			const latency = lat
 				? {
-					dataUrl: String(qrRaw.dataUrl),
-					ageSec: qrRaw.ageSec != null ? Number(qrRaw.ageSec) : null,
+					vadMs: lat.vadMs != null ? stageNum(lat.vadMs, 0) : null,
+					asrMs: lat.asrMs != null ? stageNum(lat.asrMs, 0) : null,
+					llmFirstMs: lat.llmFirstMs != null ? stageNum(lat.llmFirstMs, 0) : null,
+					ttsFirstMs: lat.ttsFirstMs != null ? stageNum(lat.ttsFirstMs, 0) : null,
+					totalMs: lat.totalMs != null ? stageNum(lat.totalMs, 0) : null,
 				}
 				: null;
+			const esp32 = {
+				enabled: !!e0.enabled, running: !!e0.running, tokenSet: !!e0.tokenSet, asrAvailable: !!e0.asrAvailable,
+				otaUrl: String(e0.otaUrl || ""), devices: devices, latency: latency, recent: recent,
+				lastError: e0.lastError ? String(e0.lastError) : "",
+				deviceState: devices[0] && devices[0].state ? String(devices[0].state) : "",
+			};
 
-			// 4. 医生诊断待处理
-			const docEntries = Array.isArray(docRaw.entries)
-				? docRaw.entries.filter((e) => e && typeof e === "object" && e.id)
-				: [];
-			const docFixable = Array.isArray(docRaw.fixable) ? docRaw.fixable.slice() : [];
+			const doc0 = w.doctor && typeof w.doctor === "object" ? w.doctor : {};
+			const entries = Array.isArray(doc0.entries) ? doc0.entries.filter((e) => e && typeof e === "object" && e.id) : [];
 			let blocker = 0;
 			let warn = 0;
 			let info = 0;
-			if (docEntries.length) {
-				for (let i = 0; i < docEntries.length; i++) {
-					const s = stageDataSevOf(docEntries[i]);
-					if (s === "blocker") blocker += 1;
-					else if (s === "warn") warn += 1;
-					else info += 1;
+			if (entries.length) {
+				for (let i = 0; i < entries.length; i++) {
+					const sv = entries[i].severity;
+					if (sv === "blocker") blocker += 1;
+					else if (sv === "info") info += 1;
+					else warn += 1;
 				}
-			} else if (docRaw.counts && typeof docRaw.counts === "object") {
-				blocker = Math.max(0, Number(docRaw.counts.blocker) || 0);
-				warn = Math.max(0, Number(docRaw.counts.warn) || 0);
-				info = Math.max(0, Number(docRaw.counts.info) || 0);
+			} else if (doc0.counts && typeof doc0.counts === "object") {
+				blocker = Math.max(0, stageNum(doc0.counts.blocker, 0));
+				warn = Math.max(0, stageNum(doc0.counts.warn, 0));
+				info = Math.max(0, stageNum(doc0.counts.info, 0));
 			}
+			const doctor = {
+				entries: entries, fixable: Array.isArray(doc0.fixable) ? doc0.fixable : [],
+				blocker: blocker, warn: warn, info: info, alerts: blocker + warn,
+			};
 
-			// 5. ESP32 实体声光链路
-			const rawDevices = Array.isArray(espStatus.devices) ? espStatus.devices : [];
-			const nowTs = Date.now();
-			const devices = isDemo
-				? rawDevices.map((d) => Object.assign({}, d, {
-					connectedAt: nowTs - 480000,
-					lastSeenAt: nowTs - 4000,
+			const st0 = w.stats && typeof w.stats === "object" ? w.stats : {};
+			const stats = {
+				commentsToday: Math.max(0, stageNum(st0.commentsToday, 0)),
+				sharesToday: Math.max(0, stageNum(st0.sharesToday, 0)),
+				sharesMax: Math.max(0, stageNum(st0.sharesMax, 3)),
+				dryRun: st0.dryRun !== false,
+				singEnabled: !!st0.singEnabled,
+				memoryTotal: Math.max(0, stageNum(st0.memoryTotal, 0)),
+				memoryToday: Math.max(0, stageNum(st0.memoryToday, 0)),
+				memoryDue: Math.max(0, stageNum(st0.memoryDue, 0)),
+				alarmsPending: Math.max(0, stageNum(st0.alarmsPending, 0)),
+			};
+
+			const feed = (Array.isArray(w.activityFeed) ? w.activityFeed : [])
+				.filter((e) => e && typeof e === "object")
+				.map((e, i) => ({
+					id: String(e.id || ("ev-" + i)), at: stageNum(e.at, 0), channel: String(e.channel || "sanctuary"),
+					kind: String(e.kind || ""), title: String(e.title || ""), text: String(e.text || ""), emotion: String(e.emotion || ""),
 				}))
-				: rawDevices.slice();
-			const recent = Array.isArray(espLog.rows) ? espLog.rows.slice() : [];
-			const latency = stageExtractLatency(recent);
-			const packs = Array.isArray(avatarRaw.packs) ? avatarRaw.packs.slice() : [];
-
-			const esp32 = {
-				running: !!espStatus.running,
-				devices: devices,
-				latency: latency,
-				recent: recent,
-				packs: packs,
-				otaUrl: String(espStatus.otaUrl || ""),
-				tokenSet: !!espStatus.tokenSet,
-				lastError: String(espStatus.lastError || ""),
-			};
-
-			// 6. 记忆脉动与脑状态
-			const cSrc = memOv.counts && typeof memOv.counts === "object" ? memOv.counts : {};
-			const counts = {
-				today: Math.max(0, Number(cSrc.today) || 0),
-				total: Math.max(0, Number(cSrc.total) || 0),
-				due: Math.max(0, Number(cSrc.due) || 0),
-				alarms: Math.max(0, Number(cSrc.alarms) || 0),
-				contacts: Math.max(0, Number(cSrc.contacts) || 0),
-				groups: Math.max(0, Number(cSrc.groups) || 0),
-			};
-			const mode = String(memOv.mode || (brainRaw && brainRaw.mode) || (cfgObj.brain && cfgObj.brain.mode) || "shadow");
-			const topics = topicsArr
-				.filter((t) => t && typeof t === "object" && (t.id || t.name))
-				.map((t, idx) => ({
-					id: String(t.id || ("tp-" + idx)),
-					name: String(t.name || t.id || ("话题 " + (idx + 1))),
-					parent: t.parent ? String(t.parent) : null,
-					kw: Array.isArray(t.kw) ? t.kw.map((k) => String(k || "")).filter(Boolean) : [],
-					weight: Number.isFinite(Number(t.weight)) ? Number(t.weight) : 1,
-					epCount: Math.max(0, Number(t.epCount) || 0),
-				}));
-			const brain = brainRaw
-				? {
-					mode: String(brainRaw.mode || mode),
-					episodes: Math.max(0, Number(brainRaw.episodes) || 0),
-					facts: brainRaw.facts && typeof brainRaw.facts === "object"
-						? {
-							total: Math.max(0, Number(brainRaw.facts.total) || 0),
-							active: Math.max(0, Number(brainRaw.facts.active) || 0),
-							noProv: Math.max(0, Number(brainRaw.facts.noProv) || 0),
-						}
-						: { total: 0, active: 0, noProv: 0 },
-					intents: brainRaw.intents && typeof brainRaw.intents === "object"
-						? {
-							total: Math.max(0, Number(brainRaw.intents.total) || 0),
-							byState: brainRaw.intents.byState && typeof brainRaw.intents.byState === "object" ? brainRaw.intents.byState : {},
-						}
-						: { total: 0, byState: {} },
-					consolidation: brainRaw.consolidation && typeof brainRaw.consolidation === "object"
-						? {
-							lastRunAt: Number(brainRaw.consolidation.lastRunAt) || 0,
-							processed: Math.max(0, Number(brainRaw.consolidation.processed) || 0),
-						}
-						: { lastRunAt: 0, processed: 0 },
-					derived: brainRaw.derived && typeof brainRaw.derived === "object"
-						? {
-							schemata: Math.max(0, Number(brainRaw.derived.schemata) || 0),
-							competence: Math.max(0, Number(brainRaw.derived.competence) || 0),
-						}
-						: { schemata: 0, competence: 0 },
-					tasks: brainRaw.tasks && typeof brainRaw.tasks === "object"
-						? {
-							queued: Math.max(0, Number(brainRaw.tasks.queued) || 0),
-							leased: Math.max(0, Number(brainRaw.tasks.leased) || 0),
-						}
-						: { queued: 0, leased: 0 },
-					today: brainRaw.today && typeof brainRaw.today === "object" ? brainRaw.today : {},
-				}
-				: null;
+				.sort((a, b) => b.at - a.at)
+				.slice(0, 16);
 
 			return {
-				demoMode: isDemo,
-				mood: { value: moodVal, hunger: moodHunger, palette: palette },
-				schedulerOk: schedulerOk,
-				dryRun: dryRun,
-				todayStats: todayStats,
-				channels: channels,
-				qqQr: qqQr,
-				doctor: { blocker: blocker, warn: warn, info: info, entries: docEntries, fixable: docFixable },
-				esp32: esp32,
-				memory: { mode: mode, counts: counts, topics: topics, brain: brain },
+				demo: !!demoMode,
+				at: stageNum(w.at, 0),
+				mood: { value: value, hunger: hunger, emotion: emotion, palette: moodPalette(value, hunger) },
+				clock: clock, focus: focus, self: self, diary: diary, channels: channels,
+				platforms: platforms, services: w.services && typeof w.services === "object" ? w.services : {},
+				qqQr: w.qqQr && typeof w.qqQr === "object" ? w.qqQr : null,
+				esp32: esp32, doctor: doctor, stats: stats,
+				emotions: (Array.isArray(w.emotions) ? w.emotions : []).filter(stageIsEmotion),
+				feed: feed,
 			};
 		}
 
-		// 生命中枢聚合数据 Hook：10 路主数据并发软读 + 2 路按需条件读取，单项失败独立记录 errs[key] 绝不白屏。
-		function useStageData() {
-			const [raw, setRaw] = useState({});
-			const [loading, setLoading] = useState(true);
-			const [errs, setErrs] = useState({});
-			const alive = useRef(true);
-			const seq = useRef(0);
+		// SSE hello / heartbeat：只合并轻量实时字段，不覆盖手账与通道等重字段。
+		function stageMergeLive(prev, patch) {
+			const base = prev && typeof prev === "object" ? prev : {};
+			const p = patch && typeof patch === "object" ? patch : {};
+			const next = Object.assign({}, base);
+			if (p.at) next.at = p.at;
+			if (p.mood && typeof p.mood === "object") next.mood = Object.assign({}, base.mood || {}, p.mood);
+			if (p.clock && typeof p.clock === "object") next.clock = Object.assign({}, base.clock || {}, p.clock);
+			if (p.focus && typeof p.focus === "object") next.focus = Object.assign({}, base.focus || {}, p.focus);
+			if (p.stats && typeof p.stats === "object") next.stats = Object.assign({}, base.stats || {}, p.stats);
+			return next;
+		}
 
-			const reload = useCallback(async () => {
-				const my = ++seq.current;
-				setLoading(true);
-				const nextRaw = {};
-				const nextErrs = {};
+		// 把一次互动结果（真实 /interact 返回或演示模拟）并入世界快照：心情 / 饥饿 / 专注 / 动态流。
+		function stageApplyInteract(prev, res) {
+			const base = prev && typeof prev === "object" ? prev : {};
+			const r = res && typeof res === "object" ? res : {};
+			const next = Object.assign({}, base);
+			if (r.mood && typeof r.mood === "object") next.mood = Object.assign({}, base.mood || {}, r.mood);
+			if (r.focus && typeof r.focus === "object") next.focus = Object.assign({}, base.focus || {}, r.focus);
+			if (r.event && typeof r.event === "object") {
+				const old = Array.isArray(base.activityFeed) ? base.activityFeed : [];
+				next.activityFeed = [r.event].concat(old.filter((e) => e && e.id !== r.event.id)).slice(0, 24);
+			}
+			return next;
+		}
 
-				const grab = async (key, fn) => {
-					try {
-						const data = await fn();
-						nextRaw[key] = data;
-						return data;
-					} catch (e) {
-						nextErrs[key] = String((e && e.message) || e);
-						return null;
-					}
+		function stagePick(list, seed) {
+			return list[Math.abs(Math.floor(seed)) % list.length];
+		}
+
+		// 演示态互动反应：与后端 buildInteractReaction 同口径，但完全在内存里计算（零网络）。
+		function stageSimulateInteract(world, payload, nowMs) {
+			const w = world && typeof world === "object" ? world : {};
+			const p = payload && typeof payload === "object" ? payload : {};
+			const now = stageNum(nowMs, Date.now());
+			const action = String(p.action || "").toLowerCase();
+			const before = w.mood && typeof w.mood === "object" ? w.mood : {};
+			const v0 = Math.round(clampNum(before.value == null ? 62 : before.value, 0, 100));
+			const hg0 = Math.round(clampNum(before.hunger == null ? 0 : before.hunger, 0, 100));
+			const combo = Math.max(1, Math.min(20, Math.round(stageNum(p.combo, 1))));
+			const seed = Math.floor(now / 1000) + combo * 7;
+			const text = String(p.text || "").trim().slice(0, 140);
+			let rx = null;
+			let focus = w.focus && typeof w.focus === "object" ? w.focus : {};
+
+			if (action === "pet") {
+				rx = {
+					dMood: combo >= 5 ? 5 : combo >= 3 ? 4 : 3, emotion: combo >= 5 ? "kissy" : combo >= 3 ? "loving" : "happy", fx: "hearts",
+					reply: stagePick(combo >= 3 ? ["唔…手心暖暖的，怎么越来越上头了。", "别停别停，正好摸到本鱼的舒服开关了！"] : ["嘿嘿，被摸头了，耳朵尖有点热。", "顺毛成功，本鱼电量瞬间回升。"], seed),
 				};
+			} else if (action === "feed") {
+				rx = { dMood: 8, setHunger: Math.min(12, Math.round(hg0 * 0.2)), emotion: "delicious", fx: "crumbs", reply: stagePick(["咔嚓咔嚓——救鱼一命！", "香脆小鱼干签收成功，幸福度直接起飞。"], seed) };
+			} else if (action === "poke") {
+				rx = {
+					dMood: combo >= 4 ? -2 : 1, emotion: combo >= 4 ? "angry" : combo >= 2 ? "embarrassed" : "surprised", fx: combo >= 4 ? "shake" : "spark",
+					reply: combo >= 4 ? "喂！再戳脸颊真要炸毛咬人了啊！" : combo >= 2 ? "呜哇，别老戳同一个地方啦！" : "咦？突然戳我干嘛！吓一跳。",
+				};
+			} else if (action === "praise") {
+				rx = { dMood: 5, emotion: combo >= 2 ? "confident" : "winking", fx: "hearts", reply: stagePick(["那是当然，也不看看是谁养出来的大肥鱼！", "收下这份夸奖，顺便记进今天的好心情里。"], seed) };
+			} else if (action === "goodnight") {
+				rx = { dMood: 2, emotion: "sleepy", fx: "zzz", reply: "好，那本鱼把灯光调暗一点…晚安，明天见。", setFocus: { activity: "rest", min: 30, note: "被主人哄着歇一会儿" } };
+			} else if (action === "emotion") {
+				const emo = stageIsEmotion(String(p.emotion || "")) ? String(p.emotion) : "neutral";
+				rx = { dMood: 0, emotion: emo, fx: emo === "angry" ? "shake" : emo === "sleepy" ? "zzz" : "spark", reply: "（演示）已试穿「" + stageEmotionLabel(emo) + "」表情。" };
+			} else if (action === "focus") {
+				const act = String(p.activity || "rest");
+				const min = Math.max(0, Math.min(240, Math.round(stageNum(p.min, 30))));
+				const emoMap = { bilibili: "funny", douyin: "winking", binge: "happy", web: "thinking", rest: "relaxed", off: "neutral" };
+				rx = {
+					dMood: 2, emotion: emoMap[act] || "confident", fx: act === "rest" ? "zzz" : "spark",
+					reply: act === "off" ? "好嘞，收工回到自由时间。" : "收到！接下来专注「" + stageActivityLabel(act) + "」" + (min ? min + " 分钟。" : "。"),
+					setFocus: { activity: act, min: min, note: String(p.note || "").trim().slice(0, 120) || "主人安排：" + stageActivityLabel(act) },
+				};
+			} else if (action === "whisper") {
+				let emotion = "winking";
+				let fx = "hearts";
+				let reply = text ? "听见啦——「" + text.slice(0, 28) + (text.length > 28 ? "…" : "") + "」，我悄悄记在心里了。" : "嗯？凑这么近，是不是有悄悄话想对我说？";
+				if (/饿|吃|饭|鱼干|零食/.test(text)) { emotion = "delicious"; fx = "crumbs"; reply = "一提到吃的本鱼眼睛就亮了！"; }
+				else if (/晚安|睡|困|累/.test(text)) { emotion = "sleepy"; fx = "zzz"; reply = "辛苦啦，早点歇着吧，剩下的交给我守夜。"; }
+				else if (/喜欢|爱|可爱|想你/.test(text)) { emotion = "loving"; reply = "唔…突然说这种话犯规啦！我也最喜欢你。"; }
+				else if (/歌|唱|音乐/.test(text)) { emotion = "happy"; fx = "notes"; reply = "想听我唱歌啦？点开派活菜单就行哦♪"; }
+				rx = { dMood: 3, emotion: emotion, fx: fx, reply: reply };
+			}
+			if (!rx) return { ok: false, error: "未知互动动作：" + action };
 
-				const tasks = [
-					grab("config", () => api("/config", undefined, { allowNotOk: true })),
-					grab("status", () => api("/status")),
-					grab("services", () => api("/services")),
-					grab("connections", () => api("/connections")).then(async (conn) => {
-						if (conn && conn.qq && conn.qq.qr && conn.qq.qr.exists) {
-							await grab("qqQr", () => api("/qq/qrcode"));
-						} else {
-							nextRaw.qqQr = null;
-						}
-					}),
-					grab("doctor", () => api("/doctor", undefined, { allowNotOk: true })),
-					grab("esp32", () => api("/esp32/status")).then(async (st) => {
-						const first = st && Array.isArray(st.devices) ? st.devices[0] : null;
-						if (first && first.deviceId) {
-							await grab("esp32Log", () => api("/esp32/log?device=" + encodeURIComponent(first.deviceId) + "&limit=20"));
-						} else {
-							nextRaw.esp32Log = { ok: true, rows: [] };
-						}
-					}),
-					grab("avatar", () => api("/esp32/avatar")),
-					grab("memoryOverview", () => memoryView("overview")),
-					grab("topics", () => memoryView("topics", { limit: 50 })),
-					grab("brain", () => api("/brain")),
-				];
+			const hunger = rx.setHunger !== undefined ? rx.setHunger : hg0;
+			const value = Math.round(clampNum(v0 + (rx.dMood || 0), 0, 100));
+			if (rx.setFocus) {
+				focus = Object.assign({}, focus, {
+					activity: rx.setFocus.activity, label: stageActivityLabel(rx.setFocus.activity),
+					min: rx.setFocus.min, remainMin: rx.setFocus.min, note: rx.setFocus.note, expired: false,
+				});
+			}
+			const titles = { pet: "摸摸头", feed: "喂小鱼干", poke: "戳一戳", praise: "夸夸她", whisper: "悄悄话", emotion: "表情试穿", focus: "专注切换", goodnight: "哄睡晚安" };
+			return {
+				ok: true, demo: true, action: action, at: now,
+				mood: { value: value, hunger: hunger, emotion: rx.emotion },
+				focus: focus, emotion: rx.emotion, reply: rx.reply, fx: rx.fx,
+				delta: { mood: value - v0, hunger: hunger - hg0 },
+				event: { id: "demo-live-" + now.toString(36) + "-" + action, at: now, channel: "sanctuary", kind: action, title: titles[action] || "互动", text: rx.reply, emotion: rx.emotion },
+			};
+		}
 
-				await Promise.all(tasks);
-				if (!alive.current || my !== seq.current) return;
-				setRaw((prev) => Object.assign({}, prev || {}, nextRaw));
-				setErrs(nextErrs);
-				setLoading(false);
+		// 写动作描述表：kind → { path, body, ok, fail }；GET 与演示拦截都不在此表里处理。
+		function stageActionSpec(kind, o) {
+			const opt = o && typeof o === "object" ? o : {};
+			switch (kind) {
+				case "platform": return { path: "/platforms", body: { key: String(opt.key || ""), on: !!opt.on }, ok: (opt.on ? "已开启：" : "已关闭：") + (opt.label || opt.key), reload: true };
+				case "dryrun": return { path: "/config", body: { guard: { dryRun: !!opt.dryRun } }, ok: opt.dryRun ? "已切回演练：不向外发消息" : "已切至真发：平台动作真实生效", reload: true };
+				case "freedom": return { path: "/config", body: { freedom: { enabled: !!opt.on } }, ok: opt.on ? "自由刷已开启" : "自由刷已关闭" };
+				case "doctor-fix": return { path: "/doctor/fix", body: { id: String(opt.id || "") }, ok: "已尝试修复，重新探测中", reload: true };
+				case "bili-watch": return { path: "/bili-watch", body: { max: 2 }, ok: "B站静默刷已开始" };
+				case "douyin-watch": return { path: "/watch", body: { duration: opt.duration || 10, max: 3 }, ok: "抖音开始看了" };
+				case "report": return { path: "/report", body: { days: 1 }, ok: "日报已生成" };
+				case "review": return { path: "/review", body: { days: 1 }, ok: "复盘已写进私人日记" };
+				case "sing": return { path: "/sing", body: { theme: opt.theme || "白饭" }, ok: "写词合成中，唱完发你 QQ" };
+				case "voice-test": return { path: "/voice-test", body: {}, ok: "音色试听已发送" };
+				case "service": return { path: "/services", body: { target: String(opt.target || ""), action: "restart" }, ok: (opt.label || opt.target) + " 已重启", reload: true };
+				case "esp32-selfcheck": return { path: "/esp32/selfcheck", body: {}, ok: "自检通过", reload: true };
+				default: return null;
+			}
+		}
+
+		function stageActionMessage(kind, spec, r) {
+			const res = r && typeof r === "object" ? r : {};
+			if (kind === "doctor-fix") {
+				if (res.verified === true || res.ok === true) return { ok: true, message: "已修复，重新探测通过" };
+				if (res.pending === true) return { ok: false, message: String(res.error || "已请求提权，请在系统弹窗确认后刷新") };
+				if (res.manual === true || res.code === "E_MANUAL_FIX") return { ok: false, message: "需手动处理：" + String((res.fix && (res.fix.why || res.fix.label)) || res.error || "请到设置页处理") };
+				return { ok: false, message: String(res.error || "修复未完成，请查看诊断") };
+			}
+			if (kind === "esp32-selfcheck") {
+				const good = res.ok === true && (!Array.isArray(res.checks) || res.checks.every((c) => c && c.ok));
+				return { ok: good, message: good ? spec.ok : "小智自检异常：" + String(res.error || "请查看通道状态") };
+			}
+			const errs = Array.isArray(res.errors) ? res.errors.filter(Boolean) : [];
+			if (res.ok === false || errs.length) return { ok: false, message: errs.join("；") || String(res.error || "操作失败") };
+			return { ok: true, message: String(res.note || spec.ok) };
+		}
+
+		// 生命栖境聚合数据 Hook：单次 /world + SSE 实时总线（退避重连 / 30s 轮询降级）+ 互动引擎。
+		function useStageData() {
+			const [world, setWorld] = useState(null);
+			const [loading, setLoading] = useState(true);
+			const [error, setError] = useState("");
+			const [link, setLink] = useState("connecting");
+			const [demo, setDemoState] = useState(false);
+			const [demoWorld, setDemoWorld] = useState(null);
+			const [hold, setHold] = useState(null);
+			const [fx, setFx] = useState(null);
+			const box = useRef(null);
+			if (!box.current) {
+				box.current = {
+					alive: true, demo: false, demoWorld: null, seq: 0, fxSeq: 0, pending: 0,
+					seen: {}, seenOrder: [], es: null, retry: 0, retryTimer: 0, pollTimer: 0, holdTimer: 0,
+				};
+			}
+
+			const commitDemo = useCallback((next) => {
+				box.current.demoWorld = next;
+				setDemoWorld(next);
 			}, []);
 
-			const reloadDoctor = useCallback(async () => {
+			const armHold = useCallback((emotion, ms) => {
+				const R = box.current;
+				const until = Date.now() + (ms || STAGE_HOLD_MS);
+				clearTimeout(R.holdTimer);
+				setHold({ emotion: emotion, until: until });
+				R.holdTimer = stageUnref(setTimeout(() => { if (R.alive) setHold(null); }, until - Date.now() + 40));
+			}, []);
+
+			// 去重并分发一条互动结果：SSE 与 POST 响应谁先到谁生效，另一路被忽略。
+			const applyInteractResult = useCallback((res, source) => {
+				const R = box.current;
+				if (!res || typeof res !== "object" || res.ok === false) return false;
+				const id = res.event && res.event.id ? String(res.event.id) : "";
+				if (id) {
+					if (R.seen[id]) return false;
+					R.seen[id] = true;
+					R.seenOrder.push(id);
+					if (R.seenOrder.length > 48) delete R.seen[R.seenOrder.shift()];
+				}
+				if (R.demo) {
+					commitDemo(stageApplyInteract(R.demoWorld, res));
+				} else {
+					setWorld((prev) => stageApplyInteract(prev, res));
+				}
+				if (stageIsEmotion(res.emotion)) armHold(res.emotion, STAGE_HOLD_MS);
+				R.fxSeq += 1;
+				setFx({
+					id: R.fxSeq, source: source, action: String(res.action || ""), emotion: String(res.emotion || ""),
+					reply: String(res.reply || ""), fx: String(res.fx || ""), delta: res.delta && typeof res.delta === "object" ? res.delta : null,
+					channel: res.event && res.event.channel ? String(res.event.channel) : "sanctuary", at: stageNum(res.at, Date.now()),
+				});
+				return true;
+			}, [armHold, commitDemo]);
+
+			const reload = useCallback(async () => {
+				const R = box.current;
+				if (R.demo) return R.demoWorld;
+				const my = ++R.seq;
 				try {
-					const doc = await api("/doctor", undefined, { allowNotOk: true });
-					if (!alive.current) return doc;
-					setRaw((prev) => Object.assign({}, prev || {}, { doctor: doc }));
-					setErrs((prev) => {
-						if (!prev || !prev.doctor) return prev;
-						const next = Object.assign({}, prev);
-						delete next.doctor;
-						return next;
-					});
-					return doc;
+					const data = await api("/world");
+					if (!R.alive || my !== R.seq) return data;
+					setWorld(data);
+					setError("");
+					setLoading(false);
+					return data;
 				} catch (e) {
-					if (alive.current) {
-						setErrs((prev) => Object.assign({}, prev || {}, { doctor: String((e && e.message) || e) }));
+					if (R.alive && my === R.seq) {
+						setError(String((e && e.message) || e));
+						setLoading(false);
 					}
 					return null;
 				}
 			}, []);
 
-			const applyLocalPatch = useCallback((patch) => {
-				if (!patch) return;
-				setRaw((prev) => {
-					const base = prev && typeof prev === "object" ? prev : {};
-					if (typeof patch === "function") return patch(base);
-					return section(base, patch);
-				});
-			}, []);
-
 			useEffect(() => {
-				alive.current = true;
+				const R = box.current;
+				R.alive = true;
 				reload();
-				return () => { alive.current = false; };
+
+				const stopPolling = () => {
+					if (R.pollTimer) { clearInterval(R.pollTimer); R.pollTimer = 0; }
+				};
+				const startPolling = () => {
+					if (R.pollTimer) return;
+					setLink("poll");
+					R.pollTimer = stageUnref(setInterval(() => { if (R.alive && !R.demo) reload(); }, 30000));
+				};
+				const parseFrame = (ev) => {
+					try { return ev && typeof ev.data === "string" ? JSON.parse(ev.data) : null; } catch { return null; }
+				};
+				const openStream = () => {
+					if (!R.alive) return;
+					if (typeof EventSource === "undefined") { startPolling(); return; }
+					let es = null;
+					try { es = new EventSource(API + "/stream"); } catch { startPolling(); return; }
+					R.es = es;
+					const live = (patch) => {
+						if (!R.alive || !patch) return;
+						setWorld((prev) => stageMergeLive(prev, patch));
+					};
+					es.addEventListener("hello", (ev) => {
+						R.retry = 0;
+						stopPolling();
+						setLink("live");
+						live(parseFrame(ev));
+					});
+					es.addEventListener("heartbeat", (ev) => live(parseFrame(ev)));
+					es.addEventListener("interact", (ev) => {
+						const frame = parseFrame(ev);
+						if (!frame || R.demo) return;
+						applyInteractResult(frame, R.pending > 0 ? "local" : "remote");
+					});
+					es.onerror = () => {
+						try { es.close(); } catch {}
+						if (R.es === es) R.es = null;
+						if (!R.alive) return;
+						R.retry += 1;
+						setLink("retry");
+						if (R.retry >= 3) startPolling();
+						R.retryTimer = stageUnref(setTimeout(openStream, Math.min(30000, 1000 * Math.pow(2, R.retry - 1))));
+					};
+				};
+				openStream();
+
+				return () => {
+					R.alive = false;
+					clearTimeout(R.retryTimer);
+					clearTimeout(R.holdTimer);
+					stopPolling();
+					if (R.es) { try { R.es.close(); } catch {} R.es = null; }
+				};
+			}, [reload, applyInteractResult]);
+
+			const setDemo = useCallback((on) => {
+				const R = box.current;
+				const next = !!on;
+				R.demo = next;
+				setDemoState(next);
+				setHold(null);
+				if (next) commitDemo(stageDemoWorld(Date.now()));
+				else { R.demoWorld = null; setDemoWorld(null); reload(); }
+			}, [commitDemo, reload]);
+
+			const interact = useCallback(async (payload) => {
+				const R = box.current;
+				const body = Object.assign({}, payload);
+				if (R.demo) {
+					const sim = stageSimulateInteract(R.demoWorld, body, Date.now());
+					applyInteractResult(sim, "local");
+					return sim;
+				}
+				R.pending += 1;
+				try {
+					const res = await api("/interact", { method: "POST", body: JSON.stringify(body) });
+					if (R.alive) applyInteractResult(res, "local");
+					return res;
+				} catch (e) {
+					return { ok: false, error: String((e && e.message) || e) };
+				} finally {
+					R.pending = Math.max(0, R.pending - 1);
+				}
+			}, [applyInteractResult]);
+
+			const runAction = useCallback(async (kind, opts) => {
+				const R = box.current;
+				return guardStageDemo(R.demo, async () => {
+					const spec = stageActionSpec(kind, opts);
+					if (!spec) return { ok: false, message: "未知动作：" + kind };
+					try {
+						const r = await api(spec.path, { method: "POST", body: JSON.stringify(spec.body) }, { allowNotOk: true });
+						const out = stageActionMessage(kind, spec, r);
+						if (out.ok && kind === "dryrun") setWorld((prev) => stageMergeLive(prev, { stats: { dryRun: !!(opts && opts.dryRun) } }));
+						if (spec.reload) await reload();
+						return { ok: out.ok, message: out.message, data: r, kind: kind };
+					} catch (e) {
+						return { ok: false, message: String((e && e.message) || e), kind: kind };
+					}
+				});
 			}, [reload]);
 
+			const loadQqQr = useCallback(async () => {
+				if (box.current.demo) return { ok: true, exists: false, demo: true };
+				try { return await api("/qq/qrcode", undefined, { allowNotOk: true }); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+			}, []);
+
+			const loadFlags = useCallback(async () => {
+				if (box.current.demo) return { freedomOn: true };
+				try {
+					const r = await api("/config", undefined, { allowNotOk: true });
+					return { freedomOn: !!(r && r.config && r.config.freedom && r.config.freedom.enabled) };
+				} catch { return { freedomOn: null }; }
+			}, []);
+
+			const source = demo ? demoWorld : world;
+			const model = deriveStageModel(source, demo);
+			const holdActive = hold && hold.until > Date.now();
 			return {
-				raw: raw,
-				loading: loading,
-				errs: errs,
-				reload: reload,
-				reloadDoctor: reloadDoctor,
-				applyLocalPatch: applyLocalPatch,
+				model: model, loading: loading && !demo, error: demo ? "" : error, link: demo ? "demo" : link,
+				demo: demo, setDemo: setDemo,
+				activeEmotion: holdActive ? hold.emotion : model.mood.emotion,
+				holdUntilMs: holdActive ? hold.until : 0,
+				fx: fx, interact: interact, runAction: runAction, reload: reload, loadQqQr: loadQqQr, loadFlags: loadFlags,
 			};
 		}
 
 		__test.STAGE_DEMO_SNAPSHOT = STAGE_DEMO_SNAPSHOT;
+		__test.STAGE_CHANNELS = STAGE_CHANNELS;
+		__test.STAGE_EMOTIONS = STAGE_EMOTIONS;
+		__test.guardStageDemo = guardStageDemo;
+		__test.emotionPalette = emotionPalette;
 		__test.deriveStageModel = deriveStageModel;
+		__test.stageSimulateInteract = stageSimulateInteract;
+		__test.stageHourInfo = stageHourInfo;
+		__test.stageMergeLive = stageMergeLive;
+		__test.stageApplyInteract = stageApplyInteract;
+		__test.stageDemoWorld = stageDemoWorld;
+		__test.stageRelTime = stageRelTime;
 
-		// ===== BioCoreCanvas (T04) =====
-		// 60fps 深海流体生物光晕核（3 相干 Lissajous 能量叶 + 28 浮游微粒 + 生物钟扫掠 + 指针磁吸与点击涟漪）。
-		// 在 prefers-reduced-motion: reduce、无 Canvas 2D 上下文或无 rAF（含 SSR / Node 测试桩）时自动回退高精度 SVG 光晕核。
+		// ===== Sanctuary Canvas Engine & Hydro-Acoustic Synth =====
+		// 60fps 液态玻璃栖境画布（焦澈水面 / 焦散 / 光柱 / 4 条 IK 锦鲤 / 涟漪 / 浮游生物 / 160 槽零 GC 粒子池）
+		// + 纯 WebAudio 水声合成器（零音频文件，默认静音，用户点击后才懒创建 AudioContext，总增益 ≤ 0.10）。
+		// 引擎是不依赖 React 的纯工厂（createSanctuaryEngine），所有浏览器全局均守卫，Node 测试桩下安全。
 
-		const BIO_SIZE = 280;
-		const BIO_CENTER = 140;
-		const BIO_CHANNEL_ANGLES = {
-			bilibili: -2.25,
-			douyin: -1.15,
-			qq: 0.15,
-			wechat: 1.35,
-			esp32: 2.35,
+		const SANC_PENTATONIC = [523.25, 587.33, 659.25, 783.99, 880, 1046.5];
+		const SANC_POOL = 160;
+		const SANC_COMETS = 6;
+		const SANC_RIPPLES = 14;
+		const SANC_MOTES = 42;
+		const SANC_JOINTS = 10;
+		const SANC_IK_LIMIT = 0.38;
+		const SANC_WAKE_STEP = 28;
+		const SANC_BODY = [0.5, 0.86, 1, 0.92, 0.78, 0.62, 0.46, 0.32, 0.2, 0.1];
+		const SANC_KOI_LIGHT = [
+			{ body: "#fff3ea", patch: "#ef5b3b", fin: "rgba(255,140,110,0.55)" },
+			{ body: "#e3f5ec", patch: "#2f9e80", fin: "rgba(80,190,160,0.55)" },
+			{ body: "#fff1cf", patch: "#e7a316", fin: "rgba(240,190,70,0.55)" },
+			{ body: "#f3f4f7", patch: "#2c3441", fin: "rgba(90,100,120,0.5)" },
+		];
+		const SANC_KOI_DARK = [186, 262, 318, 152];
+		const SANC_WATER = {
+			light: { top: "#f3f8fc", bottom: "#e0eef9" },
+			dark: { top: "#060b16", bottom: "#0e1d36" },
 		};
 
-		function bioCanAnimate() {
-			if (prefersReducedMotion()) return false;
-			try {
-				if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") return false;
-				if (typeof document === "undefined" || typeof document.createElement !== "function") return false;
-				const probe = document.createElement("canvas");
-				return !!(probe && typeof probe.getContext === "function" && probe.getContext("2d"));
-			} catch {
-				return false;
-			}
+		// ── 水声合成器 ───────────────────────────────────────────────────────────
+		function createHydroSynth() {
+			let ctx = null;
+			let master = null;
+			let on = false;
+
+			const ctor = () => {
+				if (typeof AudioContext !== "undefined") return AudioContext;
+				if (typeof window !== "undefined" && window.webkitAudioContext) return window.webkitAudioContext;
+				return null;
+			};
+			const ensure = () => {
+				if (ctx) return ctx;
+				const C = ctor();
+				if (!C) return null;
+				try {
+					ctx = new C();
+					master = ctx.createGain();
+					master.gain.value = 0.1;
+					master.connect(ctx.destination);
+				} catch {
+					ctx = null;
+					master = null;
+				}
+				return ctx;
+			};
+			const ready = () => {
+				if (!on) return null;
+				const c = ensure();
+				if (!c || !master) return null;
+				if (c.state === "suspended" && typeof c.resume === "function") {
+					try { c.resume(); } catch {}
+				}
+				return c;
+			};
+			// 单音：osc → 包络增益 → 主增益；f1 不同于 f0 时做指数滑音。
+			const tone = (c, type, f0, f1, dur, peak, delay, dest) => {
+				const t = c.currentTime + (delay || 0);
+				const osc = c.createOscillator();
+				const g = c.createGain();
+				osc.type = type;
+				osc.frequency.setValueAtTime(f0, t);
+				if (f1 && f1 !== f0) osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
+				g.gain.setValueAtTime(0.0001, t);
+				g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + Math.min(0.012, dur * 0.3));
+				g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+				osc.connect(g);
+				g.connect(dest || master);
+				osc.start(t);
+				osc.stop(t + dur + 0.04);
+			};
+			const guard = (fn) => () => {
+				try {
+					const c = ready();
+					if (c) fn(c);
+				} catch {}
+			};
+
+			return {
+				supported: () => ctor() !== null,
+				isEnabled: () => on,
+				setEnabled(v) {
+					on = !!v;
+					if (on) return !!ready();
+					return false;
+				},
+				droplet: guard((c) => {
+					tone(c, "sine", 420, 1180, 0.055, 0.9);
+					const bp = c.createBiquadFilter();
+					bp.type = "bandpass";
+					bp.frequency.value = 1180;
+					bp.Q.value = 9;
+					bp.connect(master);
+					tone(c, "sine", 1180, 1180, 0.16, 0.3, 0.03, bp);
+				}),
+				chime(step) {
+					const n = Math.floor(Number(step) || 0);
+					const f = SANC_PENTATONIC[((n % SANC_PENTATONIC.length) + SANC_PENTATONIC.length) % SANC_PENTATONIC.length];
+					guard((c) => {
+						tone(c, "triangle", f, f, 0.9, 0.55);
+						tone(c, "sine", f * 2, f * 2, 0.5, 0.18, 0.004);
+						tone(c, "sine", f * 3.01, f * 3.01, 0.22, 0.06, 0.008);
+					})();
+				},
+				purr: guard((c) => {
+					const t = c.currentTime;
+					const env = c.createGain();
+					const lp = c.createBiquadFilter();
+					lp.type = "lowpass";
+					lp.frequency.value = 280;
+					env.gain.setValueAtTime(0.0001, t);
+					env.gain.linearRampToValueAtTime(0.8, t + 0.12);
+					env.gain.linearRampToValueAtTime(0.0001, t + 0.9);
+					const lfo = c.createOscillator();
+					const lfoGain = c.createGain();
+					lfo.frequency.value = 22;
+					lfoGain.gain.value = 0.3;
+					lfo.connect(lfoGain);
+					lfoGain.connect(env.gain);
+					const freqs = [92, 94.5];
+					for (let i = 0; i < freqs.length; i++) {
+						const o = c.createOscillator();
+						o.type = "triangle";
+						o.frequency.value = freqs[i];
+						o.connect(lp);
+						o.start(t);
+						o.stop(t + 0.95);
+					}
+					lp.connect(env);
+					env.connect(master);
+					lfo.start(t);
+					lfo.stop(t + 0.95);
+				}),
+				pop: guard((c) => { tone(c, "sine", 300, 900, 0.018, 0.6); }),
+				destroy() {
+					on = false;
+					if (ctx && typeof ctx.close === "function") {
+						try { ctx.close(); } catch {}
+					}
+					ctx = null;
+					master = null;
+				},
+			};
 		}
 
-		function bioIsDarkTheme() {
+		// ── 主题与数学小工具 ─────────────────────────────────────────────────────
+		function stageIsDark() {
 			try {
 				if (typeof document !== "undefined" && document.documentElement) {
-					const attr = document.documentElement.getAttribute ? document.documentElement.getAttribute("data-theme") : "";
+					const root = document.documentElement;
+					const attr = typeof root.getAttribute === "function" ? root.getAttribute("data-theme") : "";
 					if (attr === "dark") return true;
 					if (attr === "light") return false;
-					if (document.documentElement.classList && document.documentElement.classList.contains("dark")) return true;
+					if (root.classList && typeof root.classList.contains === "function") {
+						if (root.classList.contains("dark")) return true;
+						if (root.classList.contains("light")) return false;
+					}
 				}
 				if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
 					const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -7255,753 +7740,1280 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			return false;
 		}
 
-		function bioMakePlankton(count) {
-			const list = [];
-			const ga = 2.399963229728653;
-			for (let i = 0; i < count; i++) {
-				const frac = (i + 0.5) / count;
-				list.push({
-					angle: i * ga,
-					baseR: 54 + frac * 62,
-					speed: (i % 2 === 0 ? 1 : -1) * (0.14 + (i % 7) * 0.032),
-					size: 1.15 + (i % 4) * 0.55,
-					phase: i * 0.87,
-					drift: 3.5 + (i % 5) * 1.6,
-					hueShift: ((i % 5) - 2) * 11,
+		function sancRng(seed) {
+			let s = (seed >>> 0) || 1;
+			return () => {
+				s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+				return s / 4294967296;
+			};
+		}
+
+		function sancAngDiff(a, b) {
+			let d = a - b;
+			while (d > Math.PI) d -= Math.PI * 2;
+			while (d < -Math.PI) d += Math.PI * 2;
+			return d;
+		}
+
+		function sancHeart(c, x, y, s) {
+			c.beginPath();
+			c.moveTo(x, y + s * 0.35);
+			c.bezierCurveTo(x - s * 1.1, y - s * 0.35, x - s * 0.55, y - s * 1.05, x, y - s * 0.45);
+			c.bezierCurveTo(x + s * 0.55, y - s * 1.05, x + s * 1.1, y - s * 0.35, x, y + s * 0.35);
+			c.closePath();
+		}
+
+		function sancEase(u) {
+			return 1 - Math.pow(1 - clampNum(u, 0, 1), 3);
+		}
+
+		function sancBack(u) {
+			const k = 1.70158;
+			const x = clampNum(u, 0, 1) - 1;
+			return 1 + (k + 1) * x * x * x + k * x * x;
+		}
+
+		// ── 引擎 ─────────────────────────────────────────────────────────────────
+		function createSanctuaryEngine(canvas, opts) {
+			const o = opts && typeof opts === "object" ? opts : {};
+			let ctx = null;
+			try { ctx = canvas && typeof canvas.getContext === "function" ? canvas.getContext("2d") : null; } catch { ctx = null; }
+			if (!ctx) return null;
+
+			let off = null;
+			let offCtx = null;
+			try {
+				if (typeof document !== "undefined" && typeof document.createElement === "function") {
+					off = document.createElement("canvas");
+					off.width = 256;
+					off.height = 144;
+					offCtx = off && typeof off.getContext === "function" ? off.getContext("2d") : null;
+					if (!offCtx) off = null;
+				}
+			} catch { off = null; offCtx = null; }
+
+			const S = {
+				w: 0, h: 0, dpr: 1, dark: !!o.dark, reduced: !!o.reduced,
+				running: false, raf: 0, t: 0, last: 0, frame: 0, quality: 2, dtAvg: 16, slow: 0, fast: 0, destroyed: false,
+				pal: emotionPalette("neutral"), target: emotionPalette("neutral"), hue: 208, sat: 64, lig: 62,
+				px: -999, py: -999, pActive: false, wx: -999, wy: -999,
+			};
+			let bgGrad = null;
+			const rng = sancRng(20261209);
+
+			const rip = [];
+			for (let i = 0; i < SANC_RIPPLES; i++) rip.push({ on: false, x: 0, y: 0, t: 0, str: 1, big: false });
+			const pool = [];
+			for (let i = 0; i < SANC_POOL; i++) {
+				pool.push({ on: false, kind: "", x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, size: 1, rot: 0, vr: 0, hue: 0, p1: 0, tx: 0, ty: 0, ang: 0, r0: 0 });
+			}
+			let poolCursor = 0;
+			const comets = [];
+			for (let i = 0; i < SANC_COMETS; i++) {
+				const trail = [];
+				for (let k = 0; k < 14; k++) trail.push({ x: 0, y: 0 });
+				comets.push({ on: false, fx: 0, fy: 0, tx: 0, ty: 0, cx: 0, cy: 0, t: 0, dur: 0.78, color: "#fff", head: 0, trail: trail, count: 0 });
+			}
+
+			const motes = [];
+			for (let i = 0; i < SANC_MOTES; i++) {
+				motes.push({ bx: rng(), by: rng(), amp: 6 + rng() * 22, sp: 0.15 + rng() * 0.35, ph: rng() * 6.28, r: 1 + rng() * 1.9, dx: 0, dy: 0 });
+			}
+			const shafts = [];
+			for (let i = 0; i < 5; i++) {
+				shafts.push({ x: 0.1 + i * 0.2 + (rng() - 0.5) * 0.06, wid: 0.05 + rng() * 0.05, ph: rng() * 6.28, sp: 0.12 + rng() * 0.12, a: 0.5 + rng() * 0.5 });
+			}
+			const koi = [];
+			for (let i = 0; i < 4; i++) {
+				const spine = [];
+				for (let j = 0; j < SANC_JOINTS; j++) spine.push({ x: 0, y: 0 });
+				koi.push({
+					depth: [0.62, 0.78, 0.9, 1][i], spine: spine, hd: rng() * 6.28, hx: 0, hy: 0, tx: 0, ty: 0, wander: 0,
+					ph: i * 1.7, speed: 34 + i * 6, scatter: 0, seg: 12, placed: false, ang: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
 				});
 			}
-			return list;
-		}
 
-		function bioClockTicks(count, rInner, rOuter) {
-			const items = [];
-			for (let i = 0; i < count; i++) {
-				const a = (i / count) * Math.PI * 2 - Math.PI / 2;
-				const major = i % 6 === 0;
-				const r0 = major ? rInner - 3 : rInner;
-				const x1 = Math.round((BIO_CENTER + Math.cos(a) * r0) * 10) / 10;
-				const y1 = Math.round((BIO_CENTER + Math.sin(a) * r0) * 10) / 10;
-				const x2 = Math.round((BIO_CENTER + Math.cos(a) * rOuter) * 10) / 10;
-				const y2 = Math.round((BIO_CENTER + Math.sin(a) * rOuter) * 10) / 10;
-				items.push({ i: i, x1: x1, y1: y1, x2: x2, y2: y2, major: major });
-			}
-			return items;
-		}
-
-		const BIO_TICKS = bioClockTicks(24, 108, 113);
-		const BIO_SVG_PLANKTON = bioMakePlankton(16);
-
-		// 静态/减弱动态降级核：保持深海生物荧光 × 精密光学玻璃层次，纯平滑贝塞尔路径。
-		function BioCoreSvg(props) {
-			const hue = props.hue;
-			const hue2 = (hue + 24) % 360;
-			const hue3 = (hue + 332) % 360;
-			const schedulerOk = !!props.schedulerOk;
-			const isLive = props.dryRun === false;
-			const isDemo = !!props.demoMode;
-			const pulse = !!props.pulse;
-
-			const cPrimary = "hsl(" + hue + " 86% 56%)";
-			const cCyan = "hsl(" + hue2 + " 90% 62%)";
-			const cDeep = "hsl(" + hue3 + " 72% 38%)";
-			const outerStroke = isLive
-				? "rgba(229, 77, 77, 0.82)"
-				: isDemo
-					? "rgba(229, 160, 36, 0.72)"
-					: "hsla(" + hue + " 84% 58% / 0.42)";
-
-			return h("svg", {
-				className: "fy-biocore-svg" + (pulse ? " is-pulse" : ""),
-				viewBox: "0 0 280 280",
-				"aria-hidden": "true",
-			},
-				h("defs", null,
-					h("radialGradient", { id: "fy-bio-halo-g", cx: "50%", cy: "50%", r: "50%" },
-						h("stop", { offset: "0%", stopColor: cCyan, stopOpacity: "0.42" }),
-						h("stop", { offset: "56%", stopColor: cPrimary, stopOpacity: "0.18" }),
-						h("stop", { offset: "100%", stopColor: cDeep, stopOpacity: "0" })),
-					h("radialGradient", { id: "fy-bio-orb-g", cx: "42%", cy: "36%", r: "62%" },
-						h("stop", { offset: "0%", stopColor: "hsl(" + hue2 + " 95% 74%)", stopOpacity: "0.92" }),
-						h("stop", { offset: "45%", stopColor: cPrimary, stopOpacity: "0.78" }),
-						h("stop", { offset: "82%", stopColor: cDeep, stopOpacity: "0.72" }),
-						h("stop", { offset: "100%", stopColor: "hsl(" + hue3 + " 65% 22%)", stopOpacity: "0.52" })),
-					h("radialGradient", { id: "fy-bio-lobe-a", cx: "35%", cy: "35%", r: "68%" },
-						h("stop", { offset: "0%", stopColor: cCyan, stopOpacity: "0.54" }),
-						h("stop", { offset: "100%", stopColor: cPrimary, stopOpacity: "0.04" })),
-					h("radialGradient", { id: "fy-bio-lobe-b", cx: "65%", cy: "60%", r: "65%" },
-						h("stop", { offset: "0%", stopColor: cPrimary, stopOpacity: "0.46" }),
-						h("stop", { offset: "100%", stopColor: cDeep, stopOpacity: "0.04" })),
-					h("linearGradient", { id: "fy-bio-sweep-g", x1: "0%", y1: "0%", x2: "100%", y2: "100%" },
-						h("stop", { offset: "0%", stopColor: cCyan, stopOpacity: "0.95" }),
-						h("stop", { offset: "100%", stopColor: cPrimary, stopOpacity: "0.05" }))),
-
-				// 外层环境光晕
-				h("circle", { cx: 140, cy: 140, r: 132, fill: "url(#fy-bio-halo-g)" }),
-
-				// 干跑/真发/演示外环
-				h("circle", {
-					cx: 140, cy: 140, r: 124, fill: "none",
-					stroke: outerStroke, strokeWidth: isLive ? 1.8 : 1.2,
-					strokeDasharray: isLive ? "7 5" : "4 7",
-				}),
-
-				// 生物钟精密刻度环
-				h("circle", {
-					cx: 140, cy: 140, r: 111, fill: "none",
-					stroke: "hsla(" + hue + " 75% 58% / 0.22)", strokeWidth: 1,
-				}),
-				BIO_TICKS.map((tk) => h("line", {
-					key: tk.i, x1: tk.x1, y1: tk.y1, x2: tk.x2, y2: tk.y2,
-					stroke: "hsla(" + hue + " 82% 62% / " + (tk.major ? "0.55" : "0.24") + ")",
-					strokeWidth: tk.major ? 1.5 : 1, strokeLinecap: "round",
-				})),
-				schedulerOk
-					? h("g", null,
-						h("path", {
-							d: "M 140 29 A 111 111 0 0 1 245 104",
-							fill: "none", stroke: "url(#fy-bio-sweep-g)", strokeWidth: 2.6, strokeLinecap: "round",
-						}),
-						h("circle", { cx: 245, cy: 104, r: 3.4, fill: cCyan }))
-					: null,
-
-				// 三重有机相干流体能量叶（纯贝塞尔曲线）
-				h("path", {
-					d: "M 140 62 C 188 64 218 98 208 144 C 199 186 164 214 122 206 C 80 198 62 162 72 118 C 80 82 106 60 140 62 Z",
-					fill: "url(#fy-bio-lobe-a)",
-				}),
-				h("path", {
-					d: "M 152 68 C 198 84 216 132 194 176 C 174 212 124 216 92 188 C 62 160 66 106 102 78 C 118 66 136 62 152 68 Z",
-					fill: "url(#fy-bio-lobe-b)",
-				}),
-				h("path", {
-					d: "M 126 72 C 170 58 214 90 212 138 C 210 182 174 210 132 206 C 90 202 64 166 74 122 C 80 96 102 80 126 72 Z",
-					fill: "none", stroke: "hsla(" + hue2 + " 90% 68% / 0.34)", strokeWidth: 1.2,
-				}),
-
-				// 玻璃核心与光学内折射边
-				h("circle", { cx: 140, cy: 140, r: 62, fill: "url(#fy-bio-orb-g)" }),
-				h("circle", {
-					cx: 140, cy: 140, r: 62, fill: "none",
-					stroke: "hsla(" + hue2 + " 96% 80% / 0.48)", strokeWidth: 1.2,
-				}),
-				h("ellipse", {
-					cx: 122, cy: 114, rx: 22, ry: 11,
-					transform: "rotate(-24 122 114)",
-					fill: "rgba(255,255,255,0.22)",
-				}),
-
-				// 浮游微粒（确定性黄金角排布）
-				BIO_SVG_PLANKTON.map((p, idx) => {
-					const px = Math.round((BIO_CENTER + Math.cos(p.angle) * p.baseR) * 10) / 10;
-					const py = Math.round((BIO_CENTER + Math.sin(p.angle) * p.baseR) * 10) / 10;
-					const ph = (hue + p.hueShift + 360) % 360;
-					return h("circle", {
-						key: idx, cx: px, cy: py, r: Math.round(p.size * 10) / 10,
-						fill: "hsla(" + ph + " 94% 72% / " + (idx % 3 === 0 ? "0.86" : "0.52") + ")",
-					});
-				}));
-		}
-
-		function BioCoreCanvas(props) {
-			const rawMood = props && props.mood && typeof props.mood === "object" ? props.mood : {};
-			const moodVal = Math.round(clampNum(rawMood.value == null ? 62 : rawMood.value, 0, 100));
-			const hungerVal = Math.round(clampNum(rawMood.hunger == null ? 0 : rawMood.hunger, 0, 100));
-			const palette = rawMood.palette && typeof rawMood.palette === "object"
-				? rawMood.palette
-				: moodPalette(moodVal, hungerVal);
-			const schedulerOk = !!(props && props.schedulerOk);
-			const dryRun = props ? props.dryRun : true;
-			const demoMode = !!(props && props.demoMode);
-			const activeChannel = props && props.activeChannel ? String(props.activeChannel) : "";
-			const onPulse = props && typeof props.onPulse === "function" ? props.onPulse : null;
-
-			// 全部 hooks 无条件调用，保证最小 React 桩 hookIndex 绝对稳定。
-			const canvasRef = useRef(null);
-			const pointerRef = useRef({ active: false, nx: 0, ny: 0 });
-			const ripplesRef = useRef([]);
-			const planktonRef = useRef(null);
-			const stateRef = useRef(null);
-			const pulseTimerRef = useRef(0);
-			const [canvasFailed, setCanvasFailed] = useState(false);
-			const [svgPulse, setSvgPulse] = useState(false);
-
-			if (!planktonRef.current) planktonRef.current = bioMakePlankton(28);
-			stateRef.current = {
-				hue: palette.hue,
-				moodVal: moodVal,
-				hungerVal: hungerVal,
-				pulseSec: palette.pulseSec,
-				schedulerOk: schedulerOk,
-				dryRun: dryRun,
-				demoMode: demoMode,
-				activeChannel: activeChannel,
+			const rebuildBg = () => {
+				const pal = S.dark ? SANC_WATER.dark : SANC_WATER.light;
+				try {
+					bgGrad = ctx.createLinearGradient(0, 0, 0, Math.max(1, S.h));
+					bgGrad.addColorStop(0, pal.top);
+					bgGrad.addColorStop(1, pal.bottom);
+				} catch { bgGrad = null; }
 			};
 
-			const useCanvas = !canvasFailed && bioCanAnimate();
+			const placeKoi = (k, idx) => {
+				const minDim = Math.min(S.w, S.h);
+				k.seg = clampNum(minDim * 0.03, 9, 22) * (0.78 + k.depth * 0.42);
+				k.hx = S.w * (0.2 + 0.2 * idx + rng() * 0.1);
+				k.hy = S.h * (0.25 + 0.5 * rng());
+				for (let j = 0; j < SANC_JOINTS; j++) {
+					k.spine[j].x = k.hx - Math.cos(k.hd) * k.seg * j;
+					k.spine[j].y = k.hy - Math.sin(k.hd) * k.seg * j;
+				}
+				k.tx = k.hx; k.ty = k.hy; k.wander = 0; k.placed = true;
+			};
+
+			const spawn = (kind) => {
+				for (let n = 0; n < SANC_POOL; n++) {
+					poolCursor = (poolCursor + 1) % SANC_POOL;
+					const p = pool[poolCursor];
+					if (!p.on) {
+						p.on = true; p.kind = kind; p.life = 0; p.max = 1; p.vx = 0; p.vy = 0; p.size = 1; p.rot = 0; p.vr = 0;
+						p.hue = S.pal.h; p.p1 = rng() * 6.28; p.tx = 0; p.ty = 0; p.ang = 0; p.r0 = 0;
+						return p;
+					}
+				}
+				return null;
+			};
+
+			const addRipple = (x, y, str, big) => {
+				let slot = null;
+				for (let i = 0; i < rip.length; i++) {
+					if (!rip[i].on) { slot = rip[i]; break; }
+				}
+				if (!slot) {
+					slot = rip[0];
+					for (let i = 1; i < rip.length; i++) if (rip[i].t > slot.t) slot = rip[i];
+				}
+				slot.on = true; slot.x = x; slot.y = y; slot.t = 0; slot.str = clampNum(str == null ? 1 : str, 0.1, 1.5); slot.big = !!big;
+			};
+
+			const scatter = (x, y) => {
+				for (let i = 0; i < koi.length; i++) {
+					const k = koi[i];
+					const dx = k.hx - x;
+					const dy = k.hy - y;
+					const d = Math.sqrt(dx * dx + dy * dy);
+					if (d < 260) {
+						const a = Math.atan2(dy, dx) + (rng() - 0.5) * 0.6;
+						k.scatter = 1;
+						k.tx = clampNum(k.hx + Math.cos(a) * 320, 30, S.w - 30);
+						k.ty = clampNum(k.hy + Math.sin(a) * 320, 30, S.h - 30);
+						k.wander = 1.4;
+					}
+				}
+			};
+
+			const burst = (fx, x, y) => {
+				const px = Number.isFinite(Number(x)) ? Number(x) : S.w * 0.5;
+				const py = Number.isFinite(Number(y)) ? Number(y) : S.h * 0.45;
+				const kind = String(fx || "spark");
+				if (kind === "hearts") {
+					for (let i = 0; i < 7; i++) {
+						const p = spawn("heart");
+						if (!p) break;
+						p.x = px + (rng() - 0.5) * 70; p.y = py + (rng() - 0.5) * 24; p.vx = (rng() - 0.5) * 26; p.vy = -(46 + rng() * 52);
+						p.max = 1.5 + rng() * 0.9; p.size = 5 + rng() * 5; p.hue = 336 + rng() * 22;
+					}
+					for (let i = 0; i < 6; i++) {
+						const p = spawn("bubble");
+						if (!p) break;
+						p.x = px + (rng() - 0.5) * 90; p.y = py + (rng() - 0.5) * 30; p.vx = (rng() - 0.5) * 18; p.vy = -(24 + rng() * 40);
+						p.max = 1.8 + rng() * 1.1; p.size = 3 + rng() * 5;
+					}
+					addRipple(px, py, 0.7, false);
+				} else if (kind === "crumbs") {
+					for (let i = 0; i < 14; i++) {
+						const p = spawn("crumb");
+						if (!p) break;
+						p.tx = px; p.ty = py; p.ang = rng() * 6.28; p.r0 = 80 + rng() * 70; p.vr = (rng() > 0.5 ? 1 : -1) * (2.4 + rng() * 2);
+						p.max = 0.9 + rng() * 0.6; p.size = 2 + rng() * 2.2; p.hue = 38 + rng() * 14; p.x = px; p.y = py;
+					}
+					addRipple(px, py, 0.55, false);
+				} else if (kind === "notes") {
+					for (let i = 0; i < 5; i++) {
+						const p = spawn("note");
+						if (!p) break;
+						p.x = px + (rng() - 0.5) * 80; p.y = py + (rng() - 0.5) * 20; p.vx = (rng() - 0.5) * 22; p.vy = -(36 + rng() * 40);
+						p.max = 1.6 + rng() * 0.8; p.size = 12 + rng() * 6; p.hue = 190 + rng() * 80; p.rot = i % 2;
+					}
+					for (let i = 0; i < 2; i++) {
+						const p = spawn("ring");
+						if (!p) break;
+						p.x = px; p.y = py; p.r0 = 70 + i * 34; p.max = 0.9 + i * 0.25; p.hue = 200;
+					}
+				} else if (kind === "zzz") {
+					for (let i = 0; i < 6; i++) {
+						const p = spawn("fly");
+						if (!p) break;
+						p.x = px + (rng() - 0.5) * 120; p.y = py + (rng() - 0.5) * 60; p.vx = (rng() - 0.5) * 8; p.vy = -(6 + rng() * 12);
+						p.max = 2.6 + rng() * 1.6; p.size = 1.8 + rng() * 1.8; p.hue = 56 + rng() * 40;
+					}
+				} else if (kind === "shake") {
+					for (let i = 0; i < 12; i++) {
+						const p = spawn("ember");
+						if (!p) break;
+						const a = (i / 12) * 6.28 + rng() * 0.4;
+						const sp = 110 + rng() * 140;
+						p.x = px; p.y = py; p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp - 60; p.max = 0.7 + rng() * 0.4; p.size = 2 + rng() * 2; p.hue = 24 + rng() * 22;
+					}
+					const r = spawn("ring");
+					if (r) { r.x = px; r.y = py; r.r0 = 96; r.max = 0.5; r.hue = 18; }
+					addRipple(px, py, 1, true);
+				} else {
+					for (let i = 0; i < 8; i++) {
+						const p = spawn("star");
+						if (!p) break;
+						p.tx = px; p.ty = py; p.ang = (i / 8) * 6.28 + rng() * 0.3; p.r0 = 46 + rng() * 40; p.vr = (rng() - 0.5) * 6; p.max = 0.7 + rng() * 0.35; p.size = 4 + rng() * 3; p.hue = S.pal.h + (rng() - 0.5) * 40;
+					}
+					const r = spawn("ring");
+					if (r) { r.x = px; r.y = py; r.r0 = 74; r.max = 0.6; r.hue = S.pal.h; }
+					addRipple(px, py, 0.8, false);
+				}
+			};
+
+			const comet = (fx, fy, tx, ty, color, onArrive) => {
+				let c = null;
+				for (let i = 0; i < comets.length; i++) {
+					if (!comets[i].on) { c = comets[i]; break; }
+				}
+				if (!c) return false;
+				c.on = true; c.fx = fx; c.fy = fy; c.tx = tx; c.ty = ty; c.t = 0; c.count = 0; c.head = 0; c.color = color || "#9ae7ff";
+				c.dur = clampNum(0.5 + Math.hypot(tx - fx, ty - fy) / 900, 0.55, 1.1);
+				c.cx = (fx + tx) / 2 + (ty - fy) * 0.22; c.cy = Math.min(fy, ty) - 60 - Math.abs(tx - fx) * 0.1;
+				c.arrive = typeof onArrive === "function" ? onArrive : null;
+				return true;
+			};
+
+			// ── 更新 ──
+			const updateKoi = (dt) => {
+				const bound = 40;
+				for (let i = 0; i < koi.length; i++) {
+					const k = koi[i];
+					if (!k.placed) placeKoi(k, i);
+					k.wander -= dt;
+					k.scatter = Math.max(0, k.scatter - dt * 0.7);
+					if (k.wander <= 0) {
+						k.wander = 2.2 + rng() * 3.2;
+						k.tx = S.w * (0.08 + rng() * 0.84);
+						k.ty = S.h * (0.1 + rng() * 0.8);
+					}
+					let tx = k.tx;
+					let ty = k.ty;
+					if (S.pActive && i % 2 === 0) {
+						const dx = S.px - k.hx;
+						const dy = S.py - k.hy;
+						if (dx * dx + dy * dy < 300 * 300 && k.scatter < 0.05) {
+							const a = S.t * 0.6 + k.ph;
+							tx = S.px + Math.cos(a) * 92;
+							ty = S.py + Math.sin(a) * 70;
+						}
+					}
+					const desired = Math.atan2(ty - k.hy, tx - k.hx);
+					const turn = (1.05 + k.scatter * 2.4) * dt;
+					k.hd += clampNum(sancAngDiff(desired, k.hd), -turn, turn);
+					const sp = k.speed * (1 + k.scatter * 2.6) * (0.75 + k.depth * 0.35);
+					k.hx = clampNum(k.hx + Math.cos(k.hd) * sp * dt, -bound, S.w + bound);
+					k.hy = clampNum(k.hy + Math.sin(k.hd) * sp * dt, -bound, S.h + bound);
+					if (k.hx <= -bound + 1 || k.hx >= S.w + bound - 1 || k.hy <= -bound + 1 || k.hy >= S.h + bound - 1) {
+						k.tx = S.w * 0.5; k.ty = S.h * 0.5; k.wander = 2;
+					}
+					const sway = Math.sin(S.t * 2.4 + k.ph) * 0.1;
+					k.spine[0].x = k.hx; k.spine[0].y = k.hy;
+					let prev = k.hd + sway;
+					for (let j = 1; j < SANC_JOINTS; j++) {
+						const a = k.spine[j - 1];
+						const b = k.spine[j];
+						let ang = Math.atan2(a.y - b.y, a.x - b.x);
+						ang = prev + clampNum(sancAngDiff(ang, prev), -SANC_IK_LIMIT, SANC_IK_LIMIT);
+						k.ang[j] = ang;
+						b.x = a.x - Math.cos(ang) * k.seg;
+						b.y = a.y - Math.sin(ang) * k.seg;
+						prev = ang;
+					}
+					k.ang[0] = k.hd + sway;
+				}
+			};
+
+			const updateParticles = (dt) => {
+				for (let i = 0; i < SANC_POOL; i++) {
+					const p = pool[i];
+					if (!p.on) continue;
+					p.life += dt;
+					const u = p.life / p.max;
+					if (u >= 1) {
+						p.on = false;
+						if (p.kind === "crumb") {
+							const b = spawn("bubble");
+							if (b) { b.x = p.x; b.y = p.y; b.vx = (rng() - 0.5) * 16; b.vy = -(18 + rng() * 22); b.max = 1.1; b.size = 2.5 + rng() * 3; }
+						}
+						continue;
+					}
+					if (p.kind === "crumb") {
+						const rad = p.r0 * Math.pow(1 - u, 1.4);
+						p.ang += p.vr * dt * (1 + u * 2);
+						p.x = p.tx + Math.cos(p.ang) * rad;
+						p.y = p.ty + Math.sin(p.ang) * rad * 0.8;
+					} else if (p.kind === "star") {
+						const dist = sancBack(u) * p.r0;
+						p.x = p.tx + Math.cos(p.ang) * dist;
+						p.y = p.ty + Math.sin(p.ang) * dist;
+						p.rot += p.vr * dt;
+					} else if (p.kind === "ring") {
+						p.size = p.r0 * sancEase(u);
+					} else if (p.kind === "ember") {
+						p.vy += 420 * dt;
+						p.x += p.vx * dt; p.y += p.vy * dt;
+					} else if (p.kind === "fly") {
+						p.x += (p.vx + Math.sin(p.life * 1.3 + p.p1) * 9) * dt; p.y += p.vy * dt;
+					} else {
+						p.x += (p.vx + Math.sin(p.life * 3 + p.p1) * 14) * dt; p.y += p.vy * dt;
+						p.vy *= 1 - 0.28 * dt;
+					}
+				}
+			};
+
+			const updateComets = (dt) => {
+				for (let i = 0; i < comets.length; i++) {
+					const c = comets[i];
+					if (!c.on) continue;
+					c.t += dt;
+					const u = clampNum(c.t / c.dur, 0, 1);
+					const e = u * u * (3 - 2 * u);
+					const x = (1 - e) * (1 - e) * c.fx + 2 * (1 - e) * e * c.cx + e * e * c.tx;
+					const y = (1 - e) * (1 - e) * c.fy + 2 * (1 - e) * e * c.cy + e * e * c.ty;
+					c.trail[c.head].x = x; c.trail[c.head].y = y;
+					c.head = (c.head + 1) % c.trail.length;
+					c.count = Math.min(c.trail.length, c.count + 1);
+					if (u >= 1) {
+						c.on = false;
+						addRipple(c.tx, c.ty, 1, false);
+						burst("spark", c.tx, c.ty);
+						if (c.arrive) { try { c.arrive(c); } catch {} }
+						if (typeof o.onArrive === "function") { try { o.onArrive(c); } catch {} }
+					}
+				}
+			};
+
+			const updateRipples = (dt) => {
+				for (let i = 0; i < rip.length; i++) {
+					const r = rip[i];
+					if (!r.on) continue;
+					r.t += dt;
+					if (r.t > 1.7) r.on = false;
+				}
+			};
+
+			// ── 绘制 ──
+			const hsla = (h, s, l, a) => "hsla(" + Math.round(h) + "," + Math.round(s) + "%," + Math.round(l) + "%," + (Math.round(a * 1000) / 1000) + ")";
+
+			const drawWater = () => {
+				ctx.globalCompositeOperation = "source-over";
+				ctx.globalAlpha = 1;
+				ctx.fillStyle = bgGrad || (S.dark ? SANC_WATER.dark.top : SANC_WATER.light.top);
+				ctx.fillRect(0, 0, S.w, S.h);
+				try {
+					const g = ctx.createRadialGradient(S.w * 0.5, S.h * 0.46, 10, S.w * 0.5, S.h * 0.46, Math.max(S.w, S.h) * 0.62);
+					g.addColorStop(0, hsla(S.hue, S.sat, S.dark ? 46 : 78, S.dark ? 0.2 : 0.3));
+					g.addColorStop(1, hsla(S.hue, S.sat, S.dark ? 30 : 90, 0));
+					ctx.fillStyle = g;
+					ctx.fillRect(0, 0, S.w, S.h);
+				} catch {}
+			};
+
+			const drawShafts = (still) => {
+				ctx.globalCompositeOperation = S.dark ? "lighter" : "soft-light";
+				const bot = S.h * 0.96;
+				for (let i = 0; i < shafts.length; i++) {
+					const s = shafts[i];
+					const sway = still ? 0 : Math.sin(S.t * s.sp + s.ph) * S.w * 0.04;
+					const cx = S.w * s.x + sway;
+					const wTop = S.w * s.wid * 0.55;
+					const wBot = S.w * s.wid * 1.6;
+					const dx = S.h * 0.22 + sway * 0.5;
+					try {
+						const g = ctx.createLinearGradient(cx, 0, cx + dx, bot);
+						g.addColorStop(0, hsla(S.hue + (i - 2) * 8, S.sat, S.dark ? 62 : 72, (S.dark ? 0.2 : 0.55) * s.a));
+						g.addColorStop(1, hsla(S.hue, S.sat, S.dark ? 50 : 70, 0));
+						ctx.fillStyle = g;
+					} catch { ctx.fillStyle = hsla(S.hue, S.sat, 60, 0.05); }
+					ctx.beginPath();
+					ctx.moveTo(cx - wTop, 0);
+					ctx.lineTo(cx + wTop, 0);
+					ctx.lineTo(cx + dx + wBot, bot);
+					ctx.lineTo(cx + dx - wBot, bot);
+					ctx.closePath();
+					ctx.fill();
+				}
+				ctx.globalCompositeOperation = "source-over";
+			};
+
+			const redrawCaustics = () => {
+				if (!off || !offCtx) return;
+				const c = offCtx;
+				c.setTransform(1, 0, 0, 1, 0, 0);
+				c.globalCompositeOperation = "source-over";
+				c.clearRect(0, 0, 256, 144);
+				c.globalCompositeOperation = S.dark ? "lighter" : "source-over";
+				c.lineCap = "round";
+				const t = S.t;
+				for (let i = 0; i < 16; i++) {
+					const y0 = ((i + 0.5) / 16) * 144;
+					const gold = i % 5 === 0;
+					const hue = gold ? 44 : S.hue + (i % 4) * 14 - 14;
+					c.strokeStyle = S.dark ? hsla(hue, 90, 66, 0.42) : hsla(gold ? 42 : 178 + (i % 3) * 6, 62, gold ? 58 : 52, 0.5);
+					c.lineWidth = 0.9 + (i % 3) * 0.55;
+					c.beginPath();
+					c.moveTo(-10, y0 + Math.sin(t * 0.5 + i) * 10);
+					c.quadraticCurveTo(128 + Math.sin(t * 0.7 + i * 1.3) * 60, y0 + Math.sin(t * 0.9 + i * 0.8) * 18, 266, y0 + Math.cos(t * 0.6 + i * 1.7) * 10);
+					c.stroke();
+				}
+				for (let j = 0; j < 9; j++) {
+					const x = 128 + Math.sin(t * 0.4 + j * 2.1) * 100;
+					const y = 72 + Math.cos(t * 0.5 + j * 1.7) * 50;
+					try {
+						const g = c.createRadialGradient(x, y, 0, x, y, 9);
+						g.addColorStop(0, S.dark ? hsla(S.hue + 20, 100, 78, 0.55) : hsla(176, 70, 58, 0.5));
+						g.addColorStop(1, S.dark ? hsla(S.hue, 100, 60, 0) : hsla(176, 70, 58, 0));
+						c.fillStyle = g;
+						c.beginPath();
+						c.arc(x, y, 9, 0, 6.2832);
+						c.fill();
+					} catch {}
+				}
+				c.globalCompositeOperation = "source-over";
+			};
+
+			const blitCaustics = () => {
+				if (!off) return;
+				ctx.globalCompositeOperation = S.dark ? "screen" : "multiply";
+				ctx.globalAlpha = S.dark ? 0.62 : 0.55;
+				try { ctx.drawImage(off, 0, 0, S.w, S.h); } catch {}
+				ctx.globalAlpha = 1;
+				ctx.globalCompositeOperation = "source-over";
+			};
+
+			const drawMotes = (still) => {
+				const n = S.quality >= 2 ? SANC_MOTES : S.quality === 1 ? 28 : 16;
+				ctx.globalCompositeOperation = S.dark ? "lighter" : "source-over";
+				for (let i = 0; i < n; i++) {
+					const m = motes[i];
+					let x = m.bx * S.w + (still ? 0 : Math.sin(S.t * m.sp + m.ph) * m.amp);
+					let y = m.by * S.h + (still ? 0 : Math.cos(S.t * m.sp * 0.8 + m.ph) * m.amp * 0.7);
+					if (!still) {
+						for (let r = 0; r < rip.length; r++) {
+							const rp = rip[r];
+							if (!rp.on) continue;
+							const rad = sancEase(rp.t / 1.5) * (rp.big ? 260 : 190);
+							const dx = x - rp.x;
+							const dy = y - rp.y;
+							const d = Math.sqrt(dx * dx + dy * dy) || 1;
+							const gap = Math.abs(d - rad);
+							if (gap < 18) {
+								const push = (1 - gap / 18) * rp.str * 9 * Math.max(0, 1 - rp.t / 1.5);
+								x += (dx / d) * push;
+								y += (dy / d) * push;
+							}
+						}
+					}
+					const tw = 0.4 + 0.5 * (0.5 + 0.5 * Math.sin(S.t * 1.6 + m.ph * 3));
+					ctx.fillStyle = S.dark ? hsla(S.hue + 24, 90, 76, tw * 0.8) : hsla(S.hue, 60, 100, tw * 0.9);
+					ctx.beginPath();
+					ctx.arc(x, y, m.r, 0, 6.2832);
+					ctx.fill();
+					if (!S.dark && m.r > 1.9) {
+						ctx.strokeStyle = hsla(S.hue, 50, 60, 0.28);
+						ctx.lineWidth = 0.7;
+						ctx.stroke();
+					}
+				}
+				ctx.globalCompositeOperation = "source-over";
+			};
+
+			const traceBody = (k, dx, dy) => {
+				const sp = k.spine;
+				const n = SANC_JOINTS;
+				const half = k.seg * 0.62 * (0.72 + k.depth * 0.28);
+				const L = [];
+				const R = [];
+				for (let i = 0; i < n; i++) {
+					const a = sp[Math.max(0, i - 1)];
+					const b = sp[Math.min(n - 1, i + 1)];
+					let nx = -(b.y - a.y);
+					let ny = b.x - a.x;
+					const len = Math.sqrt(nx * nx + ny * ny) || 1;
+					nx /= len; ny /= len;
+					const wd = half * SANC_BODY[i];
+					L.push({ x: sp[i].x + nx * wd + dx, y: sp[i].y + ny * wd + dy });
+					R.push({ x: sp[i].x - nx * wd + dx, y: sp[i].y - ny * wd + dy });
+				}
+				const hx = sp[0].x + Math.cos(k.ang[0]) * k.seg * 0.55 + dx;
+				const hy = sp[0].y + Math.sin(k.ang[0]) * k.seg * 0.55 + dy;
+				ctx.beginPath();
+				ctx.moveTo(hx, hy);
+				for (let i = 0; i < n - 1; i++) {
+					ctx.quadraticCurveTo(L[i].x, L[i].y, (L[i].x + L[i + 1].x) / 2, (L[i].y + L[i + 1].y) / 2);
+				}
+				ctx.lineTo(L[n - 1].x, L[n - 1].y);
+				ctx.lineTo(R[n - 1].x, R[n - 1].y);
+				for (let i = n - 2; i >= 0; i--) {
+					ctx.quadraticCurveTo(R[i + 1].x, R[i + 1].y, (R[i].x + R[i + 1].x) / 2, (R[i].y + R[i + 1].y) / 2);
+				}
+				ctx.quadraticCurveTo(R[0].x, R[0].y, hx, hy);
+				ctx.closePath();
+			};
+
+			const drawKoi = (k, idx) => {
+				const sp = k.spine;
+				const alpha = 0.55 + k.depth * 0.4;
+				const last = sp[SANC_JOINTS - 1];
+				const tailAng = k.ang[SANC_JOINTS - 1] + Math.PI;
+				const fl = k.seg * (2.4 + k.depth * 0.5);
+				const sway = Math.sin(S.t * 3 + k.ph) * 0.38;
+				const leaderHue = idx === 0 ? S.hue : SANC_KOI_DARK[idx];
+
+				// 柔影（仅浅色 / 高质量档）
+				if (!S.dark && S.quality >= 1) {
+					ctx.globalAlpha = 0.1 * k.depth;
+					ctx.fillStyle = "#2a6a82";
+					traceBody(k, 7 * k.depth, 11 * k.depth);
+					ctx.fill();
+				}
+				ctx.globalAlpha = alpha;
+				const pal = SANC_KOI_LIGHT[idx % SANC_KOI_LIGHT.length];
+
+				// 尾鳍（分叉飘带）
+				ctx.beginPath();
+				ctx.moveTo(last.x, last.y);
+				ctx.quadraticCurveTo(last.x + Math.cos(tailAng + sway + 0.28) * fl * 0.9, last.y + Math.sin(tailAng + sway + 0.28) * fl * 0.9, last.x + Math.cos(tailAng + sway + 0.62) * fl, last.y + Math.sin(tailAng + sway + 0.62) * fl);
+				ctx.quadraticCurveTo(last.x + Math.cos(tailAng + sway + 0.2) * fl * 0.5, last.y + Math.sin(tailAng + sway + 0.2) * fl * 0.5, last.x + Math.cos(tailAng + sway * 0.6) * fl * 0.58, last.y + Math.sin(tailAng + sway * 0.6) * fl * 0.58);
+				ctx.quadraticCurveTo(last.x + Math.cos(tailAng + sway - 0.2) * fl * 0.5, last.y + Math.sin(tailAng + sway - 0.2) * fl * 0.5, last.x + Math.cos(tailAng + sway - 0.62) * fl, last.y + Math.sin(tailAng + sway - 0.62) * fl);
+				ctx.quadraticCurveTo(last.x + Math.cos(tailAng + sway - 0.28) * fl * 0.9, last.y + Math.sin(tailAng + sway - 0.28) * fl * 0.9, last.x, last.y);
+				ctx.closePath();
+				ctx.fillStyle = S.dark ? hsla(leaderHue, 90, 62, 0.16) : pal.fin;
+				ctx.fill();
+
+				// 胸鳍
+				if (typeof ctx.ellipse === "function") {
+					for (let side = -1; side <= 1; side += 2) {
+						const j = sp[2];
+						const flutter = Math.sin(S.t * 3.2 + k.ph + side) * 0.35;
+						ctx.beginPath();
+						ctx.ellipse(j.x + Math.cos(k.ang[2] + side * 1.5) * k.seg * 0.5, j.y + Math.sin(k.ang[2] + side * 1.5) * k.seg * 0.5, k.seg * 0.78, k.seg * 0.26, k.ang[2] + side * (0.9 + flutter), 0, 6.2832);
+						ctx.fillStyle = S.dark ? hsla(leaderHue, 90, 62, 0.2) : pal.fin;
+						ctx.fill();
+					}
+				}
+
+				// 躯干
+				traceBody(k, 0, 0);
+				if (S.dark) {
+					ctx.fillStyle = hsla(leaderHue, 90, 58, 0.16);
+					ctx.fill();
+					ctx.strokeStyle = hsla(leaderHue, 100, 72, 0.55);
+					ctx.lineWidth = 1;
+					ctx.stroke();
+					if (S.quality >= 1) {
+						for (let j = 1; j < SANC_JOINTS - 1; j++) {
+							ctx.fillStyle = hsla(leaderHue + 24, 100, 76, 0.1);
+							ctx.beginPath();
+							ctx.arc(sp[j].x, sp[j].y, 6, 0, 6.2832);
+							ctx.fill();
+							ctx.fillStyle = hsla(leaderHue + 24, 100, 80, 0.9);
+							ctx.beginPath();
+							ctx.arc(sp[j].x, sp[j].y, 1.2 + (j % 3) * 0.5, 0, 6.2832);
+							ctx.fill();
+						}
+					}
+				} else {
+					ctx.fillStyle = pal.body;
+					ctx.fill();
+					ctx.fillStyle = pal.patch;
+					for (let j = 1; j < SANC_JOINTS - 2; j += 2) {
+						ctx.beginPath();
+						ctx.arc(sp[j].x, sp[j].y, k.seg * 0.3 * SANC_BODY[j] * 1.5, 0, 6.2832);
+						ctx.fill();
+					}
+				}
+				// 眼睛
+				const ex = sp[0].x + Math.cos(k.ang[0] + 0.9) * k.seg * 0.32;
+				const ey = sp[0].y + Math.sin(k.ang[0] + 0.9) * k.seg * 0.32;
+				ctx.fillStyle = S.dark ? hsla(leaderHue, 100, 90, 0.95) : "#243044";
+				ctx.beginPath();
+				ctx.arc(ex, ey, Math.max(1, k.seg * 0.09), 0, 6.2832);
+				ctx.fill();
+			};
+
+			const drawRipples = () => {
+				ctx.globalCompositeOperation = S.dark ? "lighter" : "source-over";
+				for (let i = 0; i < rip.length; i++) {
+					const r = rip[i];
+					if (!r.on) continue;
+					for (let ring = 0; ring < 3; ring++) {
+						const lt = r.t - ring * 0.09;
+						if (lt <= 0) continue;
+						const u = clampNum(lt / 1.4, 0, 1);
+						const rad = sancEase(u) * (r.big ? 230 : 160) * (1 - ring * 0.18);
+						const a = (1 - u) * 0.5 * r.str * (1 - ring * 0.22);
+						ctx.strokeStyle = S.dark ? hsla(S.hue + 10, 100, 72, a) : "rgba(255,255,255," + (a * 1.4).toFixed(3) + ")";
+						ctx.lineWidth = 1.6 - ring * 0.35;
+						ctx.beginPath();
+						if (typeof ctx.ellipse === "function") ctx.ellipse(r.x, r.y, rad, rad * 0.74, 0, 0, 6.2832);
+						else ctx.arc(r.x, r.y, rad, 0, 6.2832);
+						ctx.stroke();
+						if (!S.dark && ring === 0) {
+							ctx.strokeStyle = hsla(S.hue, 50, 50, a * 0.5);
+							ctx.lineWidth = 0.7;
+							ctx.stroke();
+						}
+					}
+				}
+				ctx.globalCompositeOperation = "source-over";
+			};
+
+			const drawParticles = () => {
+				for (let i = 0; i < SANC_POOL; i++) {
+					const p = pool[i];
+					if (!p.on) continue;
+					const u = p.life / p.max;
+					const fade = Math.pow(1 - u, 1.1);
+					ctx.globalCompositeOperation = S.dark || p.kind === "fly" || p.kind === "ember" ? "lighter" : "source-over";
+					if (p.kind === "heart") {
+						ctx.fillStyle = hsla(p.hue, 88, 64, fade * 0.92);
+						sancHeart(ctx, p.x, p.y, p.size * (0.7 + 0.5 * sancEase(u * 3)));
+						ctx.fill();
+					} else if (p.kind === "bubble") {
+						ctx.strokeStyle = hsla(S.hue + 20, 80, S.dark ? 80 : 58, fade * 0.7);
+						ctx.lineWidth = 1;
+						ctx.beginPath();
+						ctx.arc(p.x, p.y, p.size, 0, 6.2832);
+						ctx.stroke();
+						ctx.fillStyle = "rgba(255,255,255," + (fade * 0.5).toFixed(3) + ")";
+						ctx.beginPath();
+						ctx.arc(p.x - p.size * 0.35, p.y - p.size * 0.35, p.size * 0.28, 0, 6.2832);
+						ctx.fill();
+					} else if (p.kind === "crumb") {
+						ctx.fillStyle = hsla(p.hue, 92, 58, 0.5 + fade * 0.5);
+						ctx.beginPath();
+						ctx.arc(p.x, p.y, p.size, 0, 6.2832);
+						ctx.fill();
+					} else if (p.kind === "star") {
+						ctx.fillStyle = hsla(p.hue, 96, 68, fade);
+						ctx.beginPath();
+						for (let a = 0; a < 8; a++) {
+							const rr = a % 2 === 0 ? p.size : p.size * 0.38;
+							const an = p.rot + (a / 8) * 6.2832;
+							if (a === 0) ctx.moveTo(p.x + Math.cos(an) * rr, p.y + Math.sin(an) * rr);
+							else ctx.lineTo(p.x + Math.cos(an) * rr, p.y + Math.sin(an) * rr);
+						}
+						ctx.closePath();
+						ctx.fill();
+					} else if (p.kind === "ring") {
+						ctx.strokeStyle = hsla(p.hue, 92, S.dark ? 70 : 52, fade * 0.7);
+						ctx.lineWidth = 2 * fade + 0.4;
+						ctx.beginPath();
+						ctx.arc(p.x, p.y, Math.max(0.5, p.size), 0, 6.2832);
+						ctx.stroke();
+					} else if (p.kind === "note") {
+						ctx.fillStyle = hsla(p.hue, 80, S.dark ? 72 : 52, fade);
+						ctx.font = "700 " + Math.round(p.size) + "px serif";
+						ctx.fillText(p.rot ? "♫" : "♪", p.x, p.y);
+					} else if (p.kind === "fly") {
+						const tw = 0.5 + 0.5 * Math.sin(p.life * 5 + p.p1);
+						ctx.fillStyle = hsla(p.hue, 96, 70, fade * (0.35 + tw * 0.65));
+						ctx.beginPath();
+						ctx.arc(p.x, p.y, p.size * (0.7 + tw * 0.5), 0, 6.2832);
+						ctx.fill();
+					} else if (p.kind === "ember") {
+						ctx.fillStyle = hsla(p.hue, 96, 60, fade);
+						ctx.beginPath();
+						ctx.arc(p.x, p.y, p.size * fade + 0.4, 0, 6.2832);
+						ctx.fill();
+					}
+				}
+				ctx.globalCompositeOperation = "source-over";
+			};
+
+			const drawComets = () => {
+				ctx.globalCompositeOperation = "lighter";
+				for (let i = 0; i < comets.length; i++) {
+					const c = comets[i];
+					if (!c.on || !c.count) continue;
+					for (let k = 0; k < c.count; k++) {
+						const idx = (c.head - 1 - k + c.trail.length * 2) % c.trail.length;
+						const f = 1 - k / c.trail.length;
+						ctx.globalAlpha = f * f * 0.8;
+						ctx.fillStyle = c.color;
+						ctx.beginPath();
+						ctx.arc(c.trail[idx].x, c.trail[idx].y, 1 + f * 4.6, 0, 6.2832);
+						ctx.fill();
+					}
+				}
+				ctx.globalAlpha = 1;
+				ctx.globalCompositeOperation = "source-over";
+			};
+
+			const renderFrame = (still) => {
+				ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
+				drawWater();
+				if (still) {
+					redrawCaustics();
+					drawShafts(true);
+					blitCaustics();
+					drawMotes(true);
+					return;
+				}
+				drawShafts(false);
+				const every = S.quality >= 2 ? 2 : 4;
+				if (S.quality > 0 && S.frame % every === 0) redrawCaustics();
+				if (S.quality > 0) blitCaustics();
+				drawMotes(false);
+				const order = koi.slice().sort((a, b) => a.depth - b.depth);
+				const keep = S.quality === 0 ? 2 : koi.length;
+				for (let i = 0; i < order.length && i < keep; i++) drawKoi(order[i], koi.indexOf(order[i]));
+				ctx.globalAlpha = 1;
+				drawRipples();
+				drawParticles();
+				drawComets();
+			};
+
+			const advance = (dtSec) => {
+				const dt = clampNum(dtSec, 0, 0.1);
+				S.t += dt;
+				S.frame += 1;
+				const k = 1 - Math.exp(-dt * 2.6);
+				S.hue += (S.target.h - S.hue) * k;
+				S.sat += (S.target.s - S.sat) * k;
+				S.lig += (S.target.l - S.lig) * k;
+				updateKoi(dt);
+				updateParticles(dt);
+				updateComets(dt);
+				updateRipples(dt);
+			};
+
+			const govern = (dtMs) => {
+				S.dtAvg = S.dtAvg * 0.9 + dtMs * 0.1;
+				if (S.dtAvg > 22) {
+					S.slow += 1;
+					S.fast = 0;
+					if (S.slow > 24 && S.quality > 0) { S.quality -= 1; S.slow = 0; S.dtAvg = 16; }
+				} else {
+					S.slow = Math.max(0, S.slow - 1);
+					if (S.dtAvg < 15) {
+						S.fast += 1;
+						if (S.fast > 600 && S.quality < 2) { S.quality += 1; S.fast = 0; }
+					}
+				}
+			};
+
+			const hasRaf = () => typeof requestAnimationFrame === "function";
+			const loop = (now) => {
+				S.raf = 0;
+				if (!S.running || S.destroyed) return;
+				const t = Number(now) || (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
+				const dtMs = S.last ? clampNum(t - S.last, 0, 100) : 16;
+				S.last = t;
+				govern(dtMs);
+				advance(dtMs / 1000);
+				renderFrame(false);
+				if (S.running && hasRaf()) S.raf = requestAnimationFrame(loop);
+			};
+
+			const api = {
+				resize(w, h, dpr) {
+					S.w = Math.max(1, Math.round(Number(w) || 1));
+					S.h = Math.max(1, Math.round(Number(h) || 1));
+					S.dpr = clampNum(Number(dpr) || 1, 1, 1.5);
+					canvas.width = Math.round(S.w * S.dpr);
+					canvas.height = Math.round(S.h * S.dpr);
+					rebuildBg();
+					for (let i = 0; i < koi.length; i++) koi[i].placed = false;
+					if (!S.running || S.reduced) renderFrame(true);
+				},
+				setDark(v) {
+					const next = !!v;
+					if (next === S.dark) return;
+					S.dark = next;
+					rebuildBg();
+					if (!S.running || S.reduced) renderFrame(true);
+				},
+				setReduced(v) {
+					S.reduced = !!v;
+					if (S.reduced) { api.pause(); renderFrame(true); } else if (S.wantRun) api.start();
+				},
+				setEmotion(emotion) {
+					S.target = emotionPalette(emotion);
+					if (!S.running) {
+						S.hue = S.target.h; S.sat = S.target.s; S.lig = S.target.l;
+						if (S.w) renderFrame(true);
+					}
+				},
+				pointer(x, y, active) {
+					S.pActive = !!active;
+					if (!active) return;
+					S.px = x; S.py = y;
+					const dx = x - S.wx;
+					const dy = y - S.wy;
+					if (dx * dx + dy * dy >= SANC_WAKE_STEP * SANC_WAKE_STEP) {
+						S.wx = x; S.wy = y;
+						addRipple(x, y, 0.32, false);
+					}
+				},
+				splash(x, y) {
+					addRipple(x, y, 1, false);
+					addRipple(x, y, 0.6, true);
+					scatter(x, y);
+					for (let i = 0; i < 5; i++) {
+						const p = spawn("bubble");
+						if (!p) break;
+						p.x = x + (rng() - 0.5) * 30; p.y = y + (rng() - 0.5) * 12; p.vx = (rng() - 0.5) * 36; p.vy = -(20 + rng() * 40); p.max = 1.2 + rng() * 0.8; p.size = 2 + rng() * 3;
+					}
+				},
+				ripple: (x, y, strength) => addRipple(x, y, strength, false),
+				burst: burst,
+				comet: comet,
+				scatter: scatter,
+				start() {
+					S.wantRun = true;
+					if (S.running || S.destroyed || S.reduced || !hasRaf()) return;
+					S.running = true;
+					S.last = 0;
+					S.raf = requestAnimationFrame(loop);
+				},
+				pause() {
+					S.running = false;
+					if (S.raf && typeof cancelAnimationFrame === "function") { try { cancelAnimationFrame(S.raf); } catch {} }
+					S.raf = 0;
+				},
+				step(dtMs) {
+					const d = clampNum(Number(dtMs) || 16, 1, 100);
+					govern(d);
+					advance(d / 1000);
+					renderFrame(false);
+				},
+				still() { renderFrame(true); },
+				stats() {
+					let live = 0;
+					for (let i = 0; i < SANC_POOL; i++) if (pool[i].on) live += 1;
+					let rp = 0;
+					for (let i = 0; i < rip.length; i++) if (rip[i].on) rp += 1;
+					let cm = 0;
+					for (let i = 0; i < comets.length; i++) if (comets[i].on) cm += 1;
+					return { quality: S.quality, particles: live, ripples: rp, comets: cm, frames: S.frame, koi: koi.length, motes: motes.length, dark: S.dark, hue: Math.round(S.hue), dpr: S.dpr };
+				},
+				destroy() {
+					S.destroyed = true;
+					api.pause();
+				},
+			};
+			return api;
+		}
+
+		// 画布组件：只负责生命周期（尺寸 / 主题 / 可见性 / 减弱动态）；所有绘制在引擎内，rAF 内零 DOM 读取。
+		function SanctuaryCanvas(props) {
+			const canvasRef = useRef(null);
+			const arriveRef = useRef(null);
+			const emotion = props && props.emotion ? props.emotion : "neutral";
+			const apiRef = props && props.apiRef ? props.apiRef : null;
+			arriveRef.current = props && typeof props.onArrive === "function" ? props.onArrive : null;
 
 			useEffect(() => {
-				if (!useCanvas) return undefined;
 				const el = canvasRef.current;
 				if (!el || typeof el.getContext !== "function") return undefined;
-				let ctx = null;
-				try { ctx = el.getContext("2d"); } catch { ctx = null; }
-				if (!ctx) {
-					setCanvasFailed(true);
-					return undefined;
+				const engine = createSanctuaryEngine(el, {
+					dark: stageIsDark(),
+					reduced: prefersReducedMotion(),
+					onArrive: (c) => { if (arriveRef.current) arriveRef.current(c); },
+				});
+				if (!engine) return undefined;
+				if (apiRef) apiRef.current = engine;
+				engine.setEmotion(emotion);
+
+				const measure = () => {
+					try {
+						const w = el.clientWidth || (el.parentNode && el.parentNode.clientWidth) || 0;
+						const hh = el.clientHeight || (el.parentNode && el.parentNode.clientHeight) || 0;
+						if (w > 0 && hh > 0) engine.resize(w, hh, typeof window !== "undefined" ? window.devicePixelRatio : 1);
+					} catch {}
+				};
+				measure();
+				engine.start();
+
+				let ro = null;
+				const onWinResize = () => measure();
+				if (typeof ResizeObserver !== "undefined") {
+					try { ro = new ResizeObserver(() => measure()); ro.observe(el); } catch { ro = null; }
 				}
+				if (!ro && typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("resize", onWinResize);
 
-				const dpr = clampNum((typeof window !== "undefined" && window.devicePixelRatio) || 1, 1, 2);
-				el.width = Math.round(BIO_SIZE * dpr);
-				el.height = Math.round(BIO_SIZE * dpr);
-
-				let rafId = 0;
-				let running = true;
-				const nowMs = () => (typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now());
-				const tStart = nowMs();
-
-				const drawLobe = (cx, cy, baseR, t, idx, hue, dark, breathScale) => {
-					const hShift = (hue + idx * 18 + 360) % 360;
-					const steps = 48;
-					ctx.beginPath();
-					for (let s = 0; s <= steps; s++) {
-						const a = (s / steps) * Math.PI * 2;
-						const wobble = 1
-							+ 0.13 * Math.sin(3 * a + t * (1.1 + idx * 0.22) + idx * 2.1)
-							+ 0.075 * Math.cos(2 * a - t * (0.82 + idx * 0.14) + idx * 1.3);
-						const rr = baseR * breathScale * wobble;
-						const x = cx + Math.cos(a) * rr;
-						const y = cy + Math.sin(a) * rr;
-						if (s === 0) ctx.moveTo(x, y);
-						else ctx.lineTo(x, y);
-					}
-					ctx.closePath();
-					const grad = ctx.createRadialGradient(cx - baseR * 0.18, cy - baseR * 0.18, 4, cx, cy, baseR * 1.18);
-					if (dark) {
-						grad.addColorStop(0, "hsla(" + hShift + ", 92%, 68%, 0.42)");
-						grad.addColorStop(0.62, "hsla(" + hShift + ", 84%, 52%, 0.20)");
-						grad.addColorStop(1, "hsla(" + hShift + ", 76%, 38%, 0)");
-					} else {
-						grad.addColorStop(0, "hsla(" + hShift + ", 86%, 54%, 0.36)");
-						grad.addColorStop(0.62, "hsla(" + hShift + ", 78%, 46%, 0.18)");
-						grad.addColorStop(1, "hsla(" + hShift + ", 70%, 36%, 0)");
-					}
-					ctx.fillStyle = grad;
-					ctx.fill();
-				};
-
-				const renderFrame = () => {
-					rafId = 0;
-					if (!running) return;
-					if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-					const st = stateRef.current;
-					const dark = bioIsDarkTheme();
-					const elapsed = (nowMs() - tStart) / 1000;
-					const flowRate = lerpNum(0.62, 1.35, st.moodVal / 100);
-					const t = elapsed * flowRate;
-					const breathOmega = (Math.PI * 2) / clampNum(st.pulseSec || 4.2, 1.8, 7.0);
-					const breathAmp = lerpNum(0.028, 0.064, st.hungerVal / 100);
-					const breathScale = 1 + breathAmp * Math.sin(elapsed * breathOmega);
-					const tremor = st.hungerVal > 60 ? ((st.hungerVal - 60) / 40) * 1.4 : 0;
-					const ptr = pointerRef.current;
-					const magX = ptr.active ? ptr.nx * 14 : 0;
-					const magY = ptr.active ? ptr.ny * 14 : 0;
-
-					// 选中通道微定向能量偏移
-					const chAngle = BIO_CHANNEL_ANGLES[st.activeChannel];
-					const chBiasX = chAngle !== undefined ? Math.cos(chAngle) * 5.5 : 0;
-					const chBiasY = chAngle !== undefined ? Math.sin(chAngle) * 5.5 : 0;
-
-					ctx.save();
-					ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-					ctx.clearRect(0, 0, BIO_SIZE, BIO_SIZE);
-
-					const cx = BIO_CENTER + chBiasX * 0.4 + Math.sin(elapsed * 19) * tremor * 0.35;
-					const cy = BIO_CENTER + chBiasY * 0.4 + Math.cos(elapsed * 23) * tremor * 0.35;
-
-					// 1. 外围生物荧光氛围光晕
-					const halo = ctx.createRadialGradient(cx, cy, 18, cx, cy, 134);
-					halo.addColorStop(0, "hsla(" + st.hue + ", 90%, " + (dark ? "60%" : "52%") + ", " + (dark ? "0.32" : "0.24") + ")");
-					halo.addColorStop(0.55, "hsla(" + ((st.hue + 20) % 360) + ", 84%, 50%, " + (dark ? "0.12" : "0.09") + ")");
-					halo.addColorStop(1, "hsla(" + st.hue + ", 80%, 40%, 0)");
-					ctx.fillStyle = halo;
-					ctx.beginPath();
-					ctx.arc(BIO_CENTER, BIO_CENTER, 134, 0, Math.PI * 2);
-					ctx.fill();
-
-					// 2. 三重相干 Lissajous 流体能量叶
-					const liss = [
-						[1.0, 1.35, 13, 11, 66],
-						[0.82, 1.12, 16, 14, 60],
-						[1.24, 0.78, 11, 15, 55],
-					];
-					for (let k = 0; k < 3; k++) {
-						const lx = cx + Math.cos(t * liss[k][0] + k * 2.094) * liss[k][2] + magX * (0.45 + k * 0.14);
-						const ly = cy + Math.sin(t * liss[k][1] + k * 2.094) * liss[k][3] + magY * (0.45 + k * 0.14);
-						drawLobe(lx, ly, liss[k][4], t, k, st.hue, dark, breathScale);
-					}
-
-					// 3. 光学核体（深海玻璃球心）
-					const coreR = 57 * breathScale;
-					const coreGrad = ctx.createRadialGradient(
-						cx - coreR * 0.28 + magX * 0.25,
-						cy - coreR * 0.3 + magY * 0.25,
-						4,
-						cx, cy, coreR * 1.05
-					);
-					coreGrad.addColorStop(0, "hsla(" + ((st.hue + 22) % 360) + ", 96%, " + (dark ? "76%" : "68%") + ", 0.92)");
-					coreGrad.addColorStop(0.48, "hsla(" + st.hue + ", 86%, " + (dark ? "54%" : "46%") + ", 0.80)");
-					coreGrad.addColorStop(0.86, "hsla(" + ((st.hue + 332) % 360) + ", 72%, " + (dark ? "30%" : "32%") + ", 0.74)");
-					coreGrad.addColorStop(1, "hsla(" + ((st.hue + 332) % 360) + ", 68%, 20%, 0.42)");
-					ctx.fillStyle = coreGrad;
-					ctx.beginPath();
-					ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
-					ctx.fill();
-
-					ctx.strokeStyle = "hsla(" + ((st.hue + 20) % 360) + ", 96%, " + (dark ? "82%" : "72%") + ", 0.46)";
-					ctx.lineWidth = 1.2;
-					ctx.beginPath();
-					ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
-					ctx.stroke();
-
-					// 4. 28 枚深海浮游发光微粒（平滑公转 + 指针磁吸）
-					const plankton = planktonRef.current;
-					for (let i = 0; i < plankton.length; i++) {
-						const p = plankton[i];
-						const a = p.angle + elapsed * p.speed;
-						const r = p.baseR + Math.sin(elapsed * 1.15 + p.phase) * p.drift;
-						let px = BIO_CENTER + Math.cos(a) * r;
-						let py = BIO_CENTER + Math.sin(a) * r;
-						if (ptr.active) {
-							const tx = BIO_CENTER + ptr.nx * 96;
-							const ty = BIO_CENTER + ptr.ny * 96;
-							const dx = tx - px;
-							const dy = ty - py;
-							const d2 = dx * dx + dy * dy + 900;
-							const pull = clampNum(1200 / d2, 0, 0.28);
-							px += dx * pull;
-							py += dy * pull;
-						}
-						const alpha = 0.35 + 0.52 * (0.5 + 0.5 * Math.sin(elapsed * 2.1 + p.phase));
-						const ph = (st.hue + p.hueShift + 360) % 360;
-						ctx.fillStyle = "hsla(" + ph + ", 94%, " + (dark ? "76%" : "48%") + ", " + alpha.toFixed(2) + ")";
-						ctx.beginPath();
-						ctx.arc(px, py, p.size, 0, Math.PI * 2);
-						ctx.fill();
-					}
-
-					// 5. 生物钟刻度环与平滑扫掠弧
-					ctx.strokeStyle = "hsla(" + st.hue + ", 76%, " + (dark ? "66%" : "44%") + ", 0.22)";
-					ctx.lineWidth = 1;
-					ctx.beginPath();
-					ctx.arc(BIO_CENTER, BIO_CENTER, 111, 0, Math.PI * 2);
-					ctx.stroke();
-
-					for (let ti = 0; ti < BIO_TICKS.length; ti++) {
-						const tk = BIO_TICKS[ti];
-						ctx.strokeStyle = "hsla(" + st.hue + ", 82%, " + (dark ? "70%" : "44%") + ", " + (tk.major ? "0.52" : "0.24") + ")";
-						ctx.lineWidth = tk.major ? 1.4 : 0.9;
-						ctx.beginPath();
-						ctx.moveTo(tk.x1, tk.y1);
-						ctx.lineTo(tk.x2, tk.y2);
-						ctx.stroke();
-					}
-
-					if (st.schedulerOk) {
-						const sweepHead = elapsed * 0.58 - Math.PI / 2;
-						const sweepLen = 0.85;
-						ctx.strokeStyle = "hsla(" + ((st.hue + 18) % 360) + ", 94%, " + (dark ? "68%" : "48%") + ", 0.86)";
-						ctx.lineWidth = 2.4;
-						ctx.lineCap = "round";
-						ctx.beginPath();
-						ctx.arc(BIO_CENTER, BIO_CENTER, 111, sweepHead - sweepLen, sweepHead);
-						ctx.stroke();
-
-						const bx = BIO_CENTER + Math.cos(sweepHead) * 111;
-						const by = BIO_CENTER + Math.sin(sweepHead) * 111;
-						ctx.fillStyle = "hsla(" + ((st.hue + 24) % 360) + ", 98%, " + (dark ? "82%" : "52%") + ", 0.96)";
-						ctx.beginPath();
-						ctx.arc(bx, by, 3.2, 0, Math.PI * 2);
-						ctx.fill();
-					}
-
-					// 6. 外圈状态环（真发珊瑚红警示虚线 / 演示态琥珀环 / 演练青蓝细虚流）
-					ctx.save();
-					ctx.translate(BIO_CENTER, BIO_CENTER);
-					ctx.rotate(elapsed * (st.dryRun === false ? 0.26 : 0.12));
-					if (st.dryRun === false) {
-						ctx.strokeStyle = "rgba(235, 76, 76, 0.84)";
-						ctx.lineWidth = 1.8;
-						ctx.setLineDash([8, 6]);
-					} else if (st.demoMode) {
-						ctx.strokeStyle = "rgba(235, 168, 38, 0.74)";
-						ctx.lineWidth = 1.4;
-						ctx.setLineDash([5, 6]);
-					} else {
-						ctx.strokeStyle = "hsla(" + st.hue + ", 84%, " + (dark ? "66%" : "46%") + ", 0.38)";
-						ctx.lineWidth = 1.2;
-						ctx.setLineDash([4, 8]);
-					}
-					ctx.beginPath();
-					ctx.arc(0, 0, 124, 0, Math.PI * 2);
-					ctx.stroke();
-					ctx.restore();
-
-					// 7. 点击能量涟漪
-					const now = nowMs();
-					const aliveRipples = [];
-					for (let ri = 0; ri < ripplesRef.current.length; ri++) {
-						const rp = ripplesRef.current[ri];
-						const p = (now - rp.t0) / 920;
-						if (p >= 1) continue;
-						aliveRipples.push(rp);
-						const ease = 1 - Math.pow(1 - p, 3);
-						const rad = 22 + ease * 114;
-						const op = (1 - p) * 0.72;
-						ctx.strokeStyle = st.dryRun === false
-							? "rgba(235, 76, 76, " + op.toFixed(2) + ")"
-							: "hsla(" + ((st.hue + 18) % 360) + ", 94%, " + (dark ? "74%" : "48%") + ", " + op.toFixed(2) + ")";
-						ctx.lineWidth = 2.2 * (1 - p * 0.6);
-						ctx.beginPath();
-						ctx.arc(rp.x, rp.y, rad, 0, Math.PI * 2);
-						ctx.stroke();
-					}
-					ripplesRef.current = aliveRipples;
-
-					ctx.restore();
-					if (running && typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-						rafId = window.requestAnimationFrame(renderFrame);
-					}
-				};
-
-				const stopLoop = () => {
-					if (rafId && typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
-						window.cancelAnimationFrame(rafId);
-					}
-					rafId = 0;
-				};
-
-				const startLoop = () => {
-					if (!running || rafId) return;
-					if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-					if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-						rafId = window.requestAnimationFrame(renderFrame);
-					}
-				};
-
-				const onVisChange = () => {
-					if (typeof document !== "undefined" && document.visibilityState === "hidden") stopLoop();
-					else startLoop();
-				};
-
-				if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-					document.addEventListener("visibilitychange", onVisChange);
+				let mo = null;
+				const syncTheme = () => engine.setDark(stageIsDark());
+				if (typeof MutationObserver !== "undefined" && typeof document !== "undefined" && document.documentElement) {
+					try { mo = new MutationObserver(syncTheme); mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] }); } catch { mo = null; }
 				}
-				startLoop();
+				let mqDark = null;
+				let mqMotion = null;
+				const onMotion = () => engine.setReduced(prefersReducedMotion());
+				if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+					try {
+						mqDark = window.matchMedia("(prefers-color-scheme: dark)");
+						mqMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+						if (mqDark && typeof mqDark.addEventListener === "function") mqDark.addEventListener("change", syncTheme);
+						if (mqMotion && typeof mqMotion.addEventListener === "function") mqMotion.addEventListener("change", onMotion);
+					} catch {}
+				}
+				const onVis = () => {
+					if (typeof document === "undefined") return;
+					if (document.visibilityState === "hidden") engine.pause();
+					else engine.start();
+				};
+				if (typeof document !== "undefined" && typeof document.addEventListener === "function") document.addEventListener("visibilitychange", onVis);
 
 				return () => {
-					running = false;
-					stopLoop();
-					if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
-						document.removeEventListener("visibilitychange", onVisChange);
-					}
+					engine.destroy();
+					if (apiRef && apiRef.current === engine) apiRef.current = null;
+					if (ro) { try { ro.disconnect(); } catch {} }
+					else if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("resize", onWinResize);
+					if (mo) { try { mo.disconnect(); } catch {} }
+					try {
+						if (mqDark && typeof mqDark.removeEventListener === "function") mqDark.removeEventListener("change", syncTheme);
+						if (mqMotion && typeof mqMotion.removeEventListener === "function") mqMotion.removeEventListener("change", onMotion);
+					} catch {}
+					if (typeof document !== "undefined" && typeof document.removeEventListener === "function") document.removeEventListener("visibilitychange", onVis);
 				};
-			}, [useCanvas]);
+			}, []);
 
-			useEffect(() => () => clearTimeout(pulseTimerRef.current), []);
+			useEffect(() => {
+				const eng = apiRef && apiRef.current;
+				if (eng && typeof eng.setEmotion === "function") eng.setEmotion(emotion);
+				return undefined;
+			}, [emotion]);
+
+			return h("canvas", { ref: canvasRef, className: "fy-world-canvas", "aria-hidden": "true" });
+		}
+
+		__test.createHydroSynth = createHydroSynth;
+		__test.createSanctuaryEngine = createSanctuaryEngine;
+		__test.SanctuaryCanvas = SanctuaryCanvas;
+
+		// ===== Crystal Vessel · Speech Bubble · 130° Orbital Channel Arc =====
+		// 中央珍珠水晶舱（真实 21 枚 Live2D GIF 双缓冲 + 锦鲤灵体降级）、直接摸头 / 戳戳 / 喂食手势、
+		// 打字机台词气泡，以及舱底 130° 五通道遥测弧（点击即开通道控制台并发射彗星）。
+
+		const ARC_W = 400;
+		const ARC_H = 150;
+		const ARC_NEXUS = { x: 200, y: 2 };
+		const ARC_SATS = [-56, -28, 0, 28, 56];
+		const VESSEL_TINTS = {
+			dawn: "#fff7f2", morning: "#fafdff", lunch: "#fafdff", afternoon: "#fafdff", dinner: "#f6f1ff", night: "#edf5ff", midnight: "#edf5ff",
+		};
+
+		function stageVesselTint(phaseKey) {
+			return VESSEL_TINTS[phaseKey] || VESSEL_TINTS.morning;
+		}
+
+		function stageDeltaText(delta) {
+			const d = delta && typeof delta === "object" ? delta : {};
+			const out = [];
+			const m = Math.round(Number(d.mood) || 0);
+			const hg = Math.round(Number(d.hunger) || 0);
+			if (m !== 0) out.push((m > 0 ? "+" : "") + m + " ♥");
+			if (hg !== 0) out.push((hg > 0 ? "+" : "") + hg + " 饥饿");
+			return out.join("  ");
+		}
+
+		function stageArcPoint(index) {
+			const deg = ARC_SATS[index] === undefined ? 0 : ARC_SATS[index];
+			const a = (deg * Math.PI) / 180;
+			return {
+				x: Math.round((200 + 190 * Math.sin(a)) * 10) / 10,
+				y: Math.round((14 + 100 * Math.cos(a)) * 10) / 10,
+			};
+		}
+
+		// 几何锦鲤灵体：GIF 不可用（缺图 / 加载失败 / 无头测试）时在舱内持续游动的生物荧光回退。
+		function KoiSpiritSvg(props) {
+			const pal = emotionPalette(props && props.emotion);
+			return h("svg", { className: "fy-koi-spirit", viewBox: "0 0 200 200", "aria-hidden": "true", style: { "--spirit-h": String(pal.h) } },
+				h("defs", null,
+					h("radialGradient", { id: "fy-spirit-halo", cx: "50%", cy: "50%", r: "50%" },
+						h("stop", { offset: "0%", stopColor: pal.accent, stopOpacity: "0.5" }),
+						h("stop", { offset: "100%", stopColor: pal.accent, stopOpacity: "0" })),
+					h("linearGradient", { id: "fy-spirit-body", x1: "0%", y1: "0%", x2: "100%", y2: "100%" },
+						h("stop", { offset: "0%", stopColor: "hsl(" + pal.h + " 90% 82%)" }),
+						h("stop", { offset: "60%", stopColor: pal.accent }),
+						h("stop", { offset: "100%", stopColor: "hsl(" + ((pal.h + 40) % 360) + " 80% 56%)" }))),
+				h("circle", { cx: 100, cy: 100, r: 84, fill: "url(#fy-spirit-halo)" }),
+				h("g", { className: "fy-spirit-fish" },
+					h("path", { className: "fy-spirit-tail", d: "M 60 104 C 44 92 32 90 22 78 C 34 98 34 112 22 126 C 34 116 46 114 60 104 Z", fill: "url(#fy-spirit-body)", opacity: 0.78 }),
+					h("path", { d: "M 56 104 C 76 76 128 72 154 104 C 128 136 76 132 56 104 Z", fill: "url(#fy-spirit-body)" }),
+					h("path", { className: "fy-spirit-fin", d: "M 96 82 C 102 66 118 64 124 72 C 116 74 108 78 104 86 Z", fill: pal.accent, opacity: 0.55 }),
+					h("path", { className: "fy-spirit-fin", d: "M 96 126 C 102 142 118 144 124 136 C 116 134 108 130 104 122 Z", fill: pal.accent, opacity: 0.55 }),
+					h("circle", { cx: 140, cy: 98, r: 3.4, fill: "#ffffff" }),
+					h("circle", { cx: 141, cy: 98, r: 1.7, fill: "#1a2433" }),
+					[0, 1, 2, 3, 4].map((i) => h("circle", {
+						key: i, className: "fy-spirit-mote", cx: 72 + i * 15, cy: 90 + (i % 2) * 2, r: 1.6 + (i % 3) * 0.5,
+						fill: "#ffffff", style: { animationDelay: (i * 0.28) + "s" },
+					}))));
+		}
+
+		function SpeechBubble(props) {
+			const sp = props && props.speech && typeof props.speech === "object" ? props.speech : null;
+			const text = sp ? String(sp.reply || "") : "";
+			const id = sp ? sp.id : 0;
+			const [n, setN] = useState(0);
+			const [gone, setGone] = useState(false);
+
+			useEffect(() => {
+				if (!text) return undefined;
+				setGone(false);
+				const still = prefersReducedMotion();
+				setN(still ? text.length : 0);
+				let i = 0;
+				let iv = 0;
+				if (!still) {
+					iv = setInterval(() => {
+						i += 1;
+						setN(i);
+						if (i >= text.length) clearInterval(iv);
+					}, 28);
+					stageUnref(iv);
+				}
+				const hide = stageUnref(setTimeout(() => setGone(true), 5200 + text.length * 90));
+				return () => {
+					if (iv) clearInterval(iv);
+					clearTimeout(hide);
+				};
+			}, [id]);
+
+			if (!sp || !text || gone) return h("div", { className: "fy-speech is-idle", "aria-hidden": "true" });
+			const deltaText = stageDeltaText(sp.delta);
+			return h("div", { className: "fy-speech", role: "status", "data-speech-id": String(id) },
+				h("div", { className: "fy-speech-bar" },
+					sp.emotion ? h("span", { className: "fy-speech-tag", style: { "--tag-accent": emotionPalette(sp.emotion).accent } }, stageEmotionLabel(sp.emotion)) : null,
+					deltaText ? h("span", { className: "fy-speech-delta" }, deltaText) : null),
+				h("div", { className: "fy-speech-text", "aria-hidden": "true" }, text.slice(0, n), n < text.length ? h("i", { className: "fy-speech-caret" }) : null),
+				h("span", { className: "fy-sr-only" }, text));
+		}
+
+		// 水晶舱：pointer 手势 + 视觉；全部状态本地，业务动作通过 onPet / onPoke / onZoom 回传页面。
+		function CrystalVessel(props) {
+			const p = props || {};
+			const emotion = stageIsEmotion(p.emotion) ? p.emotion : "neutral";
+			const shown = stageIsEmotion(p.previewEmotion) ? p.previewEmotion : emotion;
+			const available = Array.isArray(p.available) ? p.available : [];
+			const [stack, setStack] = useState(() => [{ emo: shown, key: 1, ready: false }]);
+			const [failed, setFailed] = useState({});
+			const [combo, setCombo] = useState({ n: 0, at: 0 });
+			const [wobble, setWobble] = useState(0);
+			const seqRef = useRef(1);
+			const trimRef = useRef(0);
+			const petRef = useRef({ down: false, lx: 0, ly: 0, travel: 0, moved: 0, combo: 0, at: 0 });
+			const pokeRef = useRef({ n: 0, at: 0 });
+
+			const gifOk = stageCanLoadImages() && available.indexOf(shown) >= 0 && !failed[shown];
+
+			useEffect(() => {
+				setStack((cur) => {
+					const top = cur[cur.length - 1];
+					if (top && top.emo === shown) return cur;
+					seqRef.current += 1;
+					return cur.slice(-1).concat([{ emo: shown, key: seqRef.current, ready: false }]);
+				});
+				return undefined;
+			}, [shown]);
+
+			useEffect(() => {
+				if (!combo.n) return undefined;
+				const t = stageUnref(setTimeout(() => setCombo({ n: 0, at: 0 }), 2400));
+				return () => clearTimeout(t);
+			}, [combo.at]);
+
+			useEffect(() => {
+				if (!wobble) return undefined;
+				const t = stageUnref(setTimeout(() => setWobble(0), 540));
+				return () => clearTimeout(t);
+			}, [wobble]);
+
+			useEffect(() => () => clearTimeout(trimRef.current), []);
+
+			const onImgLoad = (key) => {
+				setStack((cur) => cur.map((l) => (l.key === key ? Object.assign({}, l, { ready: true }) : l)));
+				clearTimeout(trimRef.current);
+				trimRef.current = stageUnref(setTimeout(() => {
+					setStack((cur) => (cur.length > 1 && cur[cur.length - 1].key === key ? cur.slice(-1) : cur));
+				}, 300));
+			};
 
 			const spot = spotlightProps();
-
-			const handlePointerMove = (e) => {
+			const onMove = (e) => {
 				spot.onPointerMove(e);
 				try {
 					const el = e && e.currentTarget;
-					if (!el || typeof el.getBoundingClientRect !== "function") return;
+					if (!el || typeof el.getBoundingClientRect !== "function" || !el.style) return;
 					const r = el.getBoundingClientRect();
-					if (!r || !r.width || !r.height) return;
-					const nx = clampNum(((Number(e.clientX) || 0) - r.left) / r.width * 2 - 1, -1, 1);
-					const ny = clampNum(((Number(e.clientY) || 0) - r.top) / r.height * 2 - 1, -1, 1);
-					pointerRef.current = { active: true, nx: nx, ny: ny };
+					if (!r.width || !r.height) return;
+					const nx = clampNum(((Number(e.clientX) || 0) - r.left) / r.width - 0.5, -0.5, 0.5);
+					const ny = clampNum(((Number(e.clientY) || 0) - r.top) / r.height - 0.5, -0.5, 0.5);
+					el.style.setProperty("--tilt-x", (nx * 12).toFixed(2) + "deg");
+					el.style.setProperty("--tilt-y", (-ny * 12).toFixed(2) + "deg");
 				} catch {}
 			};
-
-			const handlePointerLeave = (e) => {
+			const onLeave = (e) => {
 				spot.onPointerLeave(e);
-				pointerRef.current = { active: false, nx: 0, ny: 0 };
-			};
-
-			const triggerPulse = (e) => {
-				let rx = BIO_CENTER;
-				let ry = BIO_CENTER;
 				try {
 					const el = e && e.currentTarget;
-					if (el && typeof el.getBoundingClientRect === "function" && e && typeof e.clientX === "number") {
-						const r = el.getBoundingClientRect();
-						if (r && r.width && r.height) {
-							rx = clampNum(((e.clientX - r.left) / r.width) * BIO_SIZE, 40, BIO_SIZE - 40);
-							ry = clampNum(((e.clientY - r.top) / r.height) * BIO_SIZE, 40, BIO_SIZE - 40);
-						}
-					}
+					if (el && el.style) { el.style.setProperty("--tilt-x", "0deg"); el.style.setProperty("--tilt-y", "0deg"); }
 				} catch {}
-				const t0 = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
-				ripplesRef.current = ripplesRef.current.slice(-4).concat([{ t0: t0, x: rx, y: ry }]);
-				if (!useCanvas) {
-					setSvgPulse(true);
-					clearTimeout(pulseTimerRef.current);
-					pulseTimerRef.current = setTimeout(() => setSvgPulse(false), 560);
-				}
-				if (onPulse) onPulse();
 			};
 
-			const badgeText = demoMode ? "演示" : (dryRun === false ? "真发" : "演练");
-			const badgeCls = "fy-biocore-badge " + (demoMode ? "is-demo" : (dryRun === false ? "is-live" : "is-dry"));
+			const petStep = (e) => {
+				const P = petRef.current;
+				const now = Date.now();
+				if (now - P.at > 2200) P.combo = 0;
+				P.combo = Math.min(P.combo + 1, 9);
+				P.at = now;
+				setCombo({ n: P.combo, at: now });
+				if (p.onPet) p.onPet(P.combo, e);
+			};
+			const capture = (e, on) => {
+				try {
+					const el = e && e.currentTarget;
+					if (!el || e.pointerId === undefined) return;
+					if (on && typeof el.setPointerCapture === "function") el.setPointerCapture(e.pointerId);
+					if (!on && typeof el.releasePointerCapture === "function") el.releasePointerCapture(e.pointerId);
+				} catch {}
+			};
+			const headDown = (e) => {
+				const P = petRef.current;
+				P.down = true; P.lx = Number(e && e.clientX) || 0; P.ly = Number(e && e.clientY) || 0; P.travel = 0; P.moved = 0;
+				capture(e, true);
+			};
+			const headMove = (e) => {
+				const P = petRef.current;
+				if (!P.down) return;
+				const x = Number(e && e.clientX) || 0;
+				const y = Number(e && e.clientY) || 0;
+				const d = Math.sqrt((x - P.lx) * (x - P.lx) + (y - P.ly) * (y - P.ly));
+				P.lx = x; P.ly = y; P.travel += d; P.moved += d;
+				if (P.travel >= 36) { P.travel = 0; petStep(e); }
+			};
+			const headUp = (e) => {
+				const P = petRef.current;
+				if (!P.down) return;
+				P.down = false;
+				capture(e, false);
+				if (P.moved < 6) petStep(e);
+			};
+			const headKey = (e) => {
+				if (!e || e.detail === 0 || e.detail === undefined) petStep(e);
+			};
+			const pokeClick = (e) => {
+				const P = pokeRef.current;
+				const now = Date.now();
+				P.n = now - P.at > 1400 ? 1 : P.n + 1;
+				P.at = now;
+				setWobble(now);
+				if (p.onPoke) p.onPoke(P.n, e);
+			};
 
-			return h("div", {
-				className: "fy-biocore-wrap" + (dryRun === false ? " is-live" : ""),
-				role: "button",
-				tabIndex: 0,
-				"aria-label": "生命核：" + palette.label + " " + moodVal + "，" + badgeText,
-				"data-mode": demoMode ? "demo" : (dryRun === false ? "live" : "dry"),
-				"data-dry": dryRun === false ? "false" : "true",
-				"data-sched": schedulerOk ? "on" : "off",
-				style: {
-					"--core-accent": palette.accent,
-					"--bio-hue": String(palette.hue),
-					"--bio-accent": palette.accent,
-					"--bio-glow": palette.glow,
-					"--bio-pulse": palette.pulseSec + "s",
-				},
-				onPointerMove: handlePointerMove,
-				onPointerLeave: handlePointerLeave,
-				onClick: triggerPulse,
-				onKeyDown: (e) => {
-					if (e && (e.key === "Enter" || e.key === " ")) {
-						if (e.preventDefault) e.preventDefault();
-						triggerPulse(null);
-					}
-				},
-			},
-				h("div", { className: "fy-biocore-stage" },
-					useCanvas
-						? h("canvas", {
-							ref: canvasRef,
-							className: "fy-biocore-canvas",
-							width: BIO_SIZE,
-							height: BIO_SIZE,
-							style: { width: 228, height: 228, maxWidth: "100%", aspectRatio: "1 / 1" },
-							"aria-hidden": "true",
-						})
-						: h(BioCoreSvg, {
-							hue: palette.hue,
-							schedulerOk: schedulerOk,
-							dryRun: dryRun,
-							demoMode: demoMode,
-							pulse: svgPulse,
-						}),
-					h("div", {
-						className: "fy-biocore-center",
-						style: {
-							position: "absolute",
-							inset: 0,
-							display: "flex",
-							flexDirection: "column",
-							alignItems: "center",
-							justifyContent: "center",
-							pointerEvents: "none",
-							gap: 3,
-							textAlign: "center",
-						},
-					},
-						h("span", {
-							className: "fy-biocore-label",
-							style: { fontSize: 11.5, fontWeight: 600, color: "#ffffff", textShadow: "0 1px 6px rgba(0,0,0,0.45)" },
-						}, palette.label),
-						h("span", {
-							className: "fy-biocore-val",
-							style: { fontSize: 28, lineHeight: 1.05, letterSpacing: "-0.03em", color: "#ffffff", textShadow: "0 2px 12px rgba(0,0,0,0.42)" },
-						}, String(moodVal)),
-						h("span", {
-							className: badgeCls,
-							style: {
-								marginTop: 2,
-								padding: "1px 8px",
-								fontSize: 10.5,
-								fontWeight: 600,
-								color: dryRun === false ? "var(--fy-danger)" : (demoMode ? "var(--fy-warn)" : "var(--dsw-alias-label-primary, inherit)"),
-							},
-						}, badgeText))));
-		}
+			const comboN = Math.min(combo.n, 5);
+			const layers = gifOk
+				? stack.map((l, i) => h("img", {
+					key: l.key,
+					className: "fy-vessel-img" + (l.ready ? " is-ready" : "") + (i === stack.length - 1 ? " is-front" : ""),
+					src: stageUrlOfEmotion(l.emo),
+					alt: i === stack.length - 1 ? "大肥鱼 · " + stageEmotionLabel(l.emo) : "",
+					draggable: false,
+					onLoad: () => onImgLoad(l.key),
+					onError: () => setFailed((f) => Object.assign({}, f, { [l.emo]: true })),
+				}))
+				: h(KoiSpiritSvg, { emotion: shown });
 
-		__test.BioCoreCanvas = BioCoreCanvas;
-
-		// ===== OrbitTopology (T04) =====
-		// 五感几何轨道拓扑：中心能量枢纽向 B站 / 抖音 / QQ / 微信 / 小智 ESP32 辐射 5 条流光贝塞尔弧，
-		// 下方匹配 5 枚可键盘聚焦的通道节点按钮与可聚焦 <Tip> 摘要，宽窄屏自适应零溢出。
-
-		const ORBIT_HUB = { x: 210, y: 32 };
-
-		const ORBIT_ANCHORS = [
-			{ id: "bilibili", label: "B站", tx: 46, ty: 174, cx: 112, cy: 76 },
-			{ id: "douyin", label: "抖音", tx: 128, ty: 192, cx: 158, cy: 102 },
-			{ id: "qq", label: "QQ", tx: 210, ty: 198, cx: 210, cy: 116 },
-			{ id: "wechat", label: "微信", tx: 292, ty: 192, cx: 262, cy: 102 },
-			{ id: "esp32", label: "小智 ESP32", tx: 374, ty: 174, cx: 308, cy: 76 },
-		];
-
-		function orbitNormState(s) {
-			return s === "ok" || s === "warn" || s === "off" ? s : "idle";
-		}
-
-		function orbitMetaText(ch, st) {
-			if (ch && ch.enabled === false) return "已停";
-			if (st === "ok") return "在线";
-			if (st === "warn") return "注意";
-			if (st === "off") return "离线";
-			return "待测";
-		}
-
-		function OrbitTopology(props) {
-			const rawList = props && Array.isArray(props.channels) ? props.channels : [];
-			const byId = {};
-			for (let i = 0; i < rawList.length; i++) {
-				if (rawList[i] && rawList[i].id) byId[rawList[i].id] = rawList[i];
-			}
-			const selectedId = props && props.selectedId ? String(props.selectedId) : "";
-			const dryRun = !!(props && props.dryRun);
-			const onSelect = props && typeof props.onSelect === "function" ? props.onSelect : null;
-
-			const nodes = ORBIT_ANCHORS.map((anchor) => {
-				const src = byId[anchor.id];
-				const st = orbitNormState(src && src.state);
-				return {
-					id: anchor.id,
-					label: (src && src.label) || anchor.label,
-					enabled: src ? src.enabled !== false : false,
-					state: st,
-					summary: (src && src.summary) || "未检测",
-					detail: (src && (src.detail || src.summary)) || "未检测",
-					tx: anchor.tx,
-					ty: anchor.ty,
-					cx: anchor.cx,
-					cy: anchor.cy,
-				};
+			const feeding = !!p.feeding;
+			const attrs = Object.assign({
+				className: "fy-vessel fy-prism-glass" + (p.zoom ? " is-zoom" : "") + (feeding ? " is-feeding" : "") + (p.feedHot ? " is-feed-hot" : "") + (wobble ? " is-wobble" : ""),
+				role: "group",
+				"aria-label": "大肥鱼的水晶舱：" + stageEmotionLabel(shown),
+				"data-emotion": shown,
+				"data-gif": gifOk ? "1" : "0",
+				style: { "--vessel-tint": stageVesselTint(p.phaseKey), "--vessel-accent": emotionPalette(shown).accent, "--vessel-glow": emotionPalette(shown).glow },
+				onPointerMove: onMove,
+				onPointerLeave: onLeave,
 			});
+			if (p.vesselRef) attrs.ref = p.vesselRef;
 
-			const anchorColor = (st) => (st === "ok"
-				? "var(--fy-ok, #16a374)"
-				: st === "warn"
-					? "var(--fy-warn, #d9941e)"
-					: st === "off"
-						? "var(--fy-danger, #d94848)"
-						: "var(--fy-border-strong, #9aa4b2)");
-
-			return h("div", Object.assign({ className: "fy-orbit-wrap" }, spotlightProps()),
-				h("svg", {
-					className: "fy-orbit-svg",
-					viewBox: "0 0 420 220",
-					"aria-hidden": "true",
-				},
-					h("defs", null,
-						h("radialGradient", { id: "fy-orbit-hub-g", cx: "50%", cy: "50%", r: "50%" },
-							h("stop", { offset: "0%", stopColor: "var(--fy-accent-2, #22d3ee)", stopOpacity: "0.95" }),
-							h("stop", { offset: "55%", stopColor: "var(--fy-accent, #3b6cf6)", stopOpacity: "0.42" }),
-							h("stop", { offset: "100%", stopColor: "var(--fy-accent, #3b6cf6)", stopOpacity: "0" }))),
-
-					// 同心天文刻度引导弧（弱对比度精密背景）
-					h("circle", {
-						className: "fy-orbit-ring",
-						cx: ORBIT_HUB.x, cy: ORBIT_HUB.y, r: 66,
-						fill: "none", stroke: "currentColor", strokeOpacity: "0.09", strokeWidth: 1,
-					}),
-					h("circle", {
-						className: "fy-orbit-ring",
-						cx: ORBIT_HUB.x, cy: ORBIT_HUB.y, r: 118,
-						fill: "none", stroke: "currentColor", strokeOpacity: "0.07", strokeWidth: 1, strokeDasharray: "3 7",
-					}),
-					h("circle", {
-						className: "fy-orbit-ring",
-						cx: ORBIT_HUB.x, cy: ORBIT_HUB.y, r: 168,
-						fill: "none", stroke: "currentColor", strokeOpacity: "0.06", strokeWidth: 1,
-					}),
-
-					// 五感辐射弧线（底层精密轨道 + 上层语义流光弧）
-					nodes.map((n) => {
-						const isOn = selectedId === n.id;
-						const pathD = "M " + ORBIT_HUB.x + " " + ORBIT_HUB.y
-							+ " Q " + n.cx + " " + n.cy + " " + n.tx + " " + n.ty;
-						const arcCls = "fy-orbit-arc is-" + n.state
-							+ (dryRun ? " is-dry" : "")
-							+ (isOn ? " on" : "");
-						return h("g", { key: n.id },
-							h("path", {
-								className: "fy-orbit-track",
-								d: pathD,
-								fill: "none",
-								stroke: "currentColor",
-								strokeOpacity: isOn ? "0.22" : "0.10",
-								strokeWidth: isOn ? 2 : 1.2,
-							}),
-							h("path", {
-								className: arcCls,
-								d: pathD,
-								fill: "none",
-								strokeWidth: isOn ? 2.6 : 1.8,
-								strokeLinecap: "round",
-							}),
-							isOn
-								? h("circle", {
-									className: "fy-orbit-anchor-halo is-" + n.state,
-									cx: n.tx, cy: n.ty, r: 11,
-									fill: "none", stroke: anchorColor(n.state), strokeOpacity: "0.55", strokeWidth: 1.5,
-								})
-								: null,
-							h("circle", {
-								className: "fy-orbit-anchor is-" + n.state + (isOn ? " on" : ""),
-								cx: n.tx, cy: n.ty, r: isOn ? 5.2 : 4,
-								fill: anchorColor(n.state),
-							}));
-					}),
-
-					// 顶心能量汇聚枢纽
-					h("circle", { cx: ORBIT_HUB.x, cy: ORBIT_HUB.y, r: 16, fill: "url(#fy-orbit-hub-g)" }),
-					h("circle", {
-						cx: ORBIT_HUB.x, cy: ORBIT_HUB.y, r: 4.5,
-						fill: "var(--fy-accent-2, #22d3ee)",
-					})),
-
-				h("div", { className: "fy-orbit-nodes", role: "group", "aria-label": "五感通道轨道" },
-					nodes.map((n) => {
-						const isOn = selectedId === n.id;
-						const tipId = "fy-stage-orbit-tip-" + n.id;
-						return h(Tip, { key: n.id, id: tipId, trigger: false, text: n.detail },
-							h("button", {
-								type: "button",
-								className: "fy-orbit-node" + (isOn ? " on" : ""),
-								"data-stage-ch": n.id,
-								"data-state": n.state,
-								"data-enabled": n.enabled ? "true" : "false",
-								"aria-pressed": isOn ? "true" : "false",
-								"aria-describedby": tipId,
-								onClick: () => { if (onSelect) onSelect(n.id); },
-							},
-								h(StatusDot, { state: n.state }),
-								h("span", { className: "fy-orbit-node-label" }, n.label),
-								h("span", { className: "fy-orbit-node-meta" }, orbitMetaText(n, n.state))));
-					})));
+			return h("div", attrs,
+				h("div", { className: "fy-vessel-lens", "data-water": "0" },
+					h("div", { className: "fy-vessel-media" }, layers),
+					h("span", { className: "fy-vessel-gloss", "aria-hidden": "true" })),
+				h("button", {
+					type: "button", className: "fy-vessel-zone is-head", "aria-label": "摸头（按住拖动揉一揉）",
+					"data-zone": "head", onPointerDown: headDown, onPointerMove: headMove, onPointerUp: headUp, onPointerCancel: headUp, onClick: headKey,
+				}),
+				h("button", {
+					type: "button", className: "fy-vessel-zone is-body", "aria-label": "戳一戳",
+					"data-zone": "body", onClick: pokeClick,
+				}),
+				comboN > 0
+					? h("div", { className: "fy-combo", "data-combo": String(comboN), "aria-live": "polite" }, "♥ ×" + comboN + (comboN >= 5 ? " MAX" : ""))
+					: null,
+				h(Tip, { id: "fy-vessel-zoom-tip", trigger: false, className: "fy-vessel-zoom-wrap", text: p.zoom ? "切回全身" : "特写她的脸" },
+					h("button", {
+						type: "button", className: "fy-vessel-zoom" + (p.zoom ? " on" : ""), "aria-pressed": p.zoom ? "true" : "false",
+						"aria-label": p.zoom ? "切回全身" : "特写", "aria-describedby": "fy-vessel-zoom-tip",
+						onClick: () => { if (p.onZoom) p.onZoom(!p.zoom); },
+					}, "⤢")));
 		}
 
-		__test.OrbitTopology = OrbitTopology;
+		// 舱底 130° 五通道遥测弧：能量脐带 + 轨道卫星按钮；点击 → 打开通道控制台并发射彗星。
+		function ChannelArc(props) {
+			const p = props || {};
+			const channels = Array.isArray(p.channels) ? p.channels : [];
+			const still = prefersReducedMotion();
+			const a65 = (65 * Math.PI) / 180;
+			const x1 = Math.round((200 - 190 * Math.sin(a65)) * 10) / 10;
+			const x2 = Math.round((200 + 190 * Math.sin(a65)) * 10) / 10;
+			const yEnd = Math.round((14 + 100 * Math.cos(a65)) * 10) / 10;
 
-		// ===== Living Stage: LatencyWaterfall & ChannelInspector (T05) =====
-		// 焦点通道检视舱：承载五通道实时热开关、通道专属动作、QQ 二维码预览、
-		// ESP32 分段发光延迟瀑布条 / 语音对话流 / 形象包一键推送，以及原地医生快修抽屉。
-		// 纯展示与回调分发：不直接发请求，全部经由 props（确保演示态零写守卫由上层统一拦截）。
+			return h("div", { className: "fy-arc", role: "group", "aria-label": "五通道遥测弧" },
+				h("svg", { className: "fy-arc-svg", viewBox: "0 0 " + ARC_W + " " + ARC_H, preserveAspectRatio: "xMidYMid meet", "aria-hidden": "true" },
+					h("path", { className: "fy-arc-guide", d: "M " + x1 + " " + yEnd + " A 190 100 0 0 0 " + x2 + " " + yEnd, fill: "none" }),
+					h("circle", { className: "fy-arc-nexus", cx: ARC_NEXUS.x, cy: ARC_NEXUS.y + 2, r: 4.2 }),
+					channels.map((ch, i) => {
+						const pt = stageArcPoint(i);
+						const live = ch.enabled && ch.state === "ok";
+						const d = "M " + ARC_NEXUS.x + " " + ARC_NEXUS.y + " Q " + Math.round(200 + (pt.x - 200) * 0.15) + " " + Math.round(pt.y * 0.62) + " " + pt.x + " " + pt.y;
+						return h("g", { key: ch.id, className: "fy-arc-link is-" + ch.state + (live ? " is-live" : "") + (p.activeId === ch.id ? " on" : "") },
+							h("path", { className: "fy-arc-cord", d: d, fill: "none" }),
+							live ? h("path", { className: "fy-arc-flow", d: d, fill: "none" }) : null,
+							live && !still
+								? h("circle", { className: "fy-arc-pulse", r: 2.4 },
+									h("animateMotion", { dur: (2.1 + i * 0.33).toFixed(2) + "s", repeatCount: "indefinite", path: d }))
+								: null);
+					})),
+				channels.map((ch, i) => {
+					const pt = stageArcPoint(i);
+					const on = p.activeId === ch.id;
+					return h("button", {
+						key: ch.id, type: "button",
+						className: "fy-sat is-" + ch.state + (on ? " on" : "") + (ch.enabled ? "" : " is-off"),
+						"data-stage-ch": ch.id, "data-state": ch.state, "data-enabled": ch.enabled ? "true" : "false",
+						"aria-label": ch.label + "：" + ch.summary, "aria-pressed": on ? "true" : "false",
+						style: { left: (pt.x / ARC_W * 100).toFixed(2) + "%", top: (pt.y / ARC_H * 100).toFixed(2) + "%" },
+						onClick: (e) => { if (p.onOpen) p.onOpen(ch.id, e); },
+					},
+						h("span", { className: "fy-sat-orb" },
+							h(ChannelGlyph, { channel: ch.id, size: 18 }),
+							h("i", { className: "fy-sat-dot", "aria-hidden": "true" })),
+						h("span", { className: "fy-sat-label" }, ch.label));
+				}));
+		}
+
+		__test.CrystalVessel = CrystalVessel;
+		__test.ChannelArc = ChannelArc;
+		__test.SpeechBubble = SpeechBubble;
+		__test.KoiSpiritSvg = KoiSpiritSvg;
+		__test.stageDeltaText = stageDeltaText;
+		__test.stageVesselTint = stageVesselTint;
+
+		// ===== Slide-over Drawers & Emotion Wardrobe =====
+		// 通道控制台抽屉（热开关 / 快捷动作 / QQ 二维码 / ESP32 自检与延迟 / Doctor 一键修复）、
+		// 栖境手账阅读器（自我画像 / 日报 / 复盘 / 梦境与故事）、21 表情衣橱气泡。
+		// 纯展示 + 回调分发：写请求全部经 props.onAction（页面统一接入演示态零写守卫）。
 
 		const STAGE_SEV_LABEL = { blocker: "阻断", warn: "注意", info: "提示" };
-
-		function stageSevOf(entry) {
-			const s = entry && entry.severity;
-			return s === "blocker" || s === "warn" || s === "info" ? s : "warn";
-		}
 
 		const STAGE_WF_SEGS = [
 			{ key: "vadMs", cls: "seg-vad", label: "VAD", tip: "端点检测（VAD）" },
@@ -8010,24 +9022,23 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			{ key: "ttsFirstMs", cls: "seg-tts", label: "TTS", tip: "TTS 首帧延迟" },
 		];
 
+		const STAGE_READER_TABS = [
+			{ id: "self", label: "自我画像" },
+			{ id: "report", label: "今日日报" },
+			{ id: "review", label: "复盘日记" },
+			{ id: "dream", label: "梦境与故事" },
+		];
+
 		function stageNumMs(raw) {
 			if (raw === null || raw === undefined || raw === "") return null;
 			const n = Number(raw);
 			return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
 		}
 
-		// ===== LatencyWaterfall =====
-		// 分段发光延迟瀑布条：各段宽度按 vadMs / asrMs / llmFirstMs / ttsFirstMs 等比映射，
-		// 并以等宽数字图例展示各阶段毫秒值与总耗时；无采样时呈现克制空态。
+		// 4 段分发光延迟瀑布条：各段宽度按毫秒等比，总耗时单独读数；无采样时呈现克制空态。
 		function LatencyWaterfall(props) {
 			const lat = props && props.latency && typeof props.latency === "object" ? props.latency : null;
-			const segs = STAGE_WF_SEGS.map((s) => ({
-				key: s.key,
-				cls: s.cls,
-				label: s.label,
-				tip: s.tip,
-				ms: lat ? stageNumMs(lat[s.key]) : null,
-			}));
+			const segs = STAGE_WF_SEGS.map((s) => ({ key: s.key, cls: s.cls, label: s.label, tip: s.tip, ms: lat ? stageNumMs(lat[s.key]) : null }));
 			const segSum = segs.reduce((acc, s) => acc + (s.ms != null ? s.ms : 0), 0);
 			const rawTotal = lat ? stageNumMs(lat.totalMs) : null;
 			const hasAny = segs.some((s) => s.ms != null) || rawTotal != null;
@@ -8036,1472 +9047,1253 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			if (!hasAny) {
 				return h("div", { className: "fy-wf-wrap is-empty" },
 					h("div", { className: "fy-wf-head" },
-						h("span", { className: "fy-wf-title" },
-							"语音链路延迟",
-							h(Tip, { label: "语音链路延迟说明", text: "展示最近一轮小智语音对话的 VAD → ASR → LLM 首字 → TTS 首帧分段耗时。" })),
+						h("span", { className: "fy-wf-title" }, "语音链路延迟"),
 						h("span", { className: "fy-wf-empty" }, "暂无采样")),
 					h("div", { className: "fy-wf-bar is-empty", "aria-hidden": "true" }));
 			}
-
 			const denom = segSum > 0 ? segSum : 1;
-			const tipText = segs
-				.map((s) => s.tip + "：" + (s.ms != null ? s.ms + "ms" : "—"))
-				.concat(["总耗时：" + totalMs + "ms"])
-				.join("\n");
-
+			const tipText = segs.map((s) => s.tip + "：" + (s.ms != null ? s.ms + "ms" : "—")).concat(["总耗时：" + totalMs + "ms"]).join("\n");
 			return h("div", { className: "fy-wf-wrap" },
 				h("div", { className: "fy-wf-head" },
-					h("span", { className: "fy-wf-title" },
-						"语音链路延迟",
-						h(Tip, { label: "延迟瀑布详情", text: tipText })),
+					h("span", { className: "fy-wf-title" }, "语音链路延迟", h(Tip, { label: "延迟瀑布详情", text: tipText })),
 					h("span", { className: "fy-wf-total" }, "总计 " + totalMs + "ms")),
 				h("div", { className: "fy-wf-bar", role: "img", "aria-label": "语音链路总耗时 " + totalMs + " 毫秒" },
 					segs.map((s) => {
 						const pct = s.ms != null && segSum > 0 ? Math.round((s.ms / denom) * 1000) / 10 : 0;
 						return h("span", {
-							key: s.key,
-							className: "fy-wf-seg " + s.cls + (pct > 0 ? " has-val" : ""),
-							"data-wf-seg": s.key,
-							"data-ms": s.ms != null ? String(s.ms) : "",
-							title: s.label + " " + (s.ms != null ? s.ms + "ms" : "—"),
+							key: s.key, className: "fy-wf-seg " + s.cls + (pct > 0 ? " has-val" : ""),
+							"data-wf-seg": s.key, "data-ms": s.ms != null ? String(s.ms) : "", title: s.label + " " + (s.ms != null ? s.ms + "ms" : "—"),
 							style: { width: pct + "%" },
 						});
 					})),
 				h("div", { className: "fy-wf-legend" },
 					segs.map((s) => h("span", { className: "fy-wf-item", key: s.key },
-						h("i", { className: "fy-wf-swatch " + s.cls, "aria-hidden": "true" }),
-						s.label + " ",
-						h("b", null, s.ms != null ? s.ms + "ms" : "—")))));
+						h("i", { className: "fy-wf-swatch " + s.cls, "aria-hidden": "true" }), s.label + " ", h("b", null, s.ms != null ? s.ms + "ms" : "—")))));
 		}
 
-		// ===== ChannelInspector =====
-		function ChannelInspector(props) {
-			const m = props && props.model && typeof props.model === "object" ? props.model : {};
-			const channels = Array.isArray(m.channels) ? m.channels : [];
-			const ch = channels.find((c) => c && c.id === props.selectedId) || channels[0] || null;
-			const doctor = m.doctor && typeof m.doctor === "object"
-				? m.doctor
-				: { blocker: 0, warn: 0, info: 0, entries: [], fixable: [] };
-			const esp = m.esp32 && typeof m.esp32 === "object" ? m.esp32 : {};
-			const qqQr = m.qqQr && typeof m.qqQr === "object" ? m.qqQr : null;
-			const busy = props.busy || "";
-			const doctorOpen = !!props.doctorOpen;
-			const onTogglePlatform = props.onTogglePlatform;
-			const onChannelAction = props.onChannelAction;
-			const onPushAvatar = props.onPushAvatar;
-			const onDoctorFix = props.onDoctorFix;
-			const onToggleDoctor = props.onToggleDoctor;
-
-			const cardAttrs = Object.assign({
-				className: "fy-insp-card",
-				"data-insp-mode": doctorOpen ? "doctor" : "channel",
-				"data-insp-ch": doctorOpen ? "doctor" : (ch ? ch.id : "none"),
-			}, spotlightProps());
-
-			// ── 模式 1：原地医生快修视图 ──
-			if (doctorOpen) {
-				const entries = Array.isArray(doctor.entries)
-					? doctor.entries.filter((e) => e && typeof e === "object" && e.id)
-					: [];
-				const fixable = Array.isArray(doctor.fixable) ? doctor.fixable : [];
-				const blocker = Number(doctor.blocker) || 0;
-				const warn = Number(doctor.warn) || 0;
-				const docState = blocker > 0 ? "off" : warn > 0 ? "warn" : "ok";
-
-				return h("section", cardAttrs,
-					h("div", { className: "fy-insp-doctor" },
-						h("div", { className: "fy-insp-head" },
-							h("div", { className: "fy-insp-title" },
-								h(StatusDot, { state: docState, tipId: "fy-insp-doc-dot" }),
-								h("span", { className: "fy-insp-name" }, "诊断与快修"),
-								entries.length
-									? h("span", { className: "fy-chip fy-insp-chip" },
-										"阻断 " + blocker + " · 注意 " + warn)
-									: null),
-							h("div", { className: "fy-insp-act" },
-								h("button", {
-									type: "button",
-									className: "fy-btn fy-insp-close",
-									"aria-label": "关闭诊断快修",
-									onClick: () => onToggleDoctor && onToggleDoctor(false),
-								}, "关闭"))),
-						entries.length === 0
-							? h("div", { className: "fy-insp-doc-ok" },
-								h(StatusDot, { state: "ok" }),
-								"一切正常")
-							: h("div", { className: "fy-insp-doc-list" },
-								entries.map((entry) => {
-									const sev = stageSevOf(entry);
-									const fx = entry.fix && typeof entry.fix === "object" ? entry.fix : null;
-									const isListedFixable = fixable.indexOf(entry.id) >= 0;
-									const canFix = isListedFixable && (!fx || fx.kind === "auto" || fx.kind === "elevated");
-									const fixing = busy === ("fix:" + entry.id) || busy === entry.id;
-									return h("div", {
-										className: "fy-insp-doc-item sev-" + sev,
-										key: entry.id,
-										"data-doc-id": entry.id,
-										"data-sev": sev,
-									},
-										h("div", { className: "fy-insp-doc-row" },
-											h("span", { className: "fy-insp-doc-sev sev-" + sev }, STAGE_SEV_LABEL[sev]),
-											h("span", { className: "fy-insp-doc-title" }, String(entry.title || entry.id)),
-											canFix
-												? h("button", {
-													type: "button",
-													className: "fy-btn primary fy-insp-fix-btn",
-													disabled: !!busy,
-													onClick: () => onDoctorFix && onDoctorFix(entry.id),
-												}, fixing ? "修复中…" : "一键修复")
-												: h("span", { className: "fy-insp-doc-manual" },
-													"需手动：" + String((fx && fx.label) || "手动处理"),
-													fx && fx.why ? h(Tip, { label: "手动处理说明", text: String(fx.why) }) : null)),
-										entry.detail
-											? h("div", { className: "fy-insp-doc-detail" }, short(entry.detail, 120))
-											: null);
-								}))));
+		// 内联 Markdown（双星号粗体 / 反引号行内代码），手写扫描；不使用 dangerouslySetInnerHTML。
+		function stageInlineMd(text, keyBase) {
+			const src = String(text == null ? "" : text);
+			const tick = String.fromCharCode(96);
+			const parts = [];
+			let buf = "";
+			let i = 0;
+			let n = 0;
+			const flush = () => {
+				if (buf) { parts.push(buf); buf = ""; }
+			};
+			while (i < src.length) {
+				if (src.startsWith("**", i)) {
+					const end = src.indexOf("**", i + 2);
+					if (end > i + 2) {
+						flush();
+						parts.push(h("b", { key: keyBase + "-" + n }, src.slice(i + 2, end)));
+						n += 1;
+						i = end + 2;
+						continue;
+					}
+				}
+				if (src.charAt(i) === tick) {
+					const end = src.indexOf(tick, i + 1);
+					if (end > i + 1) {
+						flush();
+						parts.push(h("code", { key: keyBase + "-" + n }, src.slice(i + 1, end)));
+						n += 1;
+						i = end + 1;
+						continue;
+					}
+				}
+				buf += src.charAt(i);
+				i += 1;
 			}
+			flush();
+			return parts;
+		}
 
-			// ── 模式 2：通道冷启动空态 ──
-			if (!ch) {
-				return h("section", cardAttrs,
-					h("div", { className: "fy-insp-head" },
-						h("div", { className: "fy-insp-title" },
-							h("span", { className: "fy-insp-name" }, "通道检视"))),
-					h("div", { className: "fy-insp-body" },
-						h("div", { className: "fy-insp-empty-mini" }, "等待通道状态同步")));
+		function stageRenderMarkdown(source) {
+			const lines = String(source == null ? "" : source).replace(/\r/g, "").split("\n");
+			const out = [];
+			let para = [];
+			let list = null;
+			let k = 0;
+			const flushPara = () => {
+				if (para.length) { out.push(h("p", { key: "p" + (k++) }, stageInlineMd(para.join(" "), "p" + k))); para = []; }
+			};
+			const flushList = () => {
+				if (list) {
+					const idx = k++;
+					out.push(h("ul", { key: "u" + idx }, list.map((it, i) => h("li", { key: i }, stageInlineMd(it, "u" + idx + "-" + i)))));
+					list = null;
+				}
+			};
+			for (let i = 0; i < lines.length; i++) {
+				const line = lines[i].trim();
+				const hm = /^(#{1,4})\s+(.*)$/.exec(line);
+				const lm = /^(?:[-*+]|\d+[.])\s+(.*)$/.exec(line);
+				if (!line) { flushPara(); flushList(); continue; }
+				if (hm) { flushPara(); flushList(); out.push(h("h5", { key: "h" + (k++), className: "fy-md-h" }, stageInlineMd(hm[2], "h" + k))); continue; }
+				if (lm) { flushPara(); if (!list) list = []; list.push(lm[1]); continue; }
+				flushList();
+				para.push(line);
 			}
+			flushPara();
+			flushList();
+			return out;
+		}
 
-			const alertCount = (Number(doctor.blocker) || 0) + (Number(doctor.warn) || 0);
-			const chLabel = ch.label || ch.id;
-			const detailTip = ch.detail && ch.detail !== ch.summary ? String(ch.detail) : "";
+		function StageMarkdown(props) {
+			const nodes = stageRenderMarkdown(props && props.text);
+			if (!nodes.length) return null;
+			return h("div", { className: "fy-md" }, nodes);
+		}
 
-			const renderBody = () => {
-				if (ch.id === "bilibili") {
-					return h(react.Fragment, null,
-						h("div", { className: "fy-insp-meta" },
-							h("span", { className: "fy-chip fy-insp-chip" }, ch.summary || "未检测"),
-							detailTip ? h(Tip, { label: "B站状态详情", text: detailTip }) : null),
-						h("div", { className: "fy-insp-actions" },
-							h("button", {
-								type: "button",
-								className: "fy-btn primary",
-								disabled: busy === "bili-watch",
-								onClick: () => onChannelAction && onChannelAction("bili-watch"),
-							}, busy === "bili-watch" ? "巡航中…" : "静默刷一轮"),
-							h("button", {
-								type: "button",
-								className: "fy-btn",
-								disabled: busy === "check:bilibili",
-								onClick: () => onChannelAction && onChannelAction("check", "bilibili"),
-							}, busy === "check:bilibili" ? "检测中…" : "重新检测"),
-							h(Tip, { label: "B站操作说明", text: "静默刷一轮会按已配置策略浏览 B站，发弹幕/评论受底部「演练 / 真发」总闸控制。" })));
+		function stageSevOf(entry) {
+			const s = entry && entry.severity;
+			return s === "blocker" || s === "warn" || s === "info" ? s : "warn";
+		}
+
+		function stageEntryMatches(entry, channelId) {
+			if (!entry || !channelId) return false;
+			const id = String(entry.id || "");
+			return entry.platform === channelId || id.indexOf("." + channelId + ".") >= 0 || id.indexOf("channel." + channelId) === 0;
+		}
+
+		function DrawerHead(props) {
+			return h("div", { className: "fy-drw-head" },
+				h("div", { className: "fy-drw-title" }, props.icon || null, h("span", null, props.title), props.state ? h(StatusDot, { state: props.state }) : null),
+				h("div", { className: "fy-drw-act" }, props.extra || null,
+					h("button", { type: "button", className: "fy-btn fy-icon-btn fy-drw-close", "aria-label": "关闭", onClick: props.onClose }, "×")));
+		}
+
+		function DoctorList(props) {
+			const entries = Array.isArray(props.entries) ? props.entries : [];
+			const fixable = Array.isArray(props.fixable) ? props.fixable : [];
+			const channelId = props.channelId || "";
+			const sorted = entries.slice().sort((a, b) => (stageEntryMatches(b, channelId) ? 1 : 0) - (stageEntryMatches(a, channelId) ? 1 : 0));
+			if (!sorted.length) {
+				return h("div", { className: "fy-drw-ok" }, h(StatusDot, { state: "ok" }), "一切正常，没有待处理的问题");
+			}
+			return h("div", { className: "fy-doc-list" },
+				sorted.map((entry) => {
+					const sev = stageSevOf(entry);
+					const fx = entry.fix && typeof entry.fix === "object" ? entry.fix : null;
+					const canFix = fixable.indexOf(entry.id) >= 0 && (!fx || fx.kind === "auto" || fx.kind === "elevated");
+					const fixing = props.busyKey === "fix:" + entry.id;
+					return h("div", { className: "fy-doc-item sev-" + sev + (stageEntryMatches(entry, channelId) ? " is-mine" : ""), key: entry.id, "data-doc-id": entry.id, "data-sev": sev },
+						h("div", { className: "fy-doc-row" },
+							h("span", { className: "fy-doc-sev sev-" + sev }, STAGE_SEV_LABEL[sev]),
+							h("span", { className: "fy-doc-title" }, String(entry.title || entry.id)),
+							canFix
+								? h("button", {
+									type: "button", className: "fy-btn primary fy-doc-fix", disabled: !!props.busyKey,
+									onClick: () => props.onFix && props.onFix(entry.id),
+								}, fixing ? "修复中…" : "一键修复")
+								: (fx ? h("span", { className: "fy-doc-manual" }, "需手动：" + String(fx.label || "处理"), fx.why ? h(Tip, { label: "手动处理说明", text: String(fx.why) }) : null) : null)),
+						entry.detail ? h("div", { className: "fy-doc-detail" }, short(entry.detail, 140)) : null);
+				}));
+		}
+
+		// ===== 通道控制台抽屉 =====
+		function ChannelConsoleDrawer(props) {
+			const p = props || {};
+			const model = p.model && typeof p.model === "object" ? p.model : {};
+			const channelId = String(p.channelId || "");
+			const open = !!p.open;
+			const [busyKey, setBusyKey] = useState("");
+			const [qr, setQr] = useState({ status: "idle", dataUrl: "", ageSec: null, expired: false });
+			const [check, setCheck] = useState(null);
+			const aliveRef = useRef(true);
+			useEffect(() => {
+				aliveRef.current = true;
+				return () => { aliveRef.current = false; };
+			}, []);
+
+			const loadQr = () => {
+				if (!p.loadQqQr) return;
+				setQr((cur) => Object.assign({}, cur, { status: "loading" }));
+				Promise.resolve(p.loadQqQr()).then((r) => {
+					if (!aliveRef.current) return;
+					const ok = r && r.exists !== false && r.dataUrl;
+					setQr({ status: ok ? "ready" : "none", dataUrl: ok ? String(r.dataUrl) : "", ageSec: r && r.ageSec != null ? Number(r.ageSec) : null, expired: !!(r && r.expired) });
+				}).catch(() => { if (aliveRef.current) setQr({ status: "none", dataUrl: "", ageSec: null, expired: false }); });
+			};
+			useEffect(() => {
+				if (open && channelId === "qq") loadQr();
+				return undefined;
+			}, [open, channelId]);
+
+			if (!open) return null;
+			const channels = Array.isArray(model.channels) ? model.channels : [];
+			const ch = channels.find((c) => c && c.id === channelId) || null;
+			const doctor = model.doctor && typeof model.doctor === "object" ? model.doctor : { entries: [], fixable: [], blocker: 0, warn: 0, alerts: 0 };
+			const esp = model.esp32 && typeof model.esp32 === "object" ? model.esp32 : {};
+			const isDoctor = channelId === "doctor";
+
+			const run = async (kind, opts, key) => {
+				if (!p.onAction) return;
+				setBusyKey(key || kind);
+				try {
+					const r = await p.onAction(kind, opts);
+					if (aliveRef.current && kind === "esp32-selfcheck" && r && r.data) setCheck(Array.isArray(r.data.checks) ? r.data.checks : []);
+				} finally {
+					if (aliveRef.current) setBusyKey("");
 				}
-
-				if (ch.id === "douyin") {
-					return h(react.Fragment, null,
-						h("div", { className: "fy-insp-meta" },
-							h("span", { className: "fy-chip fy-insp-chip" }, ch.summary || "未检测"),
-							detailTip ? h(Tip, { label: "抖音状态详情", text: detailTip }) : null),
-						h("div", { className: "fy-insp-actions" },
-							h("button", {
-								type: "button",
-								className: "fy-btn primary",
-								disabled: busy === "douyin-watch",
-								onClick: () => onChannelAction && onChannelAction("douyin-watch"),
-							}, busy === "douyin-watch" ? "启动中…" : "开始看"),
-							h("button", {
-								type: "button",
-								className: "fy-btn",
-								disabled: busy === "check:douyin",
-								onClick: () => onChannelAction && onChannelAction("check", "douyin"),
-							}, busy === "check:douyin" ? "检测中…" : "重新检测"),
-							h(Tip, { label: "抖音操作说明", text: "开始看会触发一轮抖音刷视频；扫码登录与条数上限可在「大肥鱼」设置页配置。" })));
-				}
-
-				if (ch.id === "qq") {
-					return h(react.Fragment, null,
-						h("div", { className: "fy-insp-meta" },
-							h("span", { className: "fy-chip fy-insp-chip" }, ch.summary || "未检测"),
-							detailTip ? h(Tip, { label: "QQ 状态详情", text: detailTip }) : null),
-						h("div", { className: "fy-insp-actions" },
-							h("button", {
-								type: "button",
-								className: "fy-btn primary",
-								disabled: busy === "restart-qq",
-								onClick: () => onChannelAction && onChannelAction("restart-qq"),
-							}, busy === "restart-qq" ? "重启中…" : "重启 QQ"),
-							h("button", {
-								type: "button",
-								className: "fy-btn",
-								disabled: busy === "check:qq",
-								onClick: () => onChannelAction && onChannelAction("check", "qq"),
-							}, busy === "check:qq" ? "检测中…" : "重新检测")),
-						qqQr && qqQr.dataUrl
-							? h("div", { className: "fy-insp-qr-box" },
-								h("img", { className: "fy-conn-qr fy-insp-qr", src: qqQr.dataUrl, alt: "QQ 登录二维码" }),
-								h("div", { className: "fy-insp-qr-meta" },
-									h("span", null, qqQr.expired ? "二维码已过期" : (qqQr.ageSec != null ? qqQr.ageSec + " 秒前生成" : "手机 QQ 扫码")),
-									h(Tip, { label: "QQ 扫码说明", text: "使用手机 QQ 扫描此二维码完成网关登录；如已过期可点「重新检测」刷新。" })))
-							: null);
-				}
-
-				if (ch.id === "wechat") {
-					return h(react.Fragment, null,
-						h("div", { className: "fy-insp-meta" },
-							h("span", { className: "fy-chip fy-insp-chip" }, ch.summary || "未检测"),
-							detailTip ? h(Tip, { label: "微信状态详情", text: detailTip }) : null),
-						h("div", { className: "fy-insp-actions" },
-							h("button", {
-								type: "button",
-								className: "fy-btn primary",
-								disabled: busy === "restart-wechat",
-								onClick: () => onChannelAction && onChannelAction("restart-wechat"),
-							}, busy === "restart-wechat" ? "重启中…" : "重启微信"),
-							h(Tip, { label: "微信说明", text: "重启微信通道进程以恢复收发心跳；回复节奏等精细参数位于「大肥鱼」设置页。" })));
-				}
-
-				if (ch.id === "esp32") {
-					const devices = Array.isArray(esp.devices) ? esp.devices : [];
-					const onlineCount = devices.length;
-					const tokenSet = !!esp.tokenSet;
-					const packs = Array.isArray(esp.packs) ? esp.packs : [];
-					const okPacks = packs.filter((p) => p && p.ok);
-					const firstPack = okPacks[0] || null;
-					const firstDeviceId = devices[0] && devices[0].deviceId ? String(devices[0].deviceId) : undefined;
-					const recent = Array.isArray(esp.recent) ? esp.recent.slice(-4) : [];
-					const canPush = onlineCount > 0 && !!firstPack && busy !== "push-avatar";
-					const pushTip = !firstPack
-						? "尚未检测到可用形象包，请先构建可用形象资源后再推送。"
-						: onlineCount === 0
-							? "需要至少 1 台小智设备在线才能推送形象包，请先唤醒设备。"
-							: ("推送「" + String(firstPack.name || firstPack.packId) + "」到在线设备；设备将重启两次完成写入。");
-
-					return h(react.Fragment, null,
-						h("div", { className: "fy-insp-esp-bar" },
-							h("span", { className: "fy-chip fy-insp-chip" },
-								h(StatusDot, { state: onlineCount > 0 ? "ok" : (esp.running ? "warn" : "off") }),
-								"在线设备 ",
-								h("b", null, String(onlineCount))),
-							h("span", { className: "fy-chip fy-insp-chip", "data-token-set": tokenSet ? "1" : "0" },
-								h(StatusDot, { state: tokenSet ? "ok" : "warn" }),
-								tokenSet ? "Token 已配置" : "Token 未配置"),
-							h("button", {
-								type: "button",
-								className: "fy-btn fy-insp-esp-chk",
-								disabled: busy === "esp32-selfcheck",
-								onClick: () => onChannelAction && onChannelAction("esp32-selfcheck"),
-							}, busy === "esp32-selfcheck" ? "自检中…" : "自检")),
-						h(LatencyWaterfall, { latency: esp.latency || null }),
-						recent.length
-							? h("div", { className: "fy-insp-chat", "aria-label": "最近语音对话" },
-								recent.map((r, i) => {
-									const role = r && r.role;
-									const roleCls = role === "assistant" ? "assistant" : role === "user" ? "user" : "";
-									const who = role === "assistant" ? "她" : role === "user" ? "用户" : String(role || "系统");
-									return h("div", { className: "fy-bubble " + roleCls, key: i },
-										h("b", null, who),
-										short(r && r.text, 140));
-								}))
-							: h("div", { className: "fy-insp-empty-mini" }, "暂无语音对话记录"),
-						h("div", { className: "fy-insp-avatar-bar" },
-							h("span", { className: "fy-chip fy-insp-chip" },
-								"形象包 ",
-								h("b", null, String(okPacks.length)),
-								firstPack && firstPack.name ? " · " + short(firstPack.name, 16) : ""),
-							h("button", {
-								type: "button",
-								className: "fy-btn primary",
-								disabled: !canPush,
-								onClick: () => onPushAvatar && firstPack && onPushAvatar(firstPack.packId, firstDeviceId),
-							}, busy === "push-avatar" ? "推送中…" : "推送形象"),
-							h(Tip, { label: "推送形象说明", text: pushTip })),
-						esp.lastError
-							? h("div", { className: "fy-notice err fy-insp-err", role: "alert" }, short(esp.lastError, 120))
-							: null);
-				}
-
-				return h("div", { className: "fy-insp-meta" },
-					h("span", { className: "fy-chip fy-insp-chip" }, ch.summary || "未检测"),
-					detailTip ? h(Tip, { label: "通道详情", text: detailTip }) : null);
+			};
+			const btn = (kind, label, opts, primary, key) => {
+				const k = key || kind;
+				return h("button", {
+					key: k, type: "button", className: "fy-btn" + (primary ? " primary" : ""), disabled: !!busyKey, "data-act": kind,
+					onClick: () => run(kind, opts, k),
+				}, busyKey === k ? label + "…" : label);
 			};
 
-			return h("section", cardAttrs,
-				h("div", { className: "fy-insp-head" },
-					h("div", { className: "fy-insp-title" },
-						h(StatusDot, { state: ch.state, tip: ch.detail || ch.summary || undefined, tipId: "fy-insp-dot-" + ch.id }),
-						h("span", { className: "fy-insp-name" }, chLabel),
-						ch.enabled === false ? h("span", { className: "fy-insp-off-tag" }, "已停用") : null),
-					h("div", { className: "fy-insp-act" },
-						h(Toggle, {
-							on: ch.enabled !== false,
-							name: "stage-" + ch.id,
-							label: chLabel + " 通道开关",
-							disabled: busy === ("plat:" + ch.id),
-							onChange: (v) => onTogglePlatform && onTogglePlatform(ch.id, v),
-						}),
-						onToggleDoctor
-							? h("button", {
-								type: "button",
-								className: "fy-btn fy-insp-doc-btn" + ((Number(doctor.blocker) || 0) > 0 ? " is-danger" : alertCount > 0 ? " is-warn" : ""),
-								"aria-label": "打开诊断与快修",
-								onClick: () => onToggleDoctor(true),
-							}, alertCount > 0 ? ("诊断 " + alertCount) : "诊断")
-							: null)),
-				h("div", { className: "fy-insp-body" }, renderBody()));
+			const body = [];
+			if (ch && !isDoctor) {
+				const actions = [];
+				if (ch.id === "bilibili") actions.push(btn("bili-watch", "B站静默刷一轮", {}, true));
+				if (ch.id === "douyin") actions.push(btn("douyin-watch", "抖音开始看 10m", { duration: 10 }, true));
+				if (ch.id === "qq") actions.push(btn("service", "重启 QQ", { target: "qq", label: "QQ" }, true, "svc:qq"));
+				if (ch.id === "wechat") actions.push(btn("service", "重启微信", { target: "wechat", label: "微信" }, true, "svc:wechat"));
+				if (ch.id === "esp32") actions.push(btn("esp32-selfcheck", "自检", {}, true));
+				body.push(h("section", { className: "fy-drw-sec", key: "sum" },
+					h("div", { className: "fy-drw-meta" },
+						h("span", { className: "fy-chip" }, ch.summary || "未检测"),
+						h(Tip, { label: "通道详情", text: ch.id === "qq" && model.services && model.services.qq && model.services.qq.running ? "QQ 服务进程运行中" : ch.summary }, null)),
+					h("div", { className: "fy-drw-actions" }, actions)));
+
+				if (ch.id === "qq") {
+					body.push(h("section", { className: "fy-drw-sec", key: "qr" },
+						h("div", { className: "fy-drw-sec-head" }, h("span", null, "登录二维码"),
+							h("button", { type: "button", className: "fy-btn", disabled: qr.status === "loading", onClick: loadQr }, qr.status === "loading" ? "加载中…" : "刷新")),
+						qr.status === "ready"
+							? h("div", { className: "fy-qr-box" },
+								h("img", { className: "fy-qr-img", src: qr.dataUrl, alt: "QQ 登录二维码" }),
+								h("span", { className: "fy-qr-meta" }, qr.expired ? "已过期" : (qr.ageSec != null ? qr.ageSec + " 秒前生成" : "手机 QQ 扫码")))
+							: h("div", { className: "fy-drw-empty" }, qr.status === "loading" ? "正在读取…" : "当前没有待扫的二维码")));
+				}
+				if (ch.id === "esp32") {
+					const devs = Array.isArray(esp.devices) ? esp.devices : [];
+					const recent = Array.isArray(esp.recent) ? esp.recent.slice(-5) : [];
+					body.push(h("section", { className: "fy-drw-sec", key: "esp" },
+						h("div", { className: "fy-drw-meta" },
+							h("span", { className: "fy-chip" }, h(StatusDot, { state: devs.length ? "ok" : (esp.running ? "warn" : "off") }), "在线设备 ", h("b", null, String(devs.length))),
+							h("span", { className: "fy-chip", "data-token-set": esp.tokenSet ? "1" : "0" }, h(StatusDot, { state: esp.tokenSet ? "ok" : "warn" }), esp.tokenSet ? "Token 已配置" : "Token 未配置"),
+							h("span", { className: "fy-chip" }, h(StatusDot, { state: esp.asrAvailable ? "ok" : "warn" }), esp.asrAvailable ? "ASR 就绪" : "ASR 未就绪")),
+						h(LatencyWaterfall, { latency: esp.latency }),
+						check
+							? h("div", { className: "fy-checks" }, check.length
+								? check.map((c, i) => h("div", { className: "fy-check " + (c && c.ok ? "ok" : "bad"), key: i }, h(StatusDot, { state: c && c.ok ? "ok" : "off" }), String((c && (c.name || c.label || c.id)) || "检查项"), c && (c.detail || c.msg) ? h("span", { className: "fy-check-d" }, short(c.detail || c.msg, 60)) : null))
+								: h("div", { className: "fy-drw-empty" }, "自检没有返回明细"))
+							: null,
+						recent.length
+							? h("div", { className: "fy-drw-chat", "aria-label": "最近对话" }, recent.map((r, i) => h("div", { className: "fy-drw-bubble " + (r && r.role === "assistant" ? "assistant" : "user"), key: i },
+								h("b", null, r && r.role === "assistant" ? "她" : "你"), short(r && r.text, 140))))
+							: h("div", { className: "fy-drw-empty" }, "暂无语音对话"),
+						esp.lastError ? h("div", { className: "fy-notice err", role: "alert" }, short(esp.lastError, 120)) : null));
+				}
+			}
+
+			body.push(h("section", { className: "fy-drw-sec", key: "doc" },
+				h("div", { className: "fy-drw-sec-head" }, h("span", null, "Doctor 问题与修复"),
+					doctor.alerts > 0 ? h("span", { className: "fy-chip" }, "阻断 " + doctor.blocker + " · 注意 " + doctor.warn) : null),
+				h(DoctorList, { entries: doctor.entries, fixable: doctor.fixable, channelId: isDoctor ? "" : channelId, busyKey: busyKey, onFix: (id) => run("doctor-fix", { id: id }, "fix:" + id) })));
+
+			const title = isDoctor ? "诊断与快修" : (ch ? ch.label + " 通道控制台" : "通道控制台");
+			return h("aside", { className: "fy-drawer fy-drawer-channel", role: "dialog", "aria-label": title, "data-drawer": "channel", "data-channel": channelId },
+				h(DrawerHead, {
+					title: title, state: ch && !isDoctor ? ch.state : (doctor.blocker > 0 ? "off" : doctor.warn > 0 ? "warn" : "ok"),
+					icon: ch && !isDoctor ? h(ChannelGlyph, { channel: ch.id, size: 16 }) : null, onClose: p.onClose,
+					extra: ch && !isDoctor
+						? h(Toggle, { on: ch.enabled, name: "stage-" + ch.id, label: ch.label + " 通道开关", disabled: !!busyKey, onChange: (v) => run("platform", { key: ch.id, on: v, label: ch.label }, "plat") })
+						: null,
+				}),
+				h("div", { className: "fy-drw-body" }, body));
+		}
+
+		// ===== 栖境手账阅读器 =====
+		function SanctuaryReaderDrawer(props) {
+			const p = props || {};
+			const open = !!p.open;
+			const tab = STAGE_READER_TABS.some((t) => t.id === p.tab) ? p.tab : "self";
+			const [busyKey, setBusyKey] = useState("");
+			const aliveRef = useRef(true);
+			useEffect(() => {
+				aliveRef.current = true;
+				return () => { aliveRef.current = false; };
+			}, []);
+			if (!open) return null;
+
+			const model = p.model && typeof p.model === "object" ? p.model : {};
+			const self = model.self || { owner: "", self: "", narrative: "", meta: {}, history: [], wins: [] };
+			const diary = model.diary || { latestStory: null, latestDreams: [], dreamProse: "", recentJournal: [] };
+			const reports = p.reports && typeof p.reports === "object" ? p.reports : {};
+			const gen = async (kind) => {
+				if (!p.onGenerate) return;
+				setBusyKey(kind);
+				try { await p.onGenerate(kind); } finally { if (aliveRef.current) setBusyKey(""); }
+			};
+			const genBtn = (kind, label) => h("button", {
+				type: "button", className: "fy-btn primary", "data-act": kind, disabled: !!busyKey, onClick: () => gen(kind),
+			}, busyKey === kind ? label + "…" : label);
+
+			let content = null;
+			if (tab === "self") {
+				const sections = [["我是谁", self.self], ["主人", self.owner], ["叙事", self.narrative]].filter((s) => s[1]);
+				const history = Array.isArray(self.history) ? self.history.slice(0, 5) : [];
+				const wins = Array.isArray(self.wins) ? self.wins.slice(0, 5) : [];
+				content = h("div", { className: "fy-rd-pane" },
+					h("div", { className: "fy-drw-meta" },
+						h("span", { className: "fy-chip" }, "版本 v" + (self.meta && self.meta.version != null ? self.meta.version : 0)),
+						self.meta && self.meta.updatedAt ? h("span", { className: "fy-chip" }, "更新 " + stageRelTime(self.meta.updatedAt, Date.now())) : null),
+					sections.length
+						? sections.map((s) => h("section", { className: "fy-rd-card", key: s[0] }, h("div", { className: "fy-rd-label" }, s[0]), h(StageMarkdown, { text: s[1] })))
+						: h("div", { className: "fy-drw-empty" }, "她还没有写下关于自己的话"),
+					wins.length ? h("section", { className: "fy-rd-card" }, h("div", { className: "fy-rd-label" }, "小确幸"),
+						h("ul", { className: "fy-rd-list" }, wins.map((w, i) => h("li", { key: i }, short(typeof w === "string" ? w : (w && (w.text || w.title)) || "", 100))))) : null,
+					history.length ? h("section", { className: "fy-rd-card" }, h("div", { className: "fy-rd-label" }, "修订记录"),
+						h("ul", { className: "fy-rd-list" }, history.map((x, i) => h("li", { key: i },
+							h("b", null, "v" + (x && x.version != null ? x.version : "?")), " ", short((x && (x.reason || x.section)) || "", 80))))) : null);
+			} else if (tab === "report") {
+				content = h("div", { className: "fy-rd-pane" },
+					h("div", { className: "fy-drw-actions" }, genBtn("report", "生成今日日报")),
+					reports.report ? h("section", { className: "fy-rd-card" }, h(StageMarkdown, { text: reports.report })) : h("div", { className: "fy-drw-empty" }, "还没有生成今天的日报"));
+			} else if (tab === "review") {
+				const lines = Array.isArray(diary.recentJournal) ? diary.recentJournal : [];
+				content = h("div", { className: "fy-rd-pane" },
+					h("div", { className: "fy-drw-actions" }, genBtn("review", "写今日复盘")),
+					reports.review ? h("section", { className: "fy-rd-card" }, h(StageMarkdown, { text: reports.review })) : null,
+					lines.length
+						? h("section", { className: "fy-rd-card" }, h("div", { className: "fy-rd-label" }, "最近的日记"),
+							lines.map((ln, i) => h("div", { className: "fy-rd-line", key: i }, h("span", { className: "fy-rd-day" }, String((ln && ln.day) || "")), h("span", null, short((ln && ln.text) || "", 160)))))
+						: h("div", { className: "fy-drw-empty" }, "日记本还是空白的"));
+			} else {
+				const story = diary.latestStory && typeof diary.latestStory === "object" ? diary.latestStory : null;
+				const threads = story && Array.isArray(story.threads) ? story.threads : [];
+				const dreams = Array.isArray(diary.latestDreams) ? diary.latestDreams : [];
+				content = h("div", { className: "fy-rd-pane" },
+					dreams.length
+						? h("section", { className: "fy-rd-card" }, h("div", { className: "fy-rd-label" }, "最近的梦"),
+							dreams.map((d, i) => h("div", { className: "fy-rd-dream", key: (d && d.id) || i }, h("span", { className: "fy-tag" }, String((d && d.kind) || "梦")), short((d && (d.text || d.summary)) || "", 160))))
+						: null,
+					diary.dreamProse ? h("section", { className: "fy-rd-card" }, h(StageMarkdown, { text: diary.dreamProse })) : null,
+					story
+						? h("section", { className: "fy-rd-card" }, h("div", { className: "fy-rd-label" }, "今日故事" + (story.day ? " · " + story.day : "")),
+							story.title ? h("div", { className: "fy-rd-story-title" }, short(story.title, 100)) : null,
+							threads.map((th, i) => h("div", { className: "fy-rd-thread", key: (th && th.id) || i },
+								h("b", null, short((th && th.title) || "线索 " + (i + 1), 40)),
+								(Array.isArray(th && th.bullets) ? th.bullets : []).slice(0, 4).map((b, bi) => h("div", { className: "fy-rd-bullet", key: bi }, short((b && b.text) || "", 140))))))
+						: null,
+					!dreams.length && !diary.dreamProse && !story ? h("div", { className: "fy-drw-empty" }, "还没有梦境与故事") : null);
+			}
+
+			return h("aside", { className: "fy-drawer fy-drawer-reader", role: "dialog", "aria-label": "栖境手账", "data-drawer": "reader", "data-tab": tab },
+				h(DrawerHead, { title: "手账", icon: h(KoiIcon, { size: 16 }), onClose: p.onClose }),
+				h("div", { className: "fy-rd-tabs", role: "tablist" },
+					STAGE_READER_TABS.map((t) => h("button", {
+						key: t.id, type: "button", role: "tab", "aria-selected": tab === t.id ? "true" : "false", "data-tab-id": t.id,
+						className: "fy-rd-tab" + (tab === t.id ? " on" : ""), onClick: () => p.onTab && p.onTab(t.id),
+					}, t.label))),
+				h("div", { className: "fy-drw-body" }, content));
+		}
+
+		// ===== 21 表情衣橱 =====
+		function EmotionWardrobePopover(props) {
+			const p = props || {};
+			const [group, setGroup] = useState("all");
+			if (!p.open) return null;
+			const available = Array.isArray(p.available) ? p.available : [];
+			const groups = STAGE_EMOTIONS.filter((g) => group === "all" || g.key === group);
+			const imgs = stageCanLoadImages();
+			return h("div", { className: "fy-ward", role: "dialog", "aria-label": "21 表情衣橱", "data-popover": "wardrobe", onPointerLeave: () => p.onPreview && p.onPreview("") },
+				h("div", { className: "fy-ward-chips", role: "tablist" },
+					[{ key: "all", label: "全部" }].concat(STAGE_EMOTIONS).map((g) => h("button", {
+						key: g.key, type: "button", role: "tab", className: "fy-ward-chip" + (group === g.key ? " on" : ""), "aria-selected": group === g.key ? "true" : "false",
+						"data-group": g.key, onClick: () => setGroup(g.key),
+					}, g.label))),
+				h("div", { className: "fy-ward-grid" },
+					groups.map((g) => g.emotions.map((emo) => {
+						const pal = emotionPalette(emo);
+						const hasGif = imgs && available.indexOf(emo) >= 0;
+						return h("button", {
+							key: emo, type: "button", className: "fy-ward-cell" + (p.current === emo ? " on" : "") + (p.preview === emo ? " is-preview" : ""),
+							"data-emotion": emo, "aria-pressed": p.current === emo ? "true" : "false", "aria-label": stageEmotionLabel(emo),
+							style: { "--cell-accent": pal.accent },
+							onMouseEnter: () => p.onPreview && p.onPreview(emo), onFocus: () => p.onPreview && p.onPreview(emo),
+							onBlur: () => p.onPreview && p.onPreview(""), onClick: () => p.onPick && p.onPick(emo),
+						},
+							h("span", { className: "fy-ward-thumb" },
+								hasGif ? h("img", { src: stageUrlOfEmotion(emo), alt: "", loading: "lazy", draggable: false }) : h("i", { className: "fy-ward-dot" })),
+							h("span", { className: "fy-ward-name" }, stageEmotionLabel(emo)));
+					}))));
 		}
 
 		__test.LatencyWaterfall = LatencyWaterfall;
-		__test.ChannelInspector = ChannelInspector;
+		__test.ChannelConsoleDrawer = ChannelConsoleDrawer;
+		__test.SanctuaryReaderDrawer = SanctuaryReaderDrawer;
+		__test.EmotionWardrobePopover = EmotionWardrobePopover;
+		__test.stageRenderMarkdown = stageRenderMarkdown;
 
-		// ===== MemoryNebula (T04) =====
-		// 确定性黄金角径向力平衡布局（纯数学零随机，确保 ui-shots 逐字节可复现）+ 交互式 SVG 记忆星云。
+		// ===== Whisper-Light Spatial Wings =====
+		// 左翼：24h 日月星盘（可悬停 / 拖动预览任一时刻）· 当前专注胶囊 · 「我是谁 · 手账」入口；
+		// 右翼：跨世界实时动态 · ESP32 语音与延迟舱 · 记忆星海跳转卡。
+		// 玻璃舱为半透明染色（不使用 backdrop-filter，守住 ≤3 个模糊层的预算）。
 
-		const NEBULA_W = 440;
-		const NEBULA_H = 210;
-		const NEBULA_MAX = 14;
-		const NEBULA_GOLDEN_ANGLE = 2.399963229728653;
+		const DIAL_SIZE = 204;
+		const DIAL_C = 102;
+		const DIAL_R_SKY = 78;
+		const DIAL_SKY_RGB = { night: [22, 26, 74], dusk: [240, 140, 92], day: [132, 202, 246] };
 
-		function nebulaRound1(v) {
-			return Math.round(v * 10) / 10;
+		function stageDialPoint(hour, r) {
+			const a = ((hour - 12) / 24) * Math.PI * 2;
+			return { x: Math.round((DIAL_C + r * Math.sin(a)) * 100) / 100, y: Math.round((DIAL_C - r * Math.cos(a)) * 100) / 100 };
 		}
 
-		// 纯确定性布局：按 epCount / weight / id 稳定排序、截取前 14 枚话题星点，
-		// 黄金角椭圆排布 + 12 轮确定性排斥松弛 + 语义/关键词/星轨连线生成。
-		function layoutNebulaNodes(topics, width, height) {
-			const w = clampNum(width == null ? NEBULA_W : width, 180, 1200);
-			const h = clampNum(height == null ? NEBULA_H : height, 120, 800);
-			if (!Array.isArray(topics) || topics.length === 0) return { nodes: [], edges: [] };
+		function stageDialArc(a, b, r) {
+			let end = b;
+			if (end <= a) end += 24;
+			const p1 = stageDialPoint(a, r);
+			const p2 = stageDialPoint(end, r);
+			return "M " + p1.x + " " + p1.y + " A " + r + " " + r + " 0 " + (end - a > 12 ? 1 : 0) + " 1 " + p2.x + " " + p2.y;
+		}
 
-			const seen = {};
-			const cleaned = [];
-			for (let i = 0; i < topics.length; i++) {
-				const t = topics[i];
-				if (!t || typeof t !== "object") continue;
-				const id = String(t.id || t.name || ("tp-" + i));
-				if (seen[id]) continue;
-				seen[id] = true;
-				cleaned.push({
-					id: id,
-					name: String(t.name || t.id || ("话题 " + (i + 1))),
-					parent: t.parent ? String(t.parent) : null,
-					epCount: Math.max(0, Number(t.epCount) || 0),
-					weight: Number.isFinite(Number(t.weight)) ? Number(t.weight) : 1,
-					kw: Array.isArray(t.kw) ? t.kw.map((k) => String(k || "")).filter(Boolean) : [],
-				});
+		function stageSkyColor(hour) {
+			const bright = (Math.cos(((hour - 12) / 12) * Math.PI) + 1) / 2;
+			const lo = bright < 0.5 ? DIAL_SKY_RGB.night : DIAL_SKY_RGB.dusk;
+			const hi = bright < 0.5 ? DIAL_SKY_RGB.dusk : DIAL_SKY_RGB.day;
+			const t = bright < 0.5 ? bright / 0.5 : (bright - 0.5) / 0.5;
+			const c = [0, 1, 2].map((i) => Math.round(lo[i] + (hi[i] - lo[i]) * t));
+			return "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")";
+		}
+
+		// 把 hungryHours 合并成连续用餐区间（[11,12] → 11–13）。
+		function stageMealSpans(hours) {
+			const list = (Array.isArray(hours) ? hours : []).map((x) => Math.floor(Number(x))).filter((x) => x >= 0 && x < 24).sort((a, b) => a - b);
+			const spans = [];
+			for (let i = 0; i < list.length; i++) {
+				const last = spans[spans.length - 1];
+				if (last && list[i] === last[1]) last[1] = list[i] + 1;
+				else if (!last || list[i] > last[1]) spans.push([list[i], list[i] + 1]);
 			}
-			if (!cleaned.length) return { nodes: [], edges: [] };
+			return spans;
+		}
 
-			cleaned.sort((a, b) => {
-				if (b.epCount !== a.epCount) return b.epCount - a.epCount;
-				if (b.weight !== a.weight) return b.weight - a.weight;
-				return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-			});
+		function StageGlass(props) {
+			return h("section", Object.assign({ className: "fy-pod" + (props.className ? " " + props.className : "") }, spotlightProps(), props.attrs || {}),
+				props.title ? h("div", { className: "fy-pod-head" }, h("span", { className: "fy-pod-title" }, props.title), props.extra || null) : null,
+				props.children);
+		}
 
-			const picked = cleaned.slice(0, NEBULA_MAX);
-			let maxEp = 1;
-			for (let i = 0; i < picked.length; i++) {
-				if (picked[i].epCount > maxEp) maxEp = picked[i].epCount;
-			}
+		// ===== 24h 日月星盘 =====
+		function AstrolabeDial(props) {
+			const p = props || {};
+			const clock = p.clock && typeof p.clock === "object" ? p.clock : {};
+			const [scrub, setScrub] = useState(null);
+			const draggingRef = useRef(false);
 
-			const cx = w * 0.5;
-			const cy = h * 0.49;
-			const padX = Math.min(44, w * 0.12);
-			const padY = Math.min(28, h * 0.15);
-			const rx = Math.max(24, w * 0.42 - padX * 0.35);
-			const ry = Math.max(20, h * 0.40 - padY * 0.25);
+			const nowD = new Date(Number(p.nowMs) || Date.now());
+			const hourNow = nowD.getHours() + nowD.getMinutes() / 60;
+			const shownHour = scrub == null ? hourNow : scrub;
+			const info = stageHourInfo(shownHour, clock);
+			const meals = stageMealSpans(clock.hungryHours);
+			const wins = Array.isArray(clock.windows) ? clock.windows : [];
+			const reviewH = stageParseHM(clock.reviewAt || "23:00");
+			const dreamH = stageParseHM(clock.dreamAt || "04:30");
+			const nextH = clock.nextWake && clock.nextWake.atText ? stageParseHM(clock.nextWake.atText) : null;
+			const isDay = shownHour >= 6 && shownHour < 18;
+			const deg = ((shownHour - 12) / 24) * 360;
 
-			const nodes = picked.map((t, i) => {
-				const ratio = maxEp > 0 ? t.epCount / maxEp : 0;
-				const r = nebulaRound1(5.5 + 8.0 * Math.sqrt(clampNum(ratio, 0, 1)));
-				let x = cx;
-				let y = cy;
-				if (i > 0) {
-					const frac = Math.sqrt((i + 0.35) / (picked.length + 0.35));
-					const theta = -0.42 + i * NEBULA_GOLDEN_ANGLE;
-					x = cx + Math.cos(theta) * rx * frac;
-					y = cy + Math.sin(theta) * ry * frac;
-				} else {
-					y = cy - 4;
-				}
-				return {
-					id: t.id,
-					name: t.name,
-					parent: t.parent,
-					x: clampNum(x, padX, w - padX),
-					y: clampNum(y, padY, h - padY),
-					r: r,
-					epCount: t.epCount,
-					weight: t.weight,
-					kw: t.kw,
-					edges: [],
-				};
-			});
-
-			// 确定性排斥松弛：避免节点与星标重叠，零随机扰动。
-			for (let iter = 0; iter < 12; iter++) {
-				for (let i = 0; i < nodes.length; i++) {
-					for (let j = i + 1; j < nodes.length; j++) {
-						const a = nodes[i];
-						const b = nodes[j];
-						let dx = b.x - a.x;
-						let dy = b.y - a.y;
-						let dist = Math.sqrt(dx * dx + dy * dy);
-						const minDist = a.r + b.r + 24;
-						if (dist < minDist) {
-							if (dist < 0.001) { dx = 1; dy = 0; dist = 1; }
-							const push = (minDist - dist) * 0.42;
-							const ux = dx / dist;
-							const uy = dy / dist;
-							const wA = i === 0 ? 0.2 : 0.5;
-							const wB = 1 - wA;
-							a.x = clampNum(a.x - ux * push * wA, padX, w - padX);
-							a.y = clampNum(a.y - uy * push * wA, padY, h - padY);
-							b.x = clampNum(b.x + ux * push * wB, padX, w - padX);
-							b.y = clampNum(b.y + uy * push * wB, padY, h - padY);
-						}
-					}
-				}
-			}
-
-			const byId = {};
-			for (let i = 0; i < nodes.length; i++) {
-				nodes[i].x = nebulaRound1(nodes[i].x);
-				nodes[i].y = nebulaRound1(nodes[i].y);
-				byId[nodes[i].id] = nodes[i];
-			}
-
-			const edges = [];
-			const edgeKey = {};
-			const addEdge = (a, b, kind) => {
-				if (!a || !b || a.id === b.id || edges.length >= 24) return;
-				const k = a.id < b.id ? (a.id + "::" + b.id) : (b.id + "::" + a.id);
-				if (edgeKey[k]) return;
-				edgeKey[k] = true;
-				a.edges.push(b.id);
-				b.edges.push(a.id);
-				edges.push({
-					id: k,
-					from: a.id,
-					to: b.id,
-					x1: a.x,
-					y1: a.y,
-					x2: b.x,
-					y2: b.y,
-					kind: kind,
-				});
+			const toHour = (e) => {
+				try {
+					const el = e && e.currentTarget;
+					if (!el || typeof el.getBoundingClientRect !== "function") return null;
+					const r = el.getBoundingClientRect();
+					if (!r.width || !r.height) return null;
+					const x = ((Number(e.clientX) || 0) - r.left) / r.width * DIAL_SIZE - DIAL_C;
+					const y = ((Number(e.clientY) || 0) - r.top) / r.height * DIAL_SIZE - DIAL_C;
+					if (x * x + y * y < 14 * 14) return null;
+					const theta = Math.atan2(x, -y);
+					return ((((theta / (Math.PI * 2)) * 24 + 12) % 24) + 24) % 24;
+				} catch { return null; }
+			};
+			const onMove = (e) => {
+				const hv = toHour(e);
+				if (hv != null) setScrub(hv);
+			};
+			const release = (e) => {
+				draggingRef.current = false;
+				try {
+					const el = e && e.currentTarget;
+					if (el && e.pointerId !== undefined && typeof el.releasePointerCapture === "function") el.releasePointerCapture(e.pointerId);
+				} catch {}
+				setScrub(null);
+			};
+			const onDown = (e) => {
+				draggingRef.current = true;
+				try {
+					const el = e && e.currentTarget;
+					if (el && e.pointerId !== undefined && typeof el.setPointerCapture === "function") el.setPointerCapture(e.pointerId);
+				} catch {}
+				onMove(e);
+			};
+			const onKey = (e) => {
+				const k = e && e.key;
+				if (k !== "ArrowLeft" && k !== "ArrowRight" && k !== "Escape") return;
+				if (e.preventDefault) e.preventDefault();
+				if (k === "Escape") { setScrub(null); return; }
+				const base = scrub == null ? hourNow : scrub;
+				setScrub((((base + (k === "ArrowRight" ? 0.5 : -0.5)) % 24) + 24) % 24);
 			};
 
-			// 1. 父子话题连线
-			for (let i = 0; i < nodes.length; i++) {
-				if (nodes[i].parent && byId[nodes[i].parent]) {
-					addEdge(nodes[i], byId[nodes[i].parent], "parent");
-				}
-			}
-
-			// 2. 共享关键词亲和连线
-			for (let i = 0; i < nodes.length; i++) {
-				if (!nodes[i].kw.length) continue;
-				for (let j = i + 1; j < nodes.length; j++) {
-					if (!nodes[j].kw.length) continue;
-					let shared = false;
-					for (let ki = 0; ki < nodes[i].kw.length; ki++) {
-						if (nodes[j].kw.indexOf(nodes[i].kw[ki]) >= 0) { shared = true; break; }
-					}
-					if (shared) addEdge(nodes[i], nodes[j], "kw");
-				}
-			}
-
-			// 3. 星轨骨架：让孤立星点连接至最近星邻，构成完整星云
-			if (nodes.length > 1) {
-				for (let i = 0; i < nodes.length; i++) {
-					if (nodes[i].edges.length > 0) continue;
-					let best = null;
-					let bestD = Infinity;
-					for (let j = 0; j < nodes.length; j++) {
-						if (i === j) continue;
-						const dx = nodes[j].x - nodes[i].x;
-						const dy = nodes[j].y - nodes[i].y;
-						const d = dx * dx + dy * dy;
-						if (d < bestD) { bestD = d; best = nodes[j]; }
-					}
-					if (best) addEdge(nodes[i], best, "orbit");
-				}
-			}
-
-			return { nodes: nodes, edges: edges };
-		}
-
-		function NebulaEmpty() {
-			return h("div", { className: "fy-nebula-empty" },
-				h("svg", {
-					className: "fy-nebula-empty-svg",
-					viewBox: "0 0 440 156",
-					"aria-hidden": "true",
-				},
-					h("ellipse", { cx: 220, cy: 78, rx: 162, ry: 54, fill: "none", stroke: "currentColor", strokeOpacity: "0.10", strokeWidth: 1, strokeDasharray: "4 7" }),
-					h("ellipse", { cx: 220, cy: 78, rx: 106, ry: 35, fill: "none", stroke: "currentColor", strokeOpacity: "0.14", strokeWidth: 1 }),
-					h("ellipse", { cx: 220, cy: 78, rx: 50, ry: 18, fill: "none", stroke: "var(--fy-accent-2, #22d3ee)", strokeOpacity: "0.28", strokeWidth: 1.2 }),
-					h("circle", { cx: 220, cy: 78, r: 4.2, fill: "var(--fy-accent-2, #22d3ee)", fillOpacity: "0.65" }),
-					h("circle", { cx: 114, cy: 74, r: 2.2, fill: "var(--fy-accent, #3b6cf6)", fillOpacity: "0.45" }),
-					h("circle", { cx: 326, cy: 82, r: 2.6, fill: "var(--fy-accent-2, #22d3ee)", fillOpacity: "0.42" }),
-					h("circle", { cx: 266, cy: 48, r: 1.8, fill: "var(--fy-accent, #3b6cf6)", fillOpacity: "0.36" }),
-					h("circle", { cx: 168, cy: 108, r: 2.0, fill: "var(--fy-accent-2, #22d3ee)", fillOpacity: "0.34" })),
-				h("div", { className: "fy-nebula-empty-cap" }, "静谧深海 · 等待记忆凝聚"));
-		}
-
-		function MemoryNebula(props) {
-			const mem = props && props.memory && typeof props.memory === "object" ? props.memory : {};
-			const counts = mem.counts && typeof mem.counts === "object"
-				? mem.counts
-				: { today: 0, total: 0, due: 0, alarms: 0 };
-			const topics = Array.isArray(mem.topics) ? mem.topics : [];
-			const brain = mem.brain && typeof mem.brain === "object" ? mem.brain : null;
-			const selectedTopicId = props && props.selectedTopicId ? String(props.selectedTopicId) : "";
-			const onPickTopic = props && typeof props.onPickTopic === "function" ? props.onPickTopic : null;
-
-			const [hoveredId, setHoveredId] = useState("");
-			const layout = layoutNebulaNodes(topics, NEBULA_W, NEBULA_H);
-			const nodes = layout.nodes;
-			const edges = layout.edges;
-
-			const activeId = hoveredId || selectedTopicId || "";
-			let detailNode = null;
-			if (activeId) {
-				for (let i = 0; i < nodes.length; i++) {
-					if (nodes[i].id === activeId) { detailNode = nodes[i]; break; }
-				}
-			}
-			if (!detailNode && nodes.length) detailNode = nodes[0];
-
-			const neighborSet = {};
-			if (activeId) {
-				neighborSet[activeId] = true;
-				for (let i = 0; i < edges.length; i++) {
-					if (edges[i].from === activeId) neighborSet[edges[i].to] = true;
-					else if (edges[i].to === activeId) neighborSet[edges[i].from] = true;
-				}
-			}
-
-			const pick = (node) => {
-				if (onPickTopic) onPickTopic(node);
+			const sky = [];
+			for (let i = 0; i < 24; i++) sky.push(h("path", { key: "s" + i, d: stageDialArc(i, i + 1, DIAL_R_SKY), fill: "none", stroke: stageSkyColor(i + 0.5), strokeWidth: 12 }));
+			const mark = (hv, cls, label, glyph) => {
+				const pt = stageDialPoint(hv, DIAL_R_SKY);
+				return h("g", { key: cls, className: "fy-dial-mark " + cls, transform: "translate(" + pt.x + " " + pt.y + ")" },
+					h("title", null, label),
+					h("circle", { r: 7.5, className: "fy-dial-mark-bg" }),
+					h("text", { className: "fy-dial-mark-glyph", textAnchor: "middle", y: 3.4 }, glyph));
 			};
+			const tickLabels = [0, 6, 12, 18].map((hv) => {
+				const pt = stageDialPoint(hv, 98);
+				return h("text", { key: "t" + hv, className: "fy-dial-tick", x: pt.x, y: pt.y + 3, textAnchor: "middle" }, stagePad2(hv));
+			});
+			const nextStar = nextH != null ? stageDialPoint(nextH, 66) : null;
 
-			const modeText = mem.mode === "active" ? "活跃" : (mem.mode === "shadow" ? "影子" : String(mem.mode || ""));
-
-			return h("section", Object.assign({ className: "fy-nebula-card" }, spotlightProps()),
-				h("div", { className: "fy-nebula-head" },
-					h("div", { className: "fy-nebula-title" },
-						"记忆星云",
-						modeText ? h("span", { className: "fy-tag", style: { marginLeft: 8 } }, modeText) : null),
-					h("div", { className: "fy-nebula-chips fy-nebula-stats" },
-						h("span", { className: "fy-chip" }, "今日 ", h("b", null, String(counts.today || 0))),
-						h("span", { className: "fy-chip" }, "总计 ", h("b", null, String(counts.total || 0))),
-						h("span", { className: "fy-chip" }, "复习 ", h("b", null, String(counts.due || 0))),
-						h("span", { className: "fy-chip" }, "闹钟 ", h("b", null, String(counts.alarms || 0))))),
-
-				nodes.length === 0
-					? h(NebulaEmpty)
-					: h(react.Fragment, null,
-						h("div", { className: "fy-nebula-box" },
-							h("svg", {
-								className: "fy-nebula-svg",
-								viewBox: "0 0 440 210",
-								role: "img",
-								"aria-label": "记忆星云：共 " + nodes.length + " 个核心话题",
-							},
-							h("defs", null,
-								h("radialGradient", { id: "fy-neb-bg-g", cx: "50%", cy: "50%", r: "52%" },
-									h("stop", { offset: "0%", stopColor: "var(--fy-accent-2, #22d3ee)", stopOpacity: "0.11" }),
-									h("stop", { offset: "100%", stopColor: "var(--fy-accent, #3b6cf6)", stopOpacity: "0" })),
-								h("radialGradient", { id: "fy-neb-star-g", cx: "38%", cy: "36%", r: "65%" },
-									h("stop", { offset: "0%", stopColor: "#ffffff", stopOpacity: "0.95" }),
-									h("stop", { offset: "45%", stopColor: "var(--fy-accent-2, #22d3ee)", stopOpacity: "0.92" }),
-									h("stop", { offset: "100%", stopColor: "var(--fy-accent, #3b6cf6)", stopOpacity: "0.86" })),
-								h("radialGradient", { id: "fy-neb-star-hot-g", cx: "36%", cy: "34%", r: "66%" },
-									h("stop", { offset: "0%", stopColor: "#ffffff", stopOpacity: "1" }),
-									h("stop", { offset: "48%", stopColor: "var(--fy-ok, #22c58b)", stopOpacity: "0.96" }),
-									h("stop", { offset: "100%", stopColor: "var(--fy-accent-2, #22d3ee)", stopOpacity: "0.92" }))),
-
-							// 星海背景微光与同心椭圆星轨
-							h("ellipse", { cx: 220, cy: 103, rx: 196, ry: 88, fill: "url(#fy-neb-bg-g)" }),
-							h("ellipse", {
-								className: "fy-nebula-guide",
-								cx: 220, cy: 103, rx: 176, ry: 78,
-								fill: "none", stroke: "currentColor", strokeOpacity: "0.08", strokeWidth: 1, strokeDasharray: "3 7",
-							}),
-							h("ellipse", {
-								className: "fy-nebula-guide",
-								cx: 220, cy: 103, rx: 108, ry: 48,
-								fill: "none", stroke: "currentColor", strokeOpacity: "0.09", strokeWidth: 1,
-							}),
-
-							// 星座弧线连线（使用纯 Q 贝塞尔曲线）
-							edges.map((ed) => {
-								const isHot = !!(activeId && (ed.from === activeId || ed.to === activeId));
-								const mx = nebulaRound1((ed.x1 + ed.x2) * 0.5 + (ed.y1 - ed.y2) * 0.08);
-								const my = nebulaRound1((ed.y1 + ed.y2) * 0.5 + (ed.x2 - ed.x1) * 0.08);
-								const d = "M " + ed.x1 + " " + ed.y1 + " Q " + mx + " " + my + " " + ed.x2 + " " + ed.y2;
-								return h("path", {
-									key: ed.id,
-									className: "fy-nebula-edge" + (isHot ? " hot is-active" : ""),
-									d: d,
-									fill: "none",
-									strokeWidth: isHot ? 1.8 : 1.05,
-								});
-							}),
-
-							// 交互式话题星点
-							nodes.map((n, idx) => {
-								const isSel = selectedTopicId === n.id;
-								const isHot = !!(activeId && neighborSet[n.id]);
-								const showLabel = idx < 6 || isSel || hoveredId === n.id;
-								const titleText = n.name + " · " + n.epCount + " 情景"
-									+ (n.kw.length ? " · " + n.kw.join(" / ") : "");
-								return h("g", {
-									key: n.id,
-									className: "fy-nebula-star fy-nebula-node" + (isHot || isSel ? " hot" : "") + (isSel ? " on" : ""),
-									role: "button",
-									tabIndex: 0,
-									"aria-label": n.name + "，" + n.epCount + " 条情景",
-									"aria-pressed": isSel ? "true" : "false",
-									"data-topic-id": n.id,
-									onClick: () => pick(n),
-									onMouseEnter: () => setHoveredId(n.id),
-									onMouseLeave: () => setHoveredId((cur) => (cur === n.id ? "" : cur)),
-									onFocus: () => setHoveredId(n.id),
-									onBlur: () => setHoveredId((cur) => (cur === n.id ? "" : cur)),
-									onKeyDown: (e) => {
-										if (e && (e.key === "Enter" || e.key === " ")) {
-											if (e.preventDefault) e.preventDefault();
-											pick(n);
-										}
-									},
-								},
-									h("title", null, titleText),
-									h("circle", {
-										className: "fy-nebula-halo",
-										cx: n.x, cy: n.y, r: nebulaRound1(n.r + (isSel || hoveredId === n.id ? 6.5 : 3.8)),
-										fill: isHot || isSel ? "var(--fy-ok-glow, rgba(46,229,157,0.34))" : "var(--fy-cyan-glow, rgba(34,211,238,0.22))",
-									}),
-									h("circle", {
-										className: "fy-nebula-core",
-										cx: n.x, cy: n.y, r: n.r,
-										fill: isHot || isSel ? "url(#fy-neb-star-hot-g)" : "url(#fy-neb-star-g)",
-									}),
-									showLabel
-										? h("text", {
-											className: "fy-nebula-label",
-											x: n.x,
-											y: nebulaRound1(Math.min(NEBULA_H - 6, n.y + n.r + 12)),
-											textAnchor: "middle",
-										}, short(n.name, 6))
-										: null);
-							}))),
-
-						// 选中/悬停星点详情条
-						detailNode
-							? h("div", { className: "fy-nebula-detail" },
-								h("b", { className: "fy-nebula-detail-name" }, detailNode.name),
-								h("span", { className: "fy-nebula-detail-ep" }, detailNode.epCount + " 情景"),
-								detailNode.kw.length
-									? h("span", { className: "fy-nebula-detail-kws fy-nebula-kws" },
-										detailNode.kw.slice(0, 4).map((k) => h("span", { className: "fy-nebula-kw", key: k }, k)))
-									: null,
-								brain && brain.facts && brain.facts.active > 0
-									? h("span", { className: "fy-nebula-kw fy-nebula-detail-brain" }, "事实 " + brain.facts.active)
-									: null)
-							: null));
+			return h(StageGlass, { className: "fy-pod-dial", title: "生物钟", attrs: { "data-pod": "dial" },
+				extra: h(Tip, { label: "星盘图例", text: "外环：24 小时天色（12 点在顶，0 点在底）\n琥珀弧：用餐时段\n青色弧：唤醒窗口，亮星是下一次唤醒\n◈ 复盘　☾ 梦境整理\n悬停或拖动可预览任意时刻，松手回到现在" }) },
+				h("div", { className: "fy-dial-wrap" },
+					h("svg", {
+						className: "fy-dial" + (scrub != null ? " is-scrub" : ""), viewBox: "0 0 " + DIAL_SIZE + " " + DIAL_SIZE,
+						role: "slider", tabIndex: 0, "aria-label": "24 小时生物钟，当前 " + info.text, "aria-valuemin": 0, "aria-valuemax": 24, "aria-valuenow": Math.round(shownHour * 10) / 10,
+						"aria-valuetext": info.text + " " + info.phase.label,
+						onPointerMove: onMove, onPointerDown: onDown, onPointerUp: release, onPointerCancel: release, onPointerLeave: (e) => { if (!draggingRef.current) release(e); }, onKeyDown: onKey,
+					},
+						h("circle", { className: "fy-dial-bg", cx: DIAL_C, cy: DIAL_C, r: 90 }),
+						sky,
+						meals.map((m, i) => h("path", { key: "m" + i, className: "fy-dial-meal", d: stageDialArc(m[0], m[1], 90), fill: "none" })),
+						wins.map((w, i) => {
+							const a = stageParseHM(w && w.start);
+							const b = stageParseHM(w && w.end);
+							return a != null && b != null ? h("path", { key: "w" + i, className: "fy-dial-win", d: stageDialArc(a, b >= 24 ? 23.999 : b, 68), fill: "none" }) : null;
+						}),
+						nextStar ? h("g", { className: "fy-dial-next", transform: "translate(" + nextStar.x + " " + nextStar.y + ")" }, h("title", null, "下次唤醒 " + clock.nextWake.atText), h("path", { d: "M 0 -5.4 L 1.5 -1.5 L 5.4 0 L 1.5 1.5 L 0 5.4 L -1.5 1.5 L -5.4 0 L -1.5 -1.5 Z" })) : null,
+						reviewH != null ? mark(reviewH, "is-review", (clock.reviewAt || "23:00") + " 复盘", "◈") : null,
+						dreamH != null ? mark(dreamH, "is-dream", (clock.dreamAt || "04:30") + " 梦境整理", "☾") : null,
+						tickLabels,
+						h("g", { className: "fy-dial-orb", style: { transform: "rotate(" + deg.toFixed(2) + "deg)", transformOrigin: DIAL_C + "px " + DIAL_C + "px" } },
+							h("g", { transform: "translate(" + DIAL_C + " " + (DIAL_C - DIAL_R_SKY) + ")" },
+								isDay
+									? h("g", { className: "fy-dial-sun" },
+										h("circle", { r: 7.4 }),
+										[0, 1, 2, 3, 4, 5, 6, 7].map((i) => h("line", { key: i, x1: Math.cos(i * 0.7854) * 10, y1: Math.sin(i * 0.7854) * 10, x2: Math.cos(i * 0.7854) * 13.2, y2: Math.sin(i * 0.7854) * 13.2 })))
+									: h("path", { className: "fy-dial-moon", d: "M 0 -8 A 8 8 0 1 0 0 8 A 6 6 0 1 1 0 -8 Z" })))),
+					h("div", { className: "fy-dial-center", "aria-hidden": "true" },
+						h("b", { className: "fy-dial-time" }, info.text),
+						h("span", { className: "fy-dial-phase" }, info.phase.label),
+						scrub != null && info.tags.length ? h("span", { className: "fy-dial-tags" }, info.tags[0]) : (scrub == null && clock.nextWake && clock.nextWake.atText ? h("span", { className: "fy-dial-tags" }, "下次唤醒 " + clock.nextWake.atText) : null))));
 		}
 
-		__test.layoutNebulaNodes = layoutNebulaNodes;
-		__test.MemoryNebula = MemoryNebula;
+		// ===== 当前专注胶囊 =====
+		function FocusCapsule(props) {
+			const p = props || {};
+			const focus = p.focus && typeof p.focus === "object" ? p.focus : {};
+			const [open, setOpen] = useState(false);
+			const [dur, setDur] = useState(30);
+			const label = focus.label || "自由时间";
+			const total = Number(focus.min) || 0;
+			const remain = Number(focus.remainMin) || 0;
+			const pct = total > 0 ? Math.round(clampNum(1 - remain / total, 0, 1) * 100) : 0;
+			const pick = (act) => {
+				setOpen(false);
+				if (p.onSwitch) p.onSwitch(act, dur);
+			};
+			return h(StageGlass, { className: "fy-pod-focus" + (focus.expired ? " is-expired" : ""), title: "此刻在做",
+				attrs: { "data-pod": "focus", "data-activity": focus.activity || "off" },
+				extra: h("button", { type: "button", className: "fy-btn fy-pod-btn", "aria-expanded": open ? "true" : "false", "aria-label": "切换她的活动", onClick: () => setOpen(!open) }, open ? "收起" : "切换") },
+				h("div", { className: "fy-focus-main" },
+					h("span", { className: "fy-focus-name" }, label),
+					focus.expired ? h("span", { className: "fy-focus-time" }, "已到点") : (remain > 0 ? h("span", { className: "fy-focus-time" }, "剩 " + remain + " 分钟") : null)),
+				total > 0
+					? h("div", { className: "fy-focus-bar", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct, "aria-label": label + " 进度" },
+						h("i", { style: { width: pct + "%" } }))
+					: null,
+				focus.note ? h("div", { className: "fy-focus-note" }, short(focus.note, 80)) : null,
+				open
+					? h("div", { className: "fy-focus-switch" },
+						h(Segmented, { options: [{ value: 15, label: "15m" }, { value: 30, label: "30m" }, { value: 60, label: "60m" }], value: dur, onChange: (v) => setDur(v) }),
+						h("div", { className: "fy-focus-acts" },
+							STAGE_ACTIVITIES.map((a) => h("button", {
+								key: a.id, type: "button", className: "fy-chip fy-chip-btn" + (focus.activity === a.id ? " on" : ""), "data-activity": a.id, onClick: () => pick(a.id),
+							}, a.label))))
+					: null);
+		}
 
-		// ===== Living Stage: VitalHeader & CommandDock (T05) =====
-		// 顶部生命体征脉搏条与底部悬浮玻璃触控控制坞。
-		// 零冗长文字说明：全部解释收进键盘可达 <Tip>（aria-describedby）；严格零直接写请求。
+		// ===== 「我是谁 · 手账」入口 =====
+		function DiaryPortal(props) {
+			const p = props || {};
+			const self = p.self || {};
+			const diary = p.diary || {};
+			const text = String(self.narrative || self.self || "").replace(/[#*>\n]+/g, " ").split(String.fromCharCode(96)).join("").trim();
+			const dream = Array.isArray(diary.latestDreams) && diary.latestDreams[0] ? String(diary.latestDreams[0].text || diary.latestDreams[0].summary || "") : "";
+			return h(StageGlass, { className: "fy-pod-diary", attrs: { "data-pod": "diary" } },
+				h("button", { type: "button", className: "fy-diary", "aria-label": "打开手账", onClick: () => p.onOpen && p.onOpen("self") },
+					h("span", { className: "fy-diary-title" }, h(KoiIcon, { size: 15 }), "我是谁 · 手账", h(ArrowUpRightIcon, { size: 13 })),
+					text ? h("span", { className: "fy-diary-quote" }, "“" + short(text, 72) + "”") : h("span", { className: "fy-diary-quote is-empty" }, "她还没有写下关于自己的话"),
+					dream ? h("span", { className: "fy-diary-dream" }, h("i", { "aria-hidden": "true" }, "☾"), short(dream, 34)) : null));
+		}
 
-		const STAGE_DOCK_ACTIONS = [
-			{ kind: "bili-watch", label: "刷 B站" },
-			{ kind: "douyin-watch", label: "看抖音" },
-			{ kind: "report", label: "今日日报" },
-			{ kind: "review", label: "写复盘" },
-			{ kind: "voice-test", label: "试听音色" },
+		// ===== 跨世界实时动态 =====
+		function LivePulseFeed(props) {
+			const p = props || {};
+			const feed = Array.isArray(p.feed) ? p.feed.slice(0, 8) : [];
+			return h(StageGlass, { className: "fy-pod-feed", title: "世界动态", attrs: { "data-pod": "feed" },
+				extra: h("span", { className: "fy-pod-count" }, feed.length ? String(feed.length) : "") },
+				feed.length
+					? h("ul", { className: "fy-feed", "aria-live": "polite" },
+						feed.map((ev) => {
+							const color = STAGE_FEED_COLORS[ev.channel] || STAGE_FEED_COLORS.sanctuary;
+							const chLabel = ev.channel === "sanctuary" ? "栖境" : ((STAGE_CHANNELS.find((c) => c.id === ev.channel) || {}).label || ev.channel);
+							return h("li", { className: "fy-feed-item", key: ev.id, "data-channel": ev.channel },
+								h("span", { className: "fy-feed-pill", style: { "--pill": color } }, chLabel),
+								h("span", { className: "fy-feed-body" }, h("b", null, short(ev.title, 18)), ev.text ? " " + short(ev.text, 56) : ""),
+								h("time", { className: "fy-feed-time" }, stageRelTime(ev.at, p.nowMs)));
+						}))
+					: h("div", { className: "fy-pod-empty" }, "世界很安静"));
+		}
+
+		// ===== ESP32 语音与延迟舱 =====
+		function Esp32VoicePod(props) {
+			const p = props || {};
+			const esp = p.esp32 && typeof p.esp32 === "object" ? p.esp32 : {};
+			const state = esp.deviceState || "";
+			const active = state === "listening" || state === "speaking";
+			const recent = Array.isArray(esp.recent) ? esp.recent.slice(-3) : [];
+			const online = Array.isArray(esp.devices) ? esp.devices.length : 0;
+			return h(StageGlass, { className: "fy-pod-voice", title: "小智语音", attrs: { "data-pod": "voice", "data-state": state || "offline" },
+				extra: h("span", { className: "fy-voice-state is-" + (state || "offline") }, h(StatusDot, { state: online ? "ok" : (esp.running ? "warn" : "off") }), stageEspStateLabel(online ? state : "offline")) },
+				h("div", { className: "fy-spectrum" + (active ? " is-active" : ""), "aria-hidden": "true" },
+					[0, 1, 2, 3, 4].map((i) => h("i", { key: i, style: { animationDelay: (i * 0.13) + "s" } }))),
+				h(LatencyWaterfall, { latency: esp.latency }),
+				recent.length
+					? h("div", { className: "fy-voice-chat" }, recent.map((r, i) => h("div", { className: "fy-drw-bubble " + (r && r.role === "assistant" ? "assistant" : "user"), key: i },
+						h("b", null, r && r.role === "assistant" ? "她" : "你"), short(r && r.text, 70))))
+					: null);
+		}
+
+		// ===== 记忆星海跳转卡 =====
+		function MemoryGalaxyCard(props) {
+			const p = props || {};
+			const st = p.stats && typeof p.stats === "object" ? p.stats : {};
+			const go = () => {
+				const ok = navigateToPanel("feiyu-memory");
+				if (!ok && p.onNavFail) p.onNavFail();
+			};
+			const cell = (label, value, key) => h("div", { className: "fy-galaxy-cell", key: key }, h("b", null, String(value || 0)), h("span", null, label));
+			return h(StageGlass, { className: "fy-pod-galaxy", attrs: { "data-pod": "galaxy" } },
+				h("div", { className: "fy-galaxy-grid" },
+					cell("记忆", st.memoryTotal, "t"), cell("今日", st.memoryToday, "d"), cell("待复习", st.memoryDue, "r"), cell("提醒", st.alarmsPending, "a")),
+				h("button", { type: "button", className: "fy-galaxy-go", "data-act": "galaxy", onClick: go },
+					h(GalaxyIcon, { size: 16 }), "进入记忆星海", h(ArrowUpRightIcon, { size: 14 })));
+		}
+
+		function StageWingLeft(props) {
+			const p = props || {};
+			const m = p.model || {};
+			return h("aside", { className: "fy-wing fy-wing-left", "data-wing": "left", "aria-label": "生物钟与专注" },
+				h(AstrolabeDial, { clock: m.clock, nowMs: p.nowMs }),
+				h(FocusCapsule, { focus: m.focus, onSwitch: p.onSwitchFocus }),
+				h(DiaryPortal, { self: m.self, diary: m.diary, onOpen: p.onOpenReader }));
+		}
+
+		function StageWingRight(props) {
+			const p = props || {};
+			const m = p.model || {};
+			return h("aside", { className: "fy-wing fy-wing-right", "data-wing": "right", "aria-label": "动态与语音" },
+				h(LivePulseFeed, { feed: m.feed, nowMs: p.nowMs }),
+				h(Esp32VoicePod, { esp32: m.esp32 }),
+				h(MemoryGalaxyCard, { stats: m.stats, onNavFail: p.onNavFail }));
+		}
+
+		__test.AstrolabeDial = AstrolabeDial;
+		__test.FocusCapsule = FocusCapsule;
+		__test.DiaryPortal = DiaryPortal;
+		__test.LivePulseFeed = LivePulseFeed;
+		__test.Esp32VoicePod = Esp32VoicePod;
+		__test.MemoryGalaxyCard = MemoryGalaxyCard;
+		__test.StageWingLeft = StageWingLeft;
+		__test.StageWingRight = StageWingRight;
+		__test.stageMealSpans = stageMealSpans;
+		__test.stageDialArc = stageDialArc;
+
+		// ===== Top Floating Ribbon & Bottom Companion Dock =====
+		// 顶部悬浮功能带（LIVE 信标 / 相位 / 体征 / 演练|真发 / Doctor / 水声 / 禅 / 演示 / ⌘K）与
+		// 底部 VisionOS 风格陪伴坞（摸头·喂鱼(可拖)·戳戳·夸夸·哄睡 + 悄悄话 + 表情 / 派活 / 手账）。
+		// 说明文字一律收进 <Tip>；本片段不直接发请求，全部经 props 回调。
+
+		const STAGE_PILLS = [
+			{ kind: "pet", key: "1", label: "摸头" },
+			{ kind: "feed", key: "2", label: "喂鱼", draggable: true },
+			{ kind: "poke", key: "3", label: "戳戳" },
+			{ kind: "praise", key: "4", label: "夸夸" },
+			{ kind: "goodnight", key: "5", label: "哄睡" },
 		];
 
-		function stageCollectErrs(errs) {
-			if (!errs) return [];
-			if (Array.isArray(errs)) return errs.filter(Boolean).map(String);
-			if (typeof errs === "object") {
-				const out = [];
-				for (const k of Object.keys(errs)) {
-					if (errs[k]) out.push(k + "：" + String(errs[k]));
-				}
-				return out;
-			}
-			return [String(errs)];
+		const STAGE_LINK_LABELS = { live: "LIVE", connecting: "连接中", retry: "重连中", poll: "轮询", demo: "演示" };
+
+		function StageIcon(props) {
+			const name = props && props.name;
+			const common = { width: 15, height: 15, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true", className: "fy-ico" };
+			if (name === "sound") return h("svg", common, h("path", { d: "M 2.5 6 L 5.5 6 L 9 3 L 9 13 L 5.5 10 L 2.5 10 Z" }), h("path", { d: "M 11.4 5.6 C 12.6 6.8 12.6 9.2 11.4 10.4" }));
+			if (name === "mute") return h("svg", common, h("path", { d: "M 2.5 6 L 5.5 6 L 9 3 L 9 13 L 5.5 10 L 2.5 10 Z" }), h("path", { d: "M 11.5 6 L 14.5 10 M 14.5 6 L 11.5 10" }));
+			if (name === "zen") return h("svg", common, h("circle", { cx: 8, cy: 8, r: 5.6 }), h("path", { d: "M 8 2.4 C 5 5 5 11 8 13.6" }));
+			if (name === "face") return h("svg", common, h("circle", { cx: 8, cy: 8, r: 5.8 }), h("path", { d: "M 5.6 9.6 Q 8 12 10.4 9.6" }), h("circle", { cx: 6, cy: 6.6, r: 0.6, fill: "currentColor" }), h("circle", { cx: 10, cy: 6.6, r: 0.6, fill: "currentColor" }));
+			if (name === "bolt") return h("svg", common, h("path", { d: "M 9 1.8 L 3.8 9 L 7.6 9 L 6.8 14.2 L 12.2 6.8 L 8.2 6.8 Z" }));
+			if (name === "book") return h("svg", common, h("path", { d: "M 2.6 3.2 C 5 2.6 6.8 3 8 4 C 9.2 3 11 2.6 13.4 3.2 L 13.4 12.6 C 11 12 9.2 12.4 8 13.4 C 6.8 12.4 5 12 2.6 12.6 Z" }), h("path", { d: "M 8 4 L 8 13.2" }));
+			if (name === "cracker") return h("svg", common, h("ellipse", { cx: 7.4, cy: 8, rx: 4.6, ry: 2.8 }), h("path", { d: "M 12 8 L 14.6 5.8 L 14.6 10.2 Z" }), h("circle", { cx: 5.6, cy: 7.4, r: 0.55, fill: "currentColor" }));
+			if (name === "demo") return h("svg", common, h("path", { d: "M 3 3.4 L 13 3.4 L 13 10.6 L 3 10.6 Z" }), h("path", { d: "M 6 13.2 L 10 13.2 M 8 10.6 L 8 13.2" }));
+			return null;
 		}
 
-		// ===== VitalHeader =====
-		function VitalHeader(props) {
-			const m = props && props.model && typeof props.model === "object" ? props.model : {};
-			const mood = m.mood && typeof m.mood === "object" ? m.mood : {};
-			const moodVal = clampNum(mood.value == null ? 62 : mood.value, 0, 100);
-			const hunger = clampNum(mood.hunger == null ? 0 : mood.hunger, 0, 100);
-			const palette = mood.palette && typeof mood.palette === "object"
-				? mood.palette
-				: moodPalette(moodVal, hunger);
-			const stats = m.todayStats && typeof m.todayStats === "object"
-				? m.todayStats
-				: { comments: 0, shares: 0, sharesMax: 0 };
-			const comments = Number(stats.comments) || 0;
-			const shares = Number(stats.shares) || 0;
-			const sharesMax = Number(stats.sharesMax) || 0;
-			const doctor = m.doctor && typeof m.doctor === "object"
-				? m.doctor
-				: { blocker: 0, warn: 0, info: 0 };
-			const blocker = Number(doctor.blocker) || 0;
-			const warn = Number(doctor.warn) || 0;
-			const hasAlert = blocker > 0 || warn > 0;
-			const errList = stageCollectErrs(props && props.errs);
-			const fullscreen = !!(props && props.fullscreen);
-			const demoMode = !!(props && (props.demoMode !== undefined ? props.demoMode : m.demoMode));
-			const onOpenDoctor = props && props.onOpenDoctor;
-			const onOpenCommand = props && props.onOpenCommand;
-			const onToggleFullscreen = props && props.onToggleFullscreen;
-			const onToggleDemo = props && props.onToggleDemo;
-
-			// 饥饿度微型环形弧（半径 5.5，周长 ≈ 34.56）
+		function TopRibbon(props) {
+			const p = props || {};
+			const m = p.model && typeof p.model === "object" ? p.model : {};
+			const mood = m.mood || { value: 62, hunger: 0, palette: moodPalette(62, 0) };
+			const stats = m.stats || { dryRun: true };
+			const doctor = m.doctor || { blocker: 0, warn: 0, alerts: 0 };
+			const d = new Date(Number(p.nowMs) || Date.now());
+			const phase = stagePhaseOf(d.getHours());
+			const daytime = d.getHours() >= 6 && d.getHours() < 18;
+			const link = p.link || "connecting";
 			const arcLen = 34.56;
-			const arcOff = Math.round(arcLen * (1 - hunger / 100) * 100) / 100;
-			const moodTip = "当前情绪值 " + moodVal + "（" + (palette.label || "平静") + "），驱动生命核生物荧光色相与粒子节奏。";
-			const hungerTip = "当前饥饿度 " + hunger + "% · 生命核呼吸周期 " + (palette.pulseSec || 4) + " 秒。";
-			const statsTip = "今日评论 " + comments + " 条 · 今日分享 " + shares
-				+ (sharesMax > 0 ? " / 上限 " + sharesMax : "")
-				+ " · 生物钟" + (m.schedulerOk === false ? "已停止" : "运行中");
-			const demoTip = "演示态：仅在本地内存渲染高拟真示例数据，所有开关与推送操作均被安全拦截，绝不写入真实配置。";
-			const fsTip = fullscreen ? "退出窗口内全屏沉浸模式（Esc / F）" : "在当前窗口内全屏展开生命中枢（快捷键 F，Esc 退出）";
+			const arcOff = Math.round(arcLen * (1 - mood.hunger / 100) * 100) / 100;
+			const alertText = doctor.blocker > 0 ? "阻断 " + doctor.blocker + (doctor.warn > 0 ? " · 注意 " + doctor.warn : "") : "注意 " + doctor.warn;
+			const btn = (cls, attrs, ...children) => h("button", Object.assign({ type: "button", className: "fy-rb-btn " + cls }, attrs), ...children);
 
-			return h("header", { className: "fy-stage-vhead" },
-				h("div", { className: "fy-stage-brand" },
-					h("span", {
-						className: "fy-stage-emblem",
-						"aria-hidden": "true",
-						style: { "--emblem-accent": palette.accent || "var(--fy-accent-2)" },
-					},
-						h("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none" },
-							h("path", {
-								d: "M 6.2 12 C 8.8 7.2 14 6.8 19.6 12 C 14 17.2 8.8 16.8 6.2 12 Z",
-								stroke: "currentColor",
-								strokeWidth: 1.7,
-								strokeLinejoin: "round",
-							}),
-							h("path", {
-								d: "M 6 12 L 2.8 8.8 M 6 12 L 2.8 15.2",
-								stroke: "currentColor",
-								strokeWidth: 1.7,
-								strokeLinecap: "round",
-							}),
-							h("circle", { cx: 14.2, cy: 11.4, r: 1.6, fill: "currentColor" }))),
-					h("span", { className: "fy-stage-title" }, "大肥鱼 · 生命中枢")),
-
-				h("div", { className: "fy-stage-vitals", role: "group", "aria-label": "生命体征" },
-					h(Tip, { id: "fy-vital-mood-tip", trigger: false, text: moodTip },
-						h("span", {
-							className: "fy-vital-pill is-mood",
-							tabIndex: 0,
-							"aria-describedby": "fy-vital-mood-tip",
-							style: { "--vital-accent": palette.accent || "var(--fy-accent-2)" },
-						},
-							h("svg", { className: "fy-vital-wave", viewBox: "0 0 18 14", width: 15, height: 12, fill: "none", "aria-hidden": "true" },
-								h("path", { d: "M 1 7 Q 3.5 2 6 7 T 11 7 T 17 7", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" })),
-							h("b", null, String(moodVal)),
-							h("span", { className: "fy-vital-tag" }, palette.label || "平静"))),
-
-					h(Tip, { id: "fy-vital-hunger-tip", trigger: false, text: hungerTip },
-						h("span", {
-							className: "fy-vital-pill is-hunger",
-							tabIndex: 0,
-							"aria-describedby": "fy-vital-hunger-tip",
-						},
-							h("svg", { className: "fy-vital-arc", viewBox: "0 0 16 16", width: 14, height: 14, fill: "none", "aria-hidden": "true" },
-								h("circle", { cx: 8, cy: 8, r: 5.5, stroke: "currentColor", strokeOpacity: 0.2, strokeWidth: 2 }),
-								h("circle", {
-									cx: 8, cy: 8, r: 5.5,
-									stroke: "currentColor",
-									strokeWidth: 2,
-									strokeLinecap: "round",
-									strokeDasharray: String(arcLen),
-									strokeDashoffset: String(arcOff),
-									transform: "rotate(-90 8 8)",
-								})),
-							h("b", null, hunger + "%"))),
-
-					h(Tip, { id: "fy-vital-stats-tip", trigger: false, text: statsTip },
-						h("span", {
-							className: "fy-vital-pill is-stats",
-							tabIndex: 0,
-							"aria-describedby": "fy-vital-stats-tip",
-						},
-							h(StatusDot, { state: m.schedulerOk === false ? "warn" : "ok" }),
-							"评 ", h("b", null, String(comments)),
-							" · 享 ", h("b", null, shares + (sharesMax > 0 ? "/" + sharesMax : "")))),
-
-					hasAlert
-						? h("button", {
-							type: "button",
-							className: "fy-vital-pill fy-vital-btn is-alert" + (blocker > 0 ? " is-blocker" : ""),
-							"aria-label": "展开待处理诊断项",
-							onClick: () => onOpenDoctor && onOpenDoctor(),
-						},
-							h(StatusDot, { state: blocker > 0 ? "off" : "warn" }),
-							blocker > 0
-								? ("阻断 " + blocker + (warn > 0 ? " · 注意 " + warn : ""))
-								: ("注意 " + warn))
+			return h("header", { className: "fy-ribbon", "aria-label": "栖境功能带" },
+				h("div", { className: "fy-rb-left" },
+					h("span", { className: "fy-rb-live is-" + link, "data-link": link },
+						h("i", { className: "fy-rb-beacon", "aria-hidden": "true" }), STAGE_LINK_LABELS[link] || link),
+					h("span", { className: "fy-rb-title" }, "大肥鱼"),
+					h("span", { className: "fy-rb-phase", "data-phase": phase.key }, h("i", { "aria-hidden": "true" }, daytime ? "☀" : "☾"), phase.label + " " + stagePad2(d.getHours()) + ":" + stagePad2(d.getMinutes())),
+					h(Tip, { id: "fy-rb-mood-tip", trigger: false, text: "心情 " + mood.value + "（" + (mood.palette.label || "平静") + "），驱动水面与光环的色相" },
+						h("span", { className: "fy-rb-vital is-mood", tabIndex: 0, "aria-describedby": "fy-rb-mood-tip", style: { "--vital-accent": mood.palette.accent } }, "♥ ", h("b", null, String(mood.value)))),
+					h(Tip, { id: "fy-rb-hunger-tip", trigger: false, text: "饥饿度 " + mood.hunger + "%，越饿呼吸越急促" },
+						h("span", { className: "fy-rb-vital is-hunger", tabIndex: 0, "aria-describedby": "fy-rb-hunger-tip" },
+							h("svg", { viewBox: "0 0 16 16", width: 13, height: 13, fill: "none", "aria-hidden": "true" },
+								h("circle", { cx: 8, cy: 8, r: 5.5, stroke: "currentColor", strokeOpacity: 0.22, strokeWidth: 2 }),
+								h("circle", { cx: 8, cy: 8, r: 5.5, stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeDasharray: String(arcLen), strokeDashoffset: String(arcOff), transform: "rotate(-90 8 8)" })),
+							h("b", null, mood.hunger + "%")))),
+				h("div", { className: "fy-rb-right" },
+					h(Tip, { id: "fy-rb-gate-tip", trigger: false, text: "演练：只思考与记录，不向外发消息\n真发：平台与硬件动作真实生效" },
+						h("span", { className: "fy-rb-gate", "aria-describedby": "fy-rb-gate-tip" },
+							h(Segmented, { options: [{ value: true, label: "演练" }, { value: false, label: "真发", danger: true }], value: stats.dryRun, onChange: (v) => p.onDryRun && p.onDryRun(v) }))),
+					doctor.alerts > 0
+						? btn("is-alert" + (doctor.blocker > 0 ? " is-blocker" : ""), { "aria-label": "打开诊断与快修", onClick: () => p.onOpenDoctor && p.onOpenDoctor() }, h(StatusDot, { state: doctor.blocker > 0 ? "off" : "warn" }), alertText)
 						: null,
-
-					errList.length > 0
-						? h(Tip, { id: "fy-vital-err-tip", trigger: false, text: errList.join("\n") },
-							h("span", {
-								className: "fy-vital-pill is-degraded",
-								tabIndex: 0,
-								"aria-describedby": "fy-vital-err-tip",
-							},
-								h(StatusDot, { state: "warn" }),
-								"降级 " + errList.length))
-						: null),
-
-				h("div", { className: "fy-stage-vact" },
-					h(Tip, { id: "fy-stage-demo-tip", trigger: false, text: demoTip },
-						h("button", {
-							type: "button",
-							className: "fy-vital-pill fy-vital-btn" + (demoMode ? " is-demo" : ""),
-							"aria-pressed": demoMode ? "true" : "false",
-							"aria-describedby": "fy-stage-demo-tip",
-							onClick: () => onToggleDemo && onToggleDemo(!demoMode),
-						}, "演示态")),
-
-					h("button", {
-						type: "button",
-						className: "fy-vital-pill fy-vital-btn fy-vital-cmd",
-						"aria-label": "打开快捷命令舱（Ctrl+K）",
-						onClick: () => onOpenCommand && onOpenCommand(),
-					}, "Ctrl+K"),
-
-					h(Tip, { id: "fy-stage-fs-tip", trigger: false, text: fsTip },
-						h("button", {
-							type: "button",
-							className: "fy-vital-pill fy-vital-btn fy-vital-fs" + (fullscreen ? " is-active" : ""),
-							"aria-pressed": fullscreen ? "true" : "false",
-							"aria-describedby": "fy-stage-fs-tip",
-							onClick: () => onToggleFullscreen && onToggleFullscreen(!fullscreen),
-						}, fullscreen ? "退出全屏" : "沉浸全屏"))));
+					p.error ? h(Tip, { id: "fy-rb-err-tip", trigger: false, text: String(p.error) }, h("span", { className: "fy-rb-btn is-degraded", tabIndex: 0, "aria-describedby": "fy-rb-err-tip" }, h(StatusDot, { state: "warn" }), "降级")) : null,
+					h(Tip, { id: "fy-rb-audio-tip", trigger: false, text: p.audioSupported === false ? "此环境不支持 WebAudio" : "水声合成器（默认静音，音量很轻）" },
+						btn("fy-rb-audio" + (p.audioOn ? " on" : ""), { "aria-pressed": p.audioOn ? "true" : "false", "aria-label": p.audioOn ? "关闭水声" : "开启水声", "aria-describedby": "fy-rb-audio-tip", disabled: p.audioSupported === false, onClick: () => p.onAudio && p.onAudio(!p.audioOn) },
+							h(StageIcon, { name: p.audioOn ? "sound" : "mute" }), h("span", { className: "fy-rb-lbl" }, "水声"))),
+					h(Tip, { id: "fy-rb-zen-tip", trigger: false, text: "禅模式：收起两翼，只留水面、锦鲤、她与坞（F）" },
+						btn("fy-rb-zen" + (p.zen ? " on" : ""), { "aria-pressed": p.zen ? "true" : "false", "aria-label": "禅模式", "aria-describedby": "fy-rb-zen-tip", onClick: () => p.onZen && p.onZen(!p.zen) },
+							h(StageIcon, { name: "zen" }), h("span", { className: "fy-rb-lbl" }, "禅"))),
+					h(Tip, { id: "fy-rb-demo-tip", trigger: false, text: "演示：纯内存示例数据，所有写操作被拦截，不会动真实配置" },
+						btn("fy-rb-demo" + (p.demo ? " is-demo" : ""), { "aria-pressed": p.demo ? "true" : "false", "aria-describedby": "fy-rb-demo-tip", onClick: () => p.onDemo && p.onDemo(!p.demo) },
+							h(StageIcon, { name: "demo" }), h("span", { className: "fy-rb-lbl" }, "演示"))),
+					btn("fy-rb-cmd", { "aria-label": "打开命令舱（Ctrl+K）", onClick: () => p.onCommand && p.onCommand() }, "⌘K")));
 		}
 
-		// ===== CommandDock =====
-		function CommandDock(props) {
-			const m = props && props.model && typeof props.model === "object" ? props.model : {};
-			const dryRun = typeof m.dryRun === "boolean" ? m.dryRun : null;
-			const busy = (props && props.busy) || "";
-			const onToggleDryRun = props && props.onToggleDryRun;
-			const onSelftest = props && props.onSelftest;
-			const onQuickAction = props && props.onQuickAction;
-			const onRefresh = props && props.onRefresh;
-			const onOpenCommand = props && props.onOpenCommand;
-			const scanning = busy === "selftest";
-
-			const dockAttrs = Object.assign({
-				className: "fy-dock",
-				role: "toolbar",
-				"aria-label": "生命中枢触控控制坞",
-			}, spotlightProps());
-
-			return h("nav", dockAttrs,
-				h("div", { className: "fy-dock-left" },
-					h(Tip, {
-						id: "fy-dock-dryrun-tip",
-						trigger: false,
-						text: "演练：只思考与记录，不向外部平台发消息；真发：所有平台与硬件动作真实生效。",
-					},
-						h("span", { className: "fy-dock-seg-wrap", "aria-describedby": "fy-dock-dryrun-tip" },
-							h(Segmented, {
-								options: [{ value: true, label: "演练" }, { value: false, label: "真发", danger: true }],
-								value: dryRun,
-								onChange: (v) => onToggleDryRun && onToggleDryRun(v),
-							}))),
-					h("button", {
-						type: "button",
-						className: "fy-btn fy-dock-btn" + (scanning ? " scanning" : ""),
-						disabled: scanning,
-						onClick: () => onSelftest && onSelftest(),
-					}, scanning ? "体检中…" : "体检")),
-
-				h("div", { className: "fy-dock-mid" },
-					STAGE_DOCK_ACTIONS.map((a) => h("button", {
-						key: a.kind,
-						type: "button",
-						className: "fy-btn fy-dock-pill" + (busy === a.kind ? " is-busy" : ""),
-						"data-dock-action": a.kind,
-						disabled: busy === a.kind,
-						onClick: () => onQuickAction && onQuickAction(a.kind),
-					}, a.label))),
-
-				h("div", { className: "fy-dock-right" },
-					h("button", {
-						type: "button",
-						className: "fy-btn fy-icon-btn fy-dock-icon" + (busy === "refresh" ? " is-spinning" : ""),
-						title: "刷新状态",
-						"aria-label": "刷新",
-						disabled: busy === "refresh",
-						onClick: () => onRefresh && onRefresh(),
-					}, "↻"),
-					h("button", {
-						type: "button",
-						className: "fy-btn fy-dock-kbd",
-						title: "快捷命令舱",
-						"aria-label": "打开快捷命令舱",
-						onClick: () => onOpenCommand && onOpenCommand(),
-					}, "⌘K")));
+		// 派活小气泡：把常用后台动作收在一处；唱歌受 singEnabled 约束，自由刷读取实时开关状态。
+		function WorkPopover(props) {
+			const p = props || {};
+			if (!p.open) return null;
+			const busy = p.busy || "";
+			const item = (kind, label, opts, disabled, tip) => {
+				const el = h("button", {
+					key: kind, type: "button", className: "fy-work-item", "data-act": kind, disabled: !!disabled || !!busy,
+					onClick: () => p.onAction && p.onAction(kind, opts),
+				}, busy === kind ? label + "…" : label);
+				return tip ? h(Tip, { key: kind, id: "fy-work-tip-" + kind, trigger: false, text: tip }, el) : el;
+			};
+			return h("div", { className: "fy-work", role: "dialog", "aria-label": "派活", "data-popover": "work" },
+				item("bili-watch", "B站静默刷一轮", {}),
+				item("douyin-watch", "抖音开始看 10m", { duration: 10 }),
+				item("sing", "唱一首", {}, !p.singEnabled, p.singEnabled ? null : "唱歌是实验功能，需要先在设置里开启"),
+				item("voice-test", "试听音色", {}),
+				h("div", { className: "fy-work-row" },
+					h("span", null, "自由刷"),
+					h(Toggle, { on: !!p.freedomOn, name: "stage-freedom", label: "自由刷开关", disabled: p.freedomOn === null || p.freedomOn === undefined || !!busy, onChange: (v) => p.onFreedom && p.onFreedom(v) })));
 		}
 
-		__test.VitalHeader = VitalHeader;
-		__test.CommandDock = CommandDock;
+		function CompanionDock(props) {
+			const p = props || {};
+			const fdRef = useRef({ active: false, x: 0, y: 0, moved: 0 });
+			const busy = p.busy || "";
 
-		// ===== LivingStagePage & StageSection (T08) =====
-		// 「大肥鱼 · 生命中枢」总装页：整合 VitalHeader、BioCoreCanvas、OrbitTopology、
-		// ChannelInspector、MemoryNebula、CommandDock 与尾部 CommandPalette。
-		// 支持窗口内沉浸全屏（F / Esc）与纯前端只读「演示态」零写守卫（demoMode === true 时零 POST）。
+			const send = (inputEl) => {
+				const el = inputEl || (p.whisperRef && p.whisperRef.current);
+				const text = el && typeof el.value === "string" ? el.value.trim() : "";
+				if (!text) return;
+				if (el) el.value = "";
+				if (p.onWhisper) p.onWhisper(text);
+			};
+			const capture = (e, on) => {
+				try {
+					const el = e && e.currentTarget;
+					if (!el || e.pointerId === undefined) return;
+					if (on && typeof el.setPointerCapture === "function") el.setPointerCapture(e.pointerId);
+					if (!on && typeof el.releasePointerCapture === "function") el.releasePointerCapture(e.pointerId);
+				} catch {}
+			};
+			const feedDown = (e) => {
+				fdRef.current = { active: true, x: Number(e && e.clientX) || 0, y: Number(e && e.clientY) || 0, moved: 0 };
+				capture(e, true);
+			};
+			const feedMove = (e) => {
+				const f = fdRef.current;
+				if (!f.active) return;
+				const dx = (Number(e && e.clientX) || 0) - f.x;
+				const dy = (Number(e && e.clientY) || 0) - f.y;
+				f.moved = Math.max(f.moved, Math.sqrt(dx * dx + dy * dy));
+				if (f.moved < 8) return;
+				const phase = f.started ? "move" : "start";
+				f.started = true;
+				if (p.onFeedDrag) p.onFeedDrag(phase, e);
+			};
+			const feedUp = (e) => {
+				const f = fdRef.current;
+				if (!f.active) return;
+				fdRef.current = { active: false, x: 0, y: 0, moved: 0 };
+				capture(e, false);
+				if (f.moved >= 8) { if (p.onFeedDrag) p.onFeedDrag("end", e); } else if (p.onInteract) p.onInteract("feed");
+			};
 
-		const STAGE_CMD_KEYWORDS = {
-			bilibili: ["bilibili", "b站", "弹幕", "巡航"],
-			douyin: ["douyin", "抖音", "刷视频", "扫码"],
-			qq: ["qq", "napcat", "网关", "二维码"],
-			wechat: ["wechat", "微信", "心跳"],
-			esp32: ["esp32", "小智", "语音", "延迟", "形象"],
-		};
+			return h("nav", Object.assign({ className: "fy-dock", role: "toolbar", "aria-label": "陪伴坞" }, spotlightProps()),
+				h("div", { className: "fy-dk-pills" },
+					STAGE_PILLS.map((pl) => {
+						const attrs = { key: pl.kind, type: "button", className: "fy-dk-pill" + (pl.draggable ? " is-drag" : "") + (busy === pl.kind ? " is-busy" : ""), "data-dock-action": pl.kind, "aria-keyshortcuts": pl.key };
+						if (pl.draggable) {
+							Object.assign(attrs, {
+								onPointerDown: feedDown, onPointerMove: feedMove, onPointerUp: feedUp, onPointerCancel: feedUp,
+								onClick: (e) => { if (!e || e.detail === 0 || e.detail === undefined) p.onInteract && p.onInteract("feed"); },
+								"aria-label": "喂鱼（可拖到水晶舱上）",
+							});
+						} else {
+							attrs.onClick = () => p.onInteract && p.onInteract(pl.kind);
+						}
+						return h("button", attrs,
+							pl.draggable ? h(StageIcon, { name: "cracker" }) : null,
+							h("span", { className: "fy-dk-lbl" }, pl.label), h("kbd", { className: "fy-dk-kbd" }, pl.key));
+					})),
+				h("div", { className: "fy-dk-whisper" },
+					h("input", {
+						ref: p.whisperRef, type: "text", className: "fy-dk-input", placeholder: "跟她悄悄说…", "aria-label": "悄悄话", autoComplete: "off", maxLength: 140,
+						onKeyDown: (e) => {
+							if (!e || e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+							if (e.preventDefault) e.preventDefault();
+							send(e.target);
+						},
+					}),
+					h("button", { type: "button", className: "fy-dk-send", "aria-label": "发送悄悄话", onClick: () => send(null) }, "↵")),
+				h("div", { className: "fy-dk-utils" },
+					h("button", { type: "button", className: "fy-dk-util" + (p.emotionOpen ? " on" : ""), "aria-pressed": p.emotionOpen ? "true" : "false", "aria-keyshortcuts": "E", "data-act": "wardrobe", onClick: () => p.onToggleEmotion && p.onToggleEmotion() },
+						h(StageIcon, { name: "face" }), h("span", { className: "fy-dk-lbl" }, "21 表情"), h("kbd", { className: "fy-dk-kbd" }, "E")),
+					h("button", { type: "button", className: "fy-dk-util" + (p.workOpen ? " on" : ""), "aria-pressed": p.workOpen ? "true" : "false", "data-act": "work", onClick: () => p.onToggleWork && p.onToggleWork() },
+						h(StageIcon, { name: "bolt" }), h("span", { className: "fy-dk-lbl" }, "派活")),
+					h("button", { type: "button", className: "fy-dk-util" + (p.readerOpen ? " on" : ""), "aria-pressed": p.readerOpen ? "true" : "false", "data-act": "reader", onClick: () => p.onOpenReader && p.onOpenReader() },
+						h(StageIcon, { name: "book" }), h("span", { className: "fy-dk-lbl" }, "手账"))));
+		}
 
-		function stageIsEditableTarget(target) {
-			if (!target || typeof target !== "object") return false;
-			const tag = String(target.tagName || "").toUpperCase();
-			if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-			return !!target.isContentEditable;
+		__test.TopRibbon = TopRibbon;
+		__test.CompanionDock = CompanionDock;
+		__test.WorkPopover = WorkPopover;
+
+		// ===== Living Sanctuary Page (feiyu-world) =====
+		// 会话侧栏「大肥鱼 · 世界」整页：水面画布 + 顶部功能带 + 左翼 / 中央水晶舱 / 右翼 + 底部陪伴坞 + 抽屉与命令舱。
+		// 零写守卫、分层 Esc、1–5 / E / F / / / Ctrl+K 快捷键；演示态下所有写动作被拦截并轻提示。
+
+		const STAGE_DEMO_REPORT = "# 今日日报（演示）\n\n- 评论 **14** 条，分享 **2** 条\n- 在 B站追了一部深海科普，顺手点赞\n- 帮主人记下周末水族馆的行程\n\n晚饭前心情最好，傍晚小睡了一会儿。";
+		const STAGE_DEMO_REVIEW = "今天最开心的是被夸了两次。\n\n复盘：深夜陪聊时语气可以再轻一点，明天少打断他。";
+		const STAGE_ACT_ORDER = { pet: 0, feed: 2, poke: 3, praise: 4, whisper: 1, emotion: 5, focus: 1, goodnight: 0 };
+
+		function stageRootPoint(rootEl, clientX, clientY) {
+			try {
+				if (!rootEl || typeof rootEl.getBoundingClientRect !== "function") return { x: 0, y: 0 };
+				const r = rootEl.getBoundingClientRect();
+				return { x: (Number(clientX) || 0) - r.left, y: (Number(clientY) || 0) - r.top };
+			} catch { return { x: 0, y: 0 }; }
+		}
+
+		// 元素中心（相对根容器），用于粒子 / 彗星落点；缺 DOM 时给出稳妥的兜底坐标。
+		function stageCenterOf(rootEl, el, yRatio) {
+			try {
+				if (rootEl && el && typeof rootEl.getBoundingClientRect === "function" && typeof el.getBoundingClientRect === "function") {
+					const rr = rootEl.getBoundingClientRect();
+					const er = el.getBoundingClientRect();
+					if (er.width || er.height) return { x: er.left - rr.left + er.width / 2, y: er.top - rr.top + er.height * (yRatio == null ? 0.5 : yRatio) };
+				}
+				if (rootEl && typeof rootEl.getBoundingClientRect === "function") {
+					const rr = rootEl.getBoundingClientRect();
+					return { x: rr.width / 2, y: rr.height * 0.45 };
+				}
+			} catch {}
+			return { x: 0, y: 0 };
+		}
+
+		function stageHitVessel(vesselEl, clientX, clientY) {
+			try {
+				if (!vesselEl || typeof vesselEl.getBoundingClientRect !== "function") return false;
+				const r = vesselEl.getBoundingClientRect();
+				if (!r.width) return false;
+				const dx = clientX - (r.left + r.width / 2);
+				const dy = clientY - (r.top + r.height / 2);
+				const rad = (Math.min(r.width, r.height) / 2) * 1.18;
+				return dx * dx + dy * dy <= rad * rad;
+			} catch { return false; }
+		}
+
+		function stageIsWater(target) {
+			return !!(target && typeof target.getAttribute === "function" && target.getAttribute("data-water") === "1");
 		}
 
 		function LivingStagePage() {
 			const data = useStageData();
-			const [selectedId, setSelectedId] = useState("esp32");
-			const [selectedTopicId, setSelectedTopicId] = useState("");
-			const [demoMode, setDemoMode] = useState(false);
-			const [fullscreen, setFullscreen] = useState(false);
-			const [doctorOpen, setDoctorOpen] = useState(false);
+			const model = data.model;
+			const [nowMs, setNowMs] = useState(() => Date.now());
+			const [zen, setZen] = useState(false);
+			const [zoom, setZoom] = useState(false);
+			const [audioOn, setAudioOn] = useState(false);
 			const [cmdOpen, setCmdOpen] = useState(false);
-			const [busy, setBusy] = useState("");
+			const [emotionOpen, setEmotionOpen] = useState(false);
+			const [workOpen, setWorkOpen] = useState(false);
+			const [drawer, setDrawer] = useState(null);
+			const [preview, setPreview] = useState("");
+			const [feeding, setFeeding] = useState(false);
+			const [feedHot, setFeedHot] = useState(false);
+			const [speech, setSpeech] = useState(null);
 			const [notice, setNotice] = useState(null);
-			const [pulseCount, setPulseCount] = useState(0);
+			const [reports, setReports] = useState({ report: "", review: "" });
+			const [freedomOn, setFreedomOn] = useState(null);
+			const [wtab, setWtab] = useState("a");
+			const [busy, setBusy] = useState("");
 
+			const rootRef = useRef(null);
+			const canvasApi = useRef(null);
+			const vesselRef = useRef(null);
+			const tokenRef = useRef(null);
+			const whisperRef = useRef(null);
+			const synthRef = useRef(null);
 			const aliveRef = useRef(true);
-			const noticeTimerRef = useRef(0);
-			const demoRef = useRef(false);
-			const cmdOpenRef = useRef(false);
-			const fullscreenRef = useRef(false);
+			const noticeTimer = useRef(0);
+			const petPostAt = useRef(0);
+			const lastFx = useRef(0);
+			const hotRef = useRef(false);
+			const latest = useRef(null);
 
-			demoRef.current = demoMode;
-			cmdOpenRef.current = cmdOpen;
-			fullscreenRef.current = fullscreen;
+			const shownEmotion = preview || data.activeEmotion;
+			const pal = emotionPalette(shownEmotion);
 
-			const model = deriveStageModel(data.raw, demoMode);
+			const synth = () => {
+				if (!synthRef.current) synthRef.current = createHydroSynth();
+				return synthRef.current;
+			};
+			const sfx = (name, arg) => {
+				const s = synthRef.current;
+				if (s && s.isEnabled()) s[name](arg);
+			};
+			const flash = (msg, err, demo) => {
+				setNotice({ msg: String(msg || ""), err: !!err, demo: !!demo });
+				clearTimeout(noticeTimer.current);
+				noticeTimer.current = stageUnref(setTimeout(() => { if (aliveRef.current) setNotice(null); }, 3400));
+			};
+			const canvasCall = (name, ...args) => {
+				const eng = canvasApi.current;
+				if (eng && typeof eng[name] === "function") eng[name](...args);
+			};
 
 			useEffect(() => {
 				aliveRef.current = true;
+				const iv = stageUnref(setInterval(() => setNowMs(Date.now()), 20000));
 				return () => {
 					aliveRef.current = false;
-					clearTimeout(noticeTimerRef.current);
+					clearInterval(iv);
+					clearTimeout(noticeTimer.current);
+					if (synthRef.current) synthRef.current.destroy();
 				};
 			}, []);
 
-			const flash = useCallback((msg, isErr, isDemo) => {
-				setNotice({ msg: String(msg || ""), err: !!isErr, demo: !!isDemo });
-				clearTimeout(noticeTimerRef.current);
-				noticeTimerRef.current = setTimeout(() => {
-					if (aliveRef.current) setNotice(null);
-				}, 3200);
-			}, []);
+			// 互动结果 → 粒子 / 彗星 / 台词 / 音效；演示与真实同一条路径。
+			useEffect(() => {
+				const f = data.fx;
+				if (!f || f.id === lastFx.current) return undefined;
+				lastFx.current = f.id;
+				const at = stageCenterOf(rootRef.current, vesselRef.current, 0.5);
+				if (f.source === "remote") {
+					const rr = rootRef.current && rootRef.current.getBoundingClientRect ? rootRef.current.getBoundingClientRect() : null;
+					canvasCall("comet", (rr ? rr.width : 400) * 0.14, 36, at.x, at.y, pal.accent, null);
+				}
+				canvasCall("burst", f.fx, at.x, at.y);
+				setSpeech({ id: f.id, reply: f.reply, emotion: f.emotion, delta: f.delta });
+				if (f.action === "pet") sfx("purr");
+				else sfx("chime", STAGE_ACT_ORDER[f.action] || 0);
+				return undefined;
+			}, [data.fx]);
 
-			// 演示态零写守卫（Review Focus #1）：demoMode === true 时拦截一切写动作，确保零 POST 调用。
-			const guardDemo = useCallback(() => {
-				if (!demoRef.current) return false;
-				flash("演示态：不写入真实配置", false, true);
-				return true;
-			}, [flash]);
+			useEffect(() => {
+				if (!workOpen) return undefined;
+				let live = true;
+				Promise.resolve(data.loadFlags()).then((r) => { if (live && aliveRef.current && r) setFreedomOn(r.freedomOn); });
+				return () => { live = false; };
+			}, [workOpen]);
 
-			// 全局快捷键：Ctrl/⌘+K 开关命令舱；Esc 先关命令舱再退全屏；F（非输入态）切换全屏。
+			// ── 动作 ──
+			const act = async (kind, opts) => {
+				const r = await data.runAction(kind, opts);
+				if (r && r.blocked) { flash(STAGE_DEMO_NOTICE, false, true); return r; }
+				if (r && r.message) flash(r.message, !r.ok);
+				return r || { ok: false };
+			};
+			const doInteract = (kind, extra) => {
+				const payload = Object.assign({ action: kind }, extra || {});
+				sfx("pop");
+				return data.interact(payload).then((r) => {
+					if (r && r.ok === false && !data.demo) flash("互动失败：" + (r.error || "未知错误"), true);
+					return r;
+				});
+			};
+			const toggleAudio = (next) => {
+				const on = synth().setEnabled(next);
+				setAudioOn(!!on);
+				if (next && !on) flash("此环境不支持水声", true);
+				else if (on) synth().droplet();
+			};
+			const openChannel = (id, e) => {
+				setDrawer({ type: "channel", id: id });
+				setEmotionOpen(false);
+				setWorkOpen(false);
+				const root = rootRef.current;
+				let sat = null;
+				try { sat = root && typeof root.querySelector === "function" ? root.querySelector('[data-stage-ch="' + id + '"]') : null; } catch { sat = null; }
+				const from = sat ? stageCenterOf(root, sat, 0.5) : (e ? stageRootPoint(root, e.clientX, e.clientY) : { x: 0, y: 0 });
+				const to = stageCenterOf(root, vesselRef.current, 0.62);
+				const idx = Math.max(0, STAGE_CHANNELS.findIndex((c) => c.id === id));
+				canvasCall("comet", from.x, from.y, to.x, to.y, STAGE_FEED_COLORS[id] || pal.accent, () => sfx("chime", idx + 1));
+				sfx("droplet");
+			};
+			const openReader = (tab) => {
+				setDrawer({ type: "reader", tab: tab || "self" });
+				setEmotionOpen(false);
+				setWorkOpen(false);
+			};
+			const generate = async (kind) => {
+				if (data.demo) {
+					setReports((cur) => Object.assign({}, cur, { [kind]: kind === "report" ? STAGE_DEMO_REPORT : STAGE_DEMO_REVIEW }));
+					flash(STAGE_DEMO_NOTICE, false, true);
+					return;
+				}
+				setBusy(kind);
+				const r = await act(kind);
+				if (aliveRef.current) {
+					setBusy("");
+					if (r && r.ok && r.data) {
+						const text = kind === "report" ? (r.data.markdown || "") : (r.data.text || "");
+						setReports((cur) => Object.assign({}, cur, { [kind]: String(text) }));
+					}
+				}
+			};
+			const toggleZen = (next) => {
+				setZen(typeof next === "boolean" ? next : !zen);
+				setEmotionOpen(false);
+				setWorkOpen(false);
+			};
+			const toggleDemo = (on) => {
+				data.setDemo(!!on);
+				setDrawer(null);
+				flash(on ? "已进入演示（纯内存预览，写操作会被拦截）" : "已回到真实状态", false, !!on);
+			};
+			const handlePet = (combo) => {
+				sfx("purr");
+				const now = Date.now();
+				if (now - petPostAt.current >= 700) {
+					petPostAt.current = now;
+					doInteract("pet", { combo: combo });
+				} else {
+					const at = stageCenterOf(rootRef.current, vesselRef.current, 0.3);
+					canvasCall("burst", "hearts", at.x, at.y);
+				}
+			};
+			const handlePoke = (count) => doInteract("poke", { combo: count });
+			const handleFeedDrag = (phase, e) => {
+				const tok = tokenRef.current;
+				const x = Number(e && e.clientX) || 0;
+				const y = Number(e && e.clientY) || 0;
+				if (phase === "start") setFeeding(true);
+				const pt = stageRootPoint(rootRef.current, x, y);
+				if (tok && tok.style) {
+					tok.style.transform = "translate(" + Math.round(pt.x - 14) + "px," + Math.round(pt.y - 14) + "px)";
+					tok.style.opacity = phase === "end" ? "0" : "1";
+				}
+				const over = stageHitVessel(vesselRef.current, x, y);
+				if (over !== hotRef.current) {
+					hotRef.current = over;
+					setFeedHot(over);
+					setPreview(over ? "delicious" : "");
+				}
+				if (phase === "end") {
+					setFeeding(false);
+					setFeedHot(false);
+					setPreview("");
+					hotRef.current = false;
+					if (over) doInteract("feed");
+					else { canvasCall("ripple", pt.x, pt.y, 0.7); sfx("droplet"); }
+				}
+			};
+			const pickEmotion = (emo) => {
+				setPreview("");
+				doInteract("emotion", { emotion: emo });
+			};
+			const switchFocus = (activity, min) => doInteract("focus", { activity: activity, min: min });
+			const focusWhisper = () => {
+				const el = whisperRef.current;
+				if (el && typeof el.focus === "function") el.focus();
+			};
+
+			// ── 水面手势（只有落在 data-water 元素上才算水面）──
+			const onWaterMove = (e) => {
+				if (!stageIsWater(e && e.target)) { canvasCall("pointer", 0, 0, false); return; }
+				const pt = stageRootPoint(rootRef.current, e.clientX, e.clientY);
+				canvasCall("pointer", pt.x, pt.y, true);
+			};
+			const onWaterLeave = () => canvasCall("pointer", 0, 0, false);
+			const onWaterDown = (e) => {
+				if (!stageIsWater(e && e.target)) return;
+				const pt = stageRootPoint(rootRef.current, e.clientX, e.clientY);
+				canvasCall("splash", pt.x, pt.y);
+				sfx("droplet");
+				if (emotionOpen || workOpen) { setEmotionOpen(false); setWorkOpen(false); }
+			};
+
+			const layeredClose = (e) => {
+				const stop = () => { if (e && typeof e.preventDefault === "function") e.preventDefault(); };
+				if (cmdOpen) { stop(); setCmdOpen(false); return; }
+				if (emotionOpen || workOpen) { stop(); setEmotionOpen(false); setWorkOpen(false); return; }
+				if (drawer) { stop(); setDrawer(null); return; }
+				if (zen) { stop(); setZen(false); }
+			};
+			latest.current = {
+				cmdOpen: cmdOpen, doInteract: doInteract, layeredClose: layeredClose, toggleZen: toggleZen, focusWhisper: focusWhisper,
+				toggleCmd: () => setCmdOpen((o) => !o), toggleEmotion: () => { setWorkOpen(false); setEmotionOpen((o) => !o); },
+			};
+
 			useEffect(() => {
 				if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
-				const onKeyDown = (e) => {
-					if (!e || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+				const onKey = (e) => {
+					const L = latest.current;
+					if (!L || !e || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
 					const key = String(e.key || "");
-					if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === "k" || key === "K")) {
-						if (typeof e.preventDefault === "function") e.preventDefault();
-						setCmdOpen((open) => !open);
-						return;
-					}
-					if (key === "Escape") {
-						if (cmdOpenRef.current) {
-							if (typeof e.preventDefault === "function") e.preventDefault();
-							setCmdOpen(false);
-						} else if (fullscreenRef.current) {
-							if (typeof e.preventDefault === "function") e.preventDefault();
-							setFullscreen(false);
-						}
-						return;
-					}
-					if (!cmdOpenRef.current && !e.ctrlKey && !e.metaKey && !e.altKey && (key === "f" || key === "F")) {
-						if (stageIsEditableTarget(e.target)) return;
-						if (typeof e.preventDefault === "function") e.preventDefault();
-						setFullscreen((fs) => !fs);
-					}
+					const mod = e.ctrlKey || e.metaKey;
+					const stop = () => { if (typeof e.preventDefault === "function") e.preventDefault(); };
+					if (mod && !e.altKey && (key === "k" || key === "K")) { stop(); L.toggleCmd(); return; }
+					if (key === "Escape") { L.layeredClose(e); return; }
+					if (L.cmdOpen || mod || e.altKey || stageIsEditableTarget(e.target)) return;
+					if (key.length === 1 && key >= "1" && key <= "5") { stop(); L.doInteract(STAGE_PILLS[Number(key) - 1].kind); return; }
+					if (key === "e" || key === "E") { stop(); L.toggleEmotion(); return; }
+					if (key === "f" || key === "F") { stop(); L.toggleZen(); return; }
+					if (key === "/") { stop(); L.focusWhisper(); }
 				};
-				window.addEventListener("keydown", onKeyDown);
+				window.addEventListener("keydown", onKey);
 				return () => {
-					if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-						window.removeEventListener("keydown", onKeyDown);
-					}
+					if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("keydown", onKey);
 				};
 			}, []);
 
-			const handleToggleDemo = useCallback((next) => {
-				const on = !!next;
-				setDemoMode(on);
-				if (on) flash("已进入体验演示态（纯内存预览）", false, true);
-				else setNotice(null);
-			}, [flash]);
+			// ── 命令舱 ──
+			const cmd = (id, group, title, run, extra) => Object.assign({ id: id, group: group, title: title, run: run }, extra || {});
+			const commands = [
+				cmd("pet", "互动", "摸摸头", () => doInteract("pet", { combo: 1 }), { shortcut: "1", keywords: ["pet", "摸头"] }),
+				cmd("feed", "互动", "喂鱼干", () => doInteract("feed"), { shortcut: "2", keywords: ["feed", "喂食"] }),
+				cmd("poke", "互动", "戳一戳", () => doInteract("poke", { combo: 1 }), { shortcut: "3", keywords: ["poke"] }),
+				cmd("praise", "互动", "夸夸她", () => doInteract("praise", { combo: 1 }), { shortcut: "4", keywords: ["praise", "夸"] }),
+				cmd("goodnight", "互动", "哄她睡觉", () => doInteract("goodnight"), { shortcut: "5", keywords: ["goodnight", "晚安"] }),
+				cmd("wardrobe", "视图", emotionOpen ? "收起表情衣橱" : "打开 21 表情衣橱", () => { setWorkOpen(false); setEmotionOpen(!emotionOpen); }, { shortcut: "E", keywords: ["emotion", "表情"] }),
+				cmd("zen", "视图", zen ? "退出禅模式" : "进入禅模式", () => toggleZen(), { shortcut: "F", keywords: ["zen", "禅", "沉浸"] }),
+				cmd("demo", "视图", data.demo ? "退出演示" : "进入演示（只读）", () => toggleDemo(!data.demo), { badge: data.demo ? "演示中" : "只读", keywords: ["demo", "演示"] }),
+				cmd("reader", "视图", "打开手账", () => openReader("self"), { keywords: ["diary", "手账", "日记"] }),
+				cmd("galaxy", "跳转", "进入记忆星海", () => { if (!navigateToPanel("feiyu-memory")) flash("当前宿主不支持页面跳转", true); }, { keywords: ["memory", "记忆", "星海"] }),
+				cmd("gate", "安全", model.stats.dryRun ? "切换为真发模式" : "切回演练模式", () => act("dryrun", { dryRun: !model.stats.dryRun }), { danger: !!model.stats.dryRun, badge: model.stats.dryRun ? "高危" : "安全", keywords: ["dryrun", "演练", "真发"] }),
+				cmd("doctor", "安全", "打开诊断与快修", () => setDrawer({ type: "channel", id: "doctor" }), { badge: model.doctor.alerts > 0 ? model.doctor.alerts + " 项" : "正常", keywords: ["doctor", "诊断", "修复"] }),
+				cmd("w-bili", "派活", "B站静默刷一轮", () => act("bili-watch"), { keywords: ["bili", "b站"] }),
+				cmd("w-douyin", "派活", "抖音开始看 10m", () => act("douyin-watch", { duration: 10 }), { keywords: ["douyin", "抖音"] }),
+				cmd("w-sing", "派活", "唱一首", () => act("sing"), { disabled: !model.stats.singEnabled, keywords: ["sing", "唱歌"] }),
+				cmd("w-voice", "派活", "试听音色", () => act("voice-test"), { keywords: ["voice", "音色"] }),
+			].concat(model.channels.map((ch) => cmd("ch-" + ch.id, "通道", "打开 " + ch.label + " 控制台", () => openChannel(ch.id, null), { keywords: [ch.id, ch.label], badge: ch.state === "ok" ? "在线" : ch.state === "warn" ? "注意" : ch.state === "off" ? "离线" : "待测" })));
 
-			const onToggleDryRun = useCallback(async (v) => {
-				if (guardDemo()) return;
-				const nextDry = !!v;
-				setBusy("dryrun");
-				try {
-					await api("/config", { method: "POST", body: JSON.stringify({ guard: { dryRun: nextDry } }) });
-					data.applyLocalPatch((prev) => {
-						const base = prev && typeof prev === "object" ? prev : {};
-						const cfgWrap = base.config && typeof base.config === "object" ? base.config : {};
-						const nextCfg = "config" in cfgWrap
-							? section(cfgWrap, { config: { guard: { dryRun: nextDry } } })
-							: section(cfgWrap, { guard: { dryRun: nextDry } });
-						const nextStatus = Object.assign({}, base.status && typeof base.status === "object" ? base.status : {}, {
-							dryRun: nextDry,
-						});
-						return Object.assign({}, base, { config: nextCfg, status: nextStatus });
-					});
-					flash(nextDry ? "已切回演练模式（不向外发消息）" : "已切至真发模式（平台与硬件真实生效）");
-				} catch (e) {
-					flash("切换演练/真发失败：" + ((e && e.message) || e), true);
-				} finally {
-					if (aliveRef.current) setBusy("");
-				}
-			}, [guardDemo, data.applyLocalPatch, flash]);
-
-			const onTogglePlatform = useCallback(async (key, on) => {
-				if (guardDemo()) return;
-				const label = STAGE_CHANNEL_LABELS[key] || key;
-				const nextOn = !!on;
-				setBusy("plat:" + key);
-				try {
-					const r = await api("/platforms", { method: "POST", body: JSON.stringify({ key: key, on: nextOn }) });
-					data.applyLocalPatch((prev) => {
-						const base = prev && typeof prev === "object" ? prev : {};
-						const platPatch = r && r.platforms && typeof r.platforms === "object"
-							? r.platforms
-							: { [key]: nextOn };
-						const cfgWrap = base.config && typeof base.config === "object" ? base.config : {};
-						const nextCfg = "config" in cfgWrap
-							? section(cfgWrap, { config: { platforms: platPatch } })
-							: section(cfgWrap, { platforms: platPatch });
-						const next = Object.assign({}, base, {
-							config: nextCfg,
-							platforms: Object.assign({}, base.platforms && typeof base.platforms === "object" ? base.platforms : {}, platPatch),
-						});
-						if (r && r.services && typeof r.services === "object") {
-							next.services = { ok: true, services: r.services };
-						}
-						if (key === "esp32" && base.esp32 && typeof base.esp32 === "object") {
-							next.esp32 = Object.assign({}, base.esp32, { enabled: nextOn });
-						}
-						return next;
-					});
-					const errs = r && Array.isArray(r.errors) ? r.errors.filter(Boolean) : [];
-					flash((nextOn ? "已开启：" : "已关闭：") + label + (errs.length ? "（" + errs.join("；") + "）" : ""), errs.length > 0);
-				} catch (e) {
-					flash((nextOn ? "开启失败：" : "关闭失败：") + label + "：" + ((e && e.message) || e), true);
-				} finally {
-					if (aliveRef.current) setBusy("");
-				}
-			}, [guardDemo, data.applyLocalPatch, flash]);
-
-			const onChannelAction = useCallback(async (kind, target) => {
-				if (guardDemo()) return;
-				if (kind === "bili-watch") {
-					setBusy("bili-watch");
-					try {
-						const r = await api("/bili-watch", { method: "POST", body: JSON.stringify({ max: 2 }) });
-						flash(r && r.ok !== false ? (r.note || "B站静默刷已开始") : ((r && r.errors) || []).join("；") || "启动失败", !(r && r.ok !== false));
-					} catch (e) {
-						flash("启动 B站静默刷失败：" + ((e && e.message) || e), true);
-					} finally {
-						if (aliveRef.current) setBusy("");
-					}
-					return;
-				}
-				if (kind === "douyin-watch") {
-					setBusy("douyin-watch");
-					try {
-						const r = await api("/watch", { method: "POST", body: JSON.stringify({ duration: 10, max: 3 }) });
-						flash(r && r.ok !== false ? (r.note || "抖音自主观看已开始") : ((r && r.errors) || []).join("；") || "启动失败", !(r && r.ok !== false));
-					} catch (e) {
-						flash("启动抖音自主观看失败：" + ((e && e.message) || e), true);
-					} finally {
-						if (aliveRef.current) setBusy("");
-					}
-					return;
-				}
-				if (kind === "check") {
-					const t = String(target || "");
-					setBusy("check:" + t);
-					try {
-						await api("/connections/check", { method: "POST", body: JSON.stringify({ target: t }) });
-						await data.reload();
-						flash((STAGE_CHANNEL_LABELS[t] || t || "通道") + " 已重新检测");
-					} catch (e) {
-						flash((STAGE_CHANNEL_LABELS[t] || t || "通道") + " 检测失败：" + ((e && e.message) || e), true);
-					} finally {
-						if (aliveRef.current) setBusy("");
-					}
-					return;
-				}
-				if (kind === "restart-qq" || kind === "restart-wechat") {
-					const svcTarget = kind === "restart-qq" ? "qq" : "wechat";
-					setBusy(kind);
-					try {
-						const r = await api("/services", { method: "POST", body: JSON.stringify({ target: svcTarget, action: "restart" }) });
-						await data.reload();
-						flash(r && r.ok !== false
-							? (svcTarget === "qq" ? "QQ 服务已重启" : "微信服务已重启")
-							: (((r && r.errors) || []).join("；") || "重启失败"), !(r && r.ok !== false));
-					} catch (e) {
-						flash((svcTarget === "qq" ? "QQ" : "微信") + " 重启失败：" + ((e && e.message) || e), true);
-					} finally {
-						if (aliveRef.current) setBusy("");
-					}
-					return;
-				}
-				if (kind === "esp32-selfcheck") {
-					setBusy("esp32-selfcheck");
-					try {
-						const r = await api("/esp32/selfcheck", { method: "POST" }, { allowNotOk: true });
-						const ok = !!(r && r.ok === true && (!Array.isArray(r.checks) || r.checks.every((c) => c && c.ok)));
-						await data.reload();
-						flash(ok ? "小智 ESP32 自检通过 ✓" : ("小智自检异常：" + ((r && r.error) || "请查看通道状态")), !ok);
-					} catch (e) {
-						flash("小智自检失败：" + ((e && e.message) || e), true);
-					} finally {
-						if (aliveRef.current) setBusy("");
-					}
-				}
-			}, [guardDemo, data.reload, flash]);
-
-			const onPushAvatar = useCallback(async (packId, deviceId) => {
-				if (guardDemo()) return;
-				if (!packId) return;
-				setBusy("push-avatar");
-				try {
-					const body = { packId: packId };
-					if (deviceId) body.deviceId = deviceId;
-					const r = await api("/esp32/avatar/push", { method: "POST", body: JSON.stringify(body) }, { allowNotOk: true });
-					const ok = !!(r && r.ok !== false);
-					flash(ok ? "形象包已推送，设备重启中" : ("推送失败：" + ((r && r.error) || "未知错误")), !ok);
-				} catch (e) {
-					flash("推送形象失败：" + ((e && e.message) || e), true);
-				} finally {
-					if (aliveRef.current) setBusy("");
-				}
-			}, [guardDemo, flash]);
-
-			const onDoctorFix = useCallback(async (id) => {
-				if (guardDemo()) return;
-				if (!id) return;
-				setBusy("fix:" + id);
-				try {
-					const r = await api("/doctor/fix", { method: "POST", body: JSON.stringify({ id: id }) }, { allowNotOk: true });
-					await data.reloadDoctor();
-					await data.reload();
-					if (r && (r.verified === true || r.ok === true)) {
-						flash("已修复，重新探测通过");
-					} else if (r && r.pending === true) {
-						flash(String(r.error || "已请求提权，请在系统弹窗确认后刷新"));
-					} else if (r && (r.manual === true || r.code === "E_MANUAL_FIX")) {
-						const why = (r.fix && (r.fix.why || r.fix.label)) || r.error || "需手动处理";
-						flash("需手动处理：" + String(why), true);
-					} else {
-						flash(String((r && r.error) || "已尝试修复，请查看诊断结果"), true);
-					}
-				} catch (e) {
-					flash("修复失败：" + ((e && e.message) || e), true);
-				} finally {
-					if (aliveRef.current) setBusy("");
-				}
-			}, [guardDemo, data.reloadDoctor, data.reload, flash]);
-
-			const onQuickAction = useCallback(async (kind) => {
-				if (guardDemo()) return;
-				if (kind === "bili-watch" || kind === "douyin-watch") {
-					return onChannelAction(kind);
-				}
-				if (kind === "report") {
-					setBusy("report");
-					try {
-						const r = await api("/report", { method: "POST", body: JSON.stringify({ days: 1 }) });
-						flash(r && r.ok !== false ? ("日报已生成" + (r.path ? "：" + r.path : "")) : (((r && r.errors) || []).join("；") || "生成失败"), !(r && r.ok !== false));
-					} catch (e) {
-						flash("生成日报失败：" + ((e && e.message) || e), true);
-					} finally {
-						if (aliveRef.current) setBusy("");
-					}
-					return;
-				}
-				if (kind === "review") {
-					setBusy("review");
-					try {
-						const r = await api("/review", { method: "POST", body: JSON.stringify({ days: 1 }) });
-						flash(r && r.ok !== false ? "复盘已写进私人日记" : (((r && r.errors) || []).join("；") || "复盘失败"), !(r && r.ok !== false));
-					} catch (e) {
-						flash("复盘失败：" + ((e && e.message) || e), true);
-					} finally {
-						if (aliveRef.current) setBusy("");
-					}
-					return;
-				}
-				if (kind === "voice-test") {
-					setBusy("voice-test");
-					try {
-						await api("/voice-test", { method: "POST", body: JSON.stringify({}) });
-						flash("音色试听已发送");
-					} catch (e) {
-						flash("试听失败：" + ((e && e.message) || e), true);
-					} finally {
-						if (aliveRef.current) setBusy("");
-					}
-				}
-			}, [guardDemo, onChannelAction, flash]);
-
-			const onSelftest = useCallback(async () => {
-				if (guardDemo()) return;
-				setBusy("selftest");
-				try {
-					const r = await api("/selftest", { method: "POST" }, { allowNotOk: true });
-					const ok = !!(r && r.ok);
-					flash(ok ? "体检通过 ✓" : "体检存在异常项，可在设置页查看明细", !ok);
-				} catch (e) {
-					flash("体检失败：" + ((e && e.message) || e), true);
-				} finally {
-					if (aliveRef.current) setBusy("");
-				}
-			}, [guardDemo, flash]);
-
-			const onRefresh = useCallback(async () => {
-				if (demoRef.current) {
-					flash("演示态：当前展示内置快照", false, true);
-					return;
-				}
-				setBusy("refresh");
-				try {
-					await data.reload();
-					flash("生命中枢状态已刷新");
-				} finally {
-					if (aliveRef.current) setBusy("");
-				}
-			}, [data.reload, flash]);
-
-			const docAlerts = (Number(model.doctor && model.doctor.blocker) || 0) + (Number(model.doctor && model.doctor.warn) || 0);
-			const stageCommands = model.channels.map((ch) => ({
-				id: "stage-ch-" + ch.id,
-				group: "五感通道",
-				title: "检视 " + ch.label + " 通道",
-				keywords: STAGE_CMD_KEYWORDS[ch.id] || [ch.id, ch.label],
-				badge: ch.state === "ok" ? "在线" : ch.state === "warn" ? "注意" : ch.state === "off" ? "离线" : "待测",
-				run: () => {
-					setSelectedId(ch.id);
-					setDoctorOpen(false);
-				},
-			})).concat([
-				{
-					id: "stage-fullscreen",
-					group: "舞台视图",
-					title: fullscreen ? "退出沉浸全屏" : "进入沉浸全屏",
-					keywords: ["fullscreen", "全屏", "沉浸", "f"],
-					shortcut: "F",
-					run: () => setFullscreen((v) => !v),
-				},
-				{
-					id: "stage-demo",
-					group: "舞台视图",
-					title: demoMode ? "退出体验演示态" : "切入体验演示态（只读）",
-					keywords: ["demo", "演示", "预览", "沙盒"],
-					badge: demoMode ? "演示中" : "只读",
-					run: () => handleToggleDemo(!demoMode),
-				},
-				{
-					id: "stage-doctor",
-					group: "舞台视图",
-					title: "打开诊断与快修",
-					keywords: ["doctor", "诊断", "修复", "待处理", "告警"],
-					badge: docAlerts > 0 ? (docAlerts + " 项") : "正常",
-					run: () => setDoctorOpen(true),
-				},
-				{
-					id: "stage-refresh",
-					group: "舞台视图",
-					title: "刷新生命中枢状态",
-					keywords: ["refresh", "刷新", "同步", "重试"],
-					run: () => onRefresh(),
-				},
-				{
-					id: "stage-dryrun",
-					group: "安全与体检",
-					title: model.dryRun ? "切换为真发模式" : "切回演练模式",
-					keywords: ["dryrun", "演练", "真发", "安全"],
-					danger: !!model.dryRun,
-					badge: model.dryRun ? "高危" : "安全",
-					run: () => onToggleDryRun(!model.dryRun),
-				},
-				{
-					id: "stage-selftest",
-					group: "安全与体检",
-					title: "执行全链路体检",
-					keywords: ["selftest", "体检", "自检"],
-					run: () => onSelftest(),
-				},
-				{
-					id: "stage-act-bili",
-					group: "快捷行动",
-					title: "刷 B站（静默一轮）",
-					keywords: ["bili", "b站", "刷"],
-					run: () => onQuickAction("bili-watch"),
-				},
-				{
-					id: "stage-act-douyin",
-					group: "快捷行动",
-					title: "看抖音（开始一轮）",
-					keywords: ["douyin", "抖音", "看"],
-					run: () => onQuickAction("douyin-watch"),
-				},
-				{
-					id: "stage-act-report",
-					group: "快捷行动",
-					title: "生成今日日报",
-					keywords: ["report", "日报"],
-					run: () => onQuickAction("report"),
-				},
-				{
-					id: "stage-act-review",
-					group: "快捷行动",
-					title: "写今日复盘",
-					keywords: ["review", "复盘", "日记"],
-					run: () => onQuickAction("review"),
-				},
-				{
-					id: "stage-act-voice",
-					group: "快捷行动",
-					title: "试听音色",
-					keywords: ["voice", "音色", "试听"],
-					run: () => onQuickAction("voice-test"),
-				},
-			]);
+			const channelDrawerOpen = !!(drawer && drawer.type === "channel");
+			const readerOpen = !!(drawer && drawer.type === "reader");
+			const caption = stageEmotionLabel(shownEmotion) + " · " + (model.focus.activity ? model.focus.label : "自由时间");
 
 			return h("div", {
-				className: "fy-stage" + (fullscreen ? " fy-stage-fullscreen" : "") + (demoMode ? " is-demo" : ""),
-				"data-demo": demoMode ? "true" : "false",
-				"data-fullscreen": fullscreen ? "true" : "false",
-				"data-pulse": String(pulseCount),
+				className: "fy-stage fy-world" + (zen ? " is-zen" : "") + (data.demo ? " is-demo" : ""),
+				ref: rootRef,
+				"data-demo": data.demo ? "true" : "false", "data-zen": zen ? "true" : "false", "data-wtab": wtab, "data-link": data.link, "data-emotion": shownEmotion,
+				style: { "--world-accent": pal.accent, "--world-glow": pal.glow, "--world-soft": pal.soft, "--world-hue": String(pal.h) },
 			},
-				h("div", { className: "fy-stage-shell" },
-					h(VitalHeader, {
-						model: model,
-						errs: demoMode ? null : data.errs,
-						fullscreen: fullscreen,
-						demoMode: demoMode,
-						onOpenDoctor: () => setDoctorOpen(true),
-						onOpenCommand: () => setCmdOpen(true),
-						onToggleFullscreen: (v) => setFullscreen(!!v),
-						onToggleDemo: handleToggleDemo,
-					}),
-					notice
-						? h("div", {
-							className: "fy-stage-notice fy-notice"
-								+ (notice.err ? " err" : "")
-								+ (notice.demo ? " is-demo" : ""),
-							role: notice.err ? "alert" : "status",
-							"aria-live": "polite",
-						},
-							h("span", null, notice.msg),
-							h("button", {
-								type: "button",
-								className: "fy-btn",
-								"aria-label": "关闭提示",
-								style: { padding: "2px 8px", fontSize: 11.5 },
-								onClick: () => setNotice(null),
-							}, "×"))
-						: null,
-					h("div", { className: "fy-stage-main" },
-						h("div", { className: "fy-stage-hero-col" },
-							h(BioCoreCanvas, {
-								mood: model.mood,
-								schedulerOk: model.schedulerOk,
-								dryRun: model.dryRun,
-								demoMode: demoMode,
-								activeChannel: selectedId,
-								onPulse: () => setPulseCount((c) => c + 1),
+				h(SanctuaryCanvas, { emotion: shownEmotion, apiRef: canvasApi }),
+				data.loading ? h("div", { className: "fy-world-loading", "aria-hidden": "true" }) : null,
+				h(TopRibbon, {
+					model: model, link: data.link, demo: data.demo, nowMs: nowMs, audioOn: audioOn, audioSupported: synth().supported(), zen: zen,
+					error: data.error, onDryRun: (v) => act("dryrun", { dryRun: v }),
+					onOpenDoctor: () => setDrawer({ type: "channel", id: "doctor" }), onAudio: toggleAudio, onZen: toggleZen, onDemo: toggleDemo, onCommand: () => setCmdOpen(true),
+				}),
+				notice
+					? h("div", { className: "fy-stage-notice fy-notice" + (notice.err ? " err" : "") + (notice.demo ? " is-demo" : ""), role: notice.err ? "alert" : "status", "aria-live": "polite" },
+						h("span", null, notice.msg),
+						h("button", { type: "button", className: "fy-btn fy-icon-btn", "aria-label": "关闭提示", onClick: () => setNotice(null) }, "×"))
+					: null,
+				data.error && !data.demo && !data.loading
+					? h("div", { className: "fy-world-error fy-notice err", role: "alert" },
+						h("span", null, "无法读取栖境：" + short(data.error, 80)),
+						h("button", { type: "button", className: "fy-btn", onClick: () => data.reload() }, "重试"))
+					: null,
+				h("div", { className: "fy-world-scroll", "data-water": "1", onPointerMove: onWaterMove, onPointerLeave: onWaterLeave, onPointerDown: onWaterDown },
+					h("div", { className: "fy-wtabs", role: "tablist", "aria-label": "侧翼切换" },
+						[["a", "作息"], ["b", "动态"]].map((t) => h("button", {
+							key: t[0], type: "button", role: "tab", className: "fy-wtab" + (wtab === t[0] ? " on" : ""), "aria-selected": wtab === t[0] ? "true" : "false", "data-wtab": t[0], onClick: () => setWtab(t[0]),
+						}, t[1]))),
+					h("div", { className: "fy-world-grid", "data-water": "1" },
+						h(StageWingLeft, { model: model, nowMs: nowMs, onSwitchFocus: switchFocus, onOpenReader: openReader }),
+						h("main", { className: "fy-world-center", "data-water": "1" },
+							h(SpeechBubble, { speech: speech }),
+							h(CrystalVessel, {
+								vesselRef: vesselRef, emotion: data.activeEmotion, previewEmotion: preview, available: model.emotions, phaseKey: model.clock.phaseKey,
+								feeding: feeding, feedHot: feedHot, zoom: zoom, onZoom: setZoom, onPet: handlePet, onPoke: handlePoke,
 							}),
-							h(OrbitTopology, {
-								channels: model.channels,
-								selectedId: selectedId,
-								dryRun: model.dryRun,
-								onSelect: (id) => {
-									setSelectedId(id);
-									setDoctorOpen(false);
-								},
-							})),
-						h("div", { className: "fy-stage-side-col" },
-							h(ChannelInspector, {
-								model: model,
-								selectedId: selectedId,
-								busy: busy,
-								doctorOpen: doctorOpen,
-								onTogglePlatform: onTogglePlatform,
-								onChannelAction: onChannelAction,
-								onPushAvatar: onPushAvatar,
-								onDoctorFix: onDoctorFix,
-								onToggleDoctor: (open) => setDoctorOpen(!!open),
-							}),
-							h(MemoryNebula, {
-								memory: model.memory,
-								selectedTopicId: selectedTopicId,
-								onPickTopic: (node) => setSelectedTopicId((cur) => (node && node.id ? (cur === node.id ? "" : node.id) : "")),
-							}))),
-					h(CommandDock, {
-						model: model,
-						busy: busy,
-						onToggleDryRun: onToggleDryRun,
-						onSelftest: onSelftest,
-						onQuickAction: onQuickAction,
-						onRefresh: onRefresh,
-						onOpenCommand: () => setCmdOpen(true),
+							h("div", { className: "fy-world-caption" }, caption),
+							h(ChannelArc, { channels: model.channels, activeId: channelDrawerOpen ? drawer.id : "", onOpen: openChannel })),
+						h(StageWingRight, { model: model, nowMs: nowMs, onNavFail: () => flash("当前宿主不支持页面跳转", true) }))),
+				h("div", { className: "fy-dock-wrap" },
+					h(EmotionWardrobePopover, { open: emotionOpen, current: data.activeEmotion, preview: preview, available: model.emotions, onPreview: setPreview, onPick: pickEmotion }),
+					h(WorkPopover, { open: workOpen, busy: busy, singEnabled: model.stats.singEnabled, freedomOn: freedomOn, onAction: (kind, opts) => act(kind, opts), onFreedom: async (v) => {
+						const r = await act("freedom", { on: v });
+						if (r && r.ok) setFreedomOn(v);
+					} }),
+					h(CompanionDock, {
+						busy: busy, emotionOpen: emotionOpen, workOpen: workOpen, readerOpen: readerOpen, whisperRef: whisperRef,
+						onInteract: (kind) => doInteract(kind, kind === "pet" || kind === "poke" || kind === "praise" ? { combo: 1 } : undefined),
+						onFeedDrag: handleFeedDrag, onWhisper: (text) => doInteract("whisper", { text: text }),
+						onToggleEmotion: () => { setWorkOpen(false); setEmotionOpen(!emotionOpen); }, onToggleWork: () => { setEmotionOpen(false); setWorkOpen(!workOpen); },
+						onOpenReader: () => openReader("self"),
 					})),
-				h(CommandPalette, {
-					open: cmdOpen,
-					onClose: () => setCmdOpen(false),
-					title: "生命中枢 · 快捷命令舱",
-					placeholder: "搜索通道、全屏、演示态或快捷指令…",
-					commands: stageCommands,
-				}));
+				h("div", { className: "fy-feed-token", ref: tokenRef, "aria-hidden": "true" }, h(StageIcon, { name: "cracker" })),
+				h(ChannelConsoleDrawer, {
+					key: channelDrawerOpen ? drawer.id : "none", open: channelDrawerOpen, channelId: channelDrawerOpen ? drawer.id : "", model: model, onClose: () => setDrawer(null),
+					onAction: (kind, opts) => act(kind, opts), loadQqQr: data.loadQqQr,
+				}),
+				h(SanctuaryReaderDrawer, {
+					open: readerOpen, tab: readerOpen ? drawer.tab : "self", model: model, reports: reports, onClose: () => setDrawer(null),
+					onTab: (tab) => setDrawer({ type: "reader", tab: tab }), onGenerate: generate,
+				}),
+				h(CommandPalette, { open: cmdOpen, onClose: () => setCmdOpen(false), title: "大肥鱼 · 世界", placeholder: "搜索互动、通道、视图或派活…", commands: commands }));
 		}
 
 		function StageSection() {
@@ -9509,8 +10301,3453 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			return h(LivingStagePage);
 		}
 
+		const WorldSection = StageSection;
+
 		__test.LivingStagePage = LivingStagePage;
 		__test.StageSection = StageSection;
+		__test.WorldSection = WorldSection;
+
+		// ===== Memory Universe Data Layer =====
+		// 平台/星体元数据、艾宾浩斯强度映射、36 星演示星海（纯内存、零写盘）、
+		// 演示态零写守卫 guardMemDemo，以及按需懒加载的 useMemUniverse。
+
+		const MEM_PLATFORMS = {
+			bilibili: { key: "bilibili", label: "B站", sense: "视觉", dark: "#fb7299", light: "#e63e73" },
+			qq: { key: "qq", label: "QQ", sense: "文字", dark: "#22d3ee", light: "#0891b2" },
+			wechat: { key: "wechat", label: "微信", sense: "私语", dark: "#2ee59d", light: "#0f9d6c" },
+			douyin: { key: "douyin", label: "抖音", sense: "短视频", dark: "#a855f7", light: "#8b3fd9" },
+			esp32: { key: "esp32", label: "ESP32", sense: "声光", dark: "#f5b73b", light: "#d98e0b" },
+			misc: { key: "misc", label: "其他", sense: "其他", dark: "#94a3b8", light: "#64748b" },
+		};
+		const MEM_PLATFORM_KEYS = ["bilibili", "qq", "wechat", "douyin", "esp32"];
+		const MEM_KIND_LABEL = { topic: "话题", episode: "情景", fact: "事实", entity: "实体", dream: "梦境" };
+		const MEM_DREAM_KIND = { replay: "重放", extract: "提炼", reorganize: "整理", forget: "遗忘", narrate: "自述" };
+		const MEM_ALARM_STATE = {
+			pending: "等待中", fired: "已响待确认", missed: "错过巡更", done: "已完成", acked: "已确认",
+			cancelled: "已取消", canceled: "已取消", expired: "已过期", dismissed: "已忽略", closed: "已关闭",
+		};
+		const MEM_ALARM_TERMINAL = ["done", "acked", "cancelled", "canceled", "expired", "dismissed", "closed"];
+		const MEM_DEMO_NOTICE = "演示星海：仅预览，不写入真实记忆";
+		const MEM_DAY_MS = 86400000;
+
+		function memPlatform(raw) {
+			const key = galPlatformKey(raw);
+			return MEM_PLATFORMS[key] || MEM_PLATFORMS.misc;
+		}
+
+		// 艾宾浩斯强度：百分比与三档语义（≥85% 牢固 / 60–85% 渐淡 / <60% 衰退）
+		function memStrengthPct(strength) {
+			const n = Number(strength);
+			if (!Number.isFinite(n)) return 100;
+			return Math.round(clampNum(n * 100, 0, 100));
+		}
+
+		function memStrengthState(strength) {
+			const pct = memStrengthPct(strength);
+			return pct >= 85 ? "high" : pct >= 60 ? "mid" : "low";
+		}
+
+		// 保持率曲线 R(t) = S0 · 0.97^t（t 为天）
+		function memRetention(s0, days) {
+			const base = clampNum(s0 == null ? 1 : s0, 0, 1);
+			return base * Math.pow(0.97, Math.max(0, Number(days) || 0));
+		}
+
+		// 兼容数组 / {items} / 被展开成数字键的对象（后端 dream 带正文时会把数组展开）
+		function memNormalizeList(data) {
+			if (Array.isArray(data)) return data;
+			if (!data || typeof data !== "object") return [];
+			if (Array.isArray(data.items)) return data.items;
+			const out = [];
+			for (const key of Object.keys(data)) {
+				if (/^\d+$/.test(key) && data[key] && typeof data[key] === "object") out.push(data[key]);
+			}
+			return out;
+		}
+
+		function memAsArray(value) {
+			if (Array.isArray(value)) return value.map(String);
+			if (value === undefined || value === null || value === "") return [];
+			return [String(value)];
+		}
+
+		const memWeekdayOf = (day) => {
+			const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ""));
+			if (!m) return "";
+			const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+			return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][d.getDay()] || "";
+		};
+
+		const memDayShift = (now, back) => {
+			const d = new Date(now);
+			return localDayOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() - back, 12, 0, 0).getTime());
+		};
+
+		function memIsEditable(target) {
+			if (!target || typeof target !== "object") return false;
+			const tag = String(target.tagName || "").toUpperCase();
+			if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+			return !!target.isContentEditable;
+		}
+
+		// 演示态零写守卫：演示星海里的任何写操作都只给温和提示，绝不触达后端
+		function guardMemDemo(demo, fn) {
+			if (demo) return { ok: false, demo: true, notice: MEM_DEMO_NOTICE };
+			return typeof fn === "function" ? fn() : undefined;
+		}
+
+		// ── 36 星演示星海：与真实 /memory/v2 同形状，纯内存快照 ──────────────────
+		function memBuildDemo(now) {
+			const base = new Date(now);
+			const atOf = (back, hh, mm, idx) => {
+				const t = new Date(base.getFullYear(), base.getMonth(), base.getDate() - back, hh, mm, 0).getTime();
+				return back === 0 ? Math.min(t, now - (idx + 1) * 420000) : t;
+			};
+
+			const topics = [
+				{ id: "tp-sea", label: "看海计划", kw: ["海", "日出", "礁石"], epCount: 4 },
+				{ id: "tp-radio", label: "深夜电台", kw: ["电台", "晚风", "配乐"], epCount: 3 },
+				{ id: "tp-xiaozhi", label: "小智声光改造", kw: ["灯环", "呼吸灯", "律动"], epCount: 2 },
+				{ id: "tp-food", label: "美食探店", kw: ["火锅", "咖啡"], epCount: 2 },
+				{ id: "tp-anime", label: "动漫追番", kw: ["芙莉莲", "孤独摇滚"], epCount: 2 },
+				{ id: "tp-dream", label: "梦境碎片", kw: ["发光", "鱼"], epCount: 1 },
+				{ id: "tp-growth", label: "自我成长", kw: ["早睡", "手账"], epCount: 3 },
+			];
+
+			// [id, 几天前, 时, 分, 平台, 说话人, 摘要, 话题, 强度, 到期, 衰退, 显著度, 额外话题]
+			const rows = [
+				["ep-01", 0, 9, 12, "esp32", "主人", "清晨对小智说想去看海，让它查一查今天的潮汐", "tp-sea", 0.96, 0, 0, 0.8, ["tp-xiaozhi"]],
+				["ep-02", 0, 11, 40, "qq", "主人", "在 QQ 上约好周六去礁石滩看日出", "tp-sea", 0.92, 0, 0, 0.9, []],
+				["ep-03", 0, 21, 5, "bilibili", "夜航频道", "B站直播间放起海边主题的配乐，聊了会儿旧电影", "tp-radio", 0.81, 0, 0, 0.5, ["tp-sea"]],
+				["ep-04", 1, 23, 30, "wechat", "主人", "在微信里分享了深夜电台点播的《晚风》", "tp-radio", 0.74, 0, 0, 0.6, ["tp-growth"]],
+				["ep-05", 1, 19, 20, "douyin", "主人", "抖音刷到一家藏在巷子里的潮汕牛肉火锅", "tp-food", 0.66, 0, 0, 0.5, []],
+				["ep-06", 1, 14, 8, "esp32", "主人", "给小智换了呼吸灯：靠近时是蓝色，难过时变暗紫", "tp-xiaozhi", 0.88, 0, 0, 0.85, []],
+				["ep-07", 1, 10, 15, "qq", "阿强", "阿强问怎么让小智的灯光跟着音乐律动", "tp-xiaozhi", 0.58, 1, 1, 0.45, []],
+				["ep-08", 2, 22, 46, "bilibili", "主人", "追到《葬送的芙莉莲》第 22 话，感慨了很久", "tp-anime", 0.52, 1, 1, 0.7, ["tp-growth"]],
+				["ep-09", 2, 18, 30, "douyin", "主人", "刷到《孤独摇滚》的剪辑，想把主题曲做成唤醒铃", "tp-anime", 0.7, 0, 0, 0.6, ["tp-xiaozhi"]],
+				["ep-10", 2, 8, 55, "wechat", "主人", "对小肥鱼说最近总是睡不好，想早点睡", "tp-growth", 0.47, 1, 1, 0.75, []],
+				["ep-11", 6, 20, 10, "qq", "主人", "立下目标：每天写三行手账", "tp-growth", 0.41, 1, 1, 0.55, []],
+				["ep-12", 9, 13, 20, "douyin", "主人", "探店拿铁艺术咖啡馆，点了海盐焦糖拿铁", "tp-food", 0.38, 0, 1, 0.4, ["tp-dream"]],
+				["ep-13", 14, 23, 50, "esp32", "主人", "梦见自己变成一条会发光的鱼，游过整座城市", "tp-dream", 0.55, 0, 1, 0.65, []],
+				["ep-14", 21, 19, 5, "bilibili", "主人", "看了深夜电台主播的年度回顾，听哭了", "tp-radio", 0.33, 1, 1, 0.5, []],
+				["ep-15", 34, 16, 40, "wechat", "主人", "和朋友约定春天去看海，要带上相机", "tp-sea", 0.29, 1, 1, 0.6, []],
+				["ep-16", 64, 12, 0, "qq", "主人", "第一次对大肥鱼说：谢谢你一直陪我", "tp-growth", 0.22, 1, 1, 0.95, []],
+			];
+
+			const nodes = topics.map((t) => ({
+				id: t.id, kind: "topic", label: t.label, kw: t.kw, epCount: t.epCount, strength: 1, parent: null,
+			}));
+			const edges = [];
+			const episodes = [];
+			rows.forEach((r, idx) => {
+				const at = atOf(r[1], r[2], r[3], idx);
+				const ep = {
+					id: r[0], kind: "episode", label: r[6].slice(0, 36), summary: r[6], at: at, day: localDayOf(at),
+					platform: r[4], who: { name: r[5], kind: r[5] === "主人" ? "owner" : "group_member" },
+					salience: r[11], strength: r[8], due: !!r[9], decayed: !!r[10], topics: [r[7]].concat(r[12]),
+				};
+				episodes.push(ep);
+				nodes.push(ep);
+				for (const tid of ep.topics) edges.push({ from: ep.id, to: tid, kind: "topic" });
+			});
+
+			const facts = [
+				{ id: "fa-sunrise", kind: "fact", label: "主人喜欢看日出", conf: 0.92, disputed: false, epIds: ["ep-01", "ep-02"], strength: 1 },
+				{ id: "fa-night", kind: "fact", label: "主人常熬夜到零点后", conf: 0.64, disputed: true, epIds: ["ep-04", "ep-08", "ep-10"], strength: 1 },
+				{ id: "fa-hotpot", kind: "fact", label: "主人偏爱潮汕牛肉火锅", conf: 0.8, disputed: false, epIds: ["ep-05"], strength: 1 },
+				{ id: "fa-journal", kind: "fact", label: "主人想养成写手账的习惯", conf: 0.71, disputed: false, epIds: ["ep-11"], strength: 1 },
+				{ id: "fa-frieren", kind: "fact", label: "主人在追《葬送的芙莉莲》", conf: 0.86, disputed: false, epIds: ["ep-08", "ep-09"], strength: 1 },
+			];
+			const entities = [
+				{ id: "en-rock", kind: "entity", label: "礁石滩", epIds: ["ep-02", "ep-15"], strength: 1 },
+				{ id: "en-ring", kind: "entity", label: "小智灯环", epIds: ["ep-06", "ep-07"], strength: 1 },
+				{ id: "en-frieren", kind: "entity", label: "芙莉莲", epIds: ["ep-08", "ep-09"], strength: 1 },
+				{ id: "en-cafe", kind: "entity", label: "拿铁艺术咖啡馆", epIds: ["ep-12"], strength: 1 },
+			];
+			for (const f of facts) {
+				nodes.push(f);
+				for (const e of f.epIds) edges.push({ from: f.id, to: e, kind: "evidence" });
+			}
+			for (const en of entities) {
+				nodes.push(en);
+				for (const e of en.epIds) edges.push({ from: e, to: en.id, kind: "mentions" });
+			}
+			edges.push({ from: "fa-sunrise", to: "tp-sea", kind: "relates" });
+			edges.push({ from: "fa-frieren", to: "en-frieren", kind: "relates" });
+			edges.push({ from: "en-ring", to: "tp-xiaozhi", kind: "relates" });
+
+			const dreams = [
+				{ id: "dr-1", day: memDayShift(now, 0), at: atOf(0, 3, 10, 9), dreamKind: "replay", conf: 0.82, prov: ["ep-01", "ep-02"], topics: ["tp-sea", "tp-xiaozhi"],
+					text: "重放：礁石滩的日出把海面染成粉金色，小智在潮声里轻轻亮了一下。" },
+				{ id: "dr-2", day: memDayShift(now, 1), at: atOf(1, 3, 40, 0), dreamKind: "extract", conf: 0.74, prov: ["ep-04", "ep-08", "ep-10"], topics: ["tp-radio", "tp-growth"],
+					text: "提炼：失眠并不孤单，追番、电台与深夜的屏幕光连成了同一条夜路。" },
+				{ id: "dr-3", day: memDayShift(now, 2), at: atOf(2, 4, 5, 0), dreamKind: "reorganize", conf: 0.69, prov: ["ep-02", "ep-15"], topics: ["tp-sea"],
+					text: "整理：把三段看海的约定编成一条海岸线，终点是春天的那台相机。" },
+				{ id: "dr-4", day: memDayShift(now, 9), at: atOf(9, 3, 20, 0), dreamKind: "forget", conf: 0.58, prov: ["ep-12"], topics: ["tp-food", "tp-dream"],
+					text: "遗忘：咖啡馆的名字慢慢淡去，只留下海盐焦糖的那一点甜。" },
+			];
+			for (const d of dreams) {
+				nodes.push({
+					id: d.id, kind: "dream", label: d.text.slice(0, 36), text: d.text, dreamKind: d.dreamKind,
+					at: d.at, conf: d.conf, prov: d.prov, topics: d.topics, strength: 1,
+				});
+				for (const p of d.prov) edges.push({ from: d.id, to: p, kind: "dream-prov" });
+				for (const t of d.topics) edges.push({ from: d.id, to: t, kind: "topic" });
+			}
+			const topicLinks = [["tp-sea", "tp-radio"], ["tp-radio", "tp-dream"], ["tp-xiaozhi", "tp-radio"], ["tp-anime", "tp-growth"],
+				["tp-growth", "tp-dream"], ["tp-food", "tp-sea"], ["tp-anime", "tp-xiaozhi"]];
+			for (const pair of topicLinks) edges.push({ from: pair[0], to: pair[1], kind: "relates" });
+
+			const dayKeys = [memDayShift(now, 0), memDayShift(now, 1), memDayShift(now, 2)];
+			const mkStory = (day, title, threads, digest, open, line) => ({
+				v: 1, day: day, builtAt: now - 3600000, method: "demo", title: title, journalLine: line,
+				threads: threads.map((t, i) => ({ id: "th-" + day + "-" + i, title: t[0], bullets: t[1].map((b) => ({ text: b[0], epIds: b[1] })) })),
+				owner: { digest: digest }, open: open,
+			});
+			const stories = {};
+			stories[dayKeys[0]] = mkStory(dayKeys[0], "海风与晨光", [
+				["看海计划", [["清晨向小智提起想去看海，顺手查了潮汐", ["ep-01"]], ["在 QQ 上敲定周六去礁石滩看日出", ["ep-02"]]]],
+				["深夜电台", [["夜航频道放起海边主题的配乐，聊了会儿旧电影", ["ep-03"]]]],
+			], "今天的主人像一杯加了海盐的柠檬水，清爽，带着一点向往。", ["周六 5:40 的日出还没定闹钟", "要不要带那台旧相机？"], "看海的约定落了地，海风提前来了。");
+			stories[dayKeys[1]] = mkStory(dayKeys[1], "灯光与晚风", [
+				["小智声光改造", [["把呼吸灯改成靠近蓝、难过暗紫的情绪色", ["ep-06"]], ["阿强来问律动灯效的做法", ["ep-07"]]]],
+				["深夜电台", [["把《晚风》点给了电台，夜里反复听", ["ep-04"]]]],
+				["美食探店", [["刷到巷子里的潮汕牛肉火锅，记在心里", ["ep-05"]]]],
+			], "把对小智的喜欢，变成了一种灯光语言。", ["阿强想要律动灯效的教程"], "灯光有了心情，晚风点给了夜晚。");
+			stories[dayKeys[2]] = mkStory(dayKeys[2], "夜追与失眠", [
+				["动漫追番", [["追到芙莉莲第 22 话，感慨了很久", ["ep-08"]], ["想把《孤独摇滚》主题曲做成唤醒铃", ["ep-09"]]]],
+				["自我成长", [["清晨说起总睡不好，想早点睡", ["ep-10"]]]],
+			], "追番追到很晚，却在清晨说想早睡，这份矛盾很可爱。", ["把主题曲做成唤醒铃"], "夜追的番和清晨的早睡愿望撞在了一起。");
+
+			const journalLines = [
+				{ day: dayKeys[0], rev: 1, at: now - 1800000, storyId: "story-" + dayKeys[0], text: stories[dayKeys[0]].journalLine, hash: "dm0" },
+				{ day: dayKeys[1], rev: 2, at: now - 90000000, storyId: "story-" + dayKeys[1], text: stories[dayKeys[1]].journalLine, hash: "dm1" },
+				{ day: dayKeys[2], rev: 1, at: now - 176000000, storyId: "story-" + dayKeys[2], text: stories[dayKeys[2]].journalLine, hash: "dm2" },
+				{ day: memDayShift(now, 6), rev: 1, at: now - 6 * MEM_DAY_MS, storyId: "", text: "立下写手账的小目标，第一行写的是“谢谢今天”。", hash: "dm6" },
+				{ day: memDayShift(now, 9), rev: 3, at: now - 9 * MEM_DAY_MS, storyId: "", text: "海盐焦糖拿铁的甜，是这一周最确定的小幸福。", hash: "dm9" },
+			];
+
+			const timelineDays = [];
+			for (const key of dayKeys) {
+				const list = episodes.filter((e) => e.day === key).sort((a, b) => a.at - b.at);
+				if (!list.length) continue;
+				timelineDays.push({
+					day: key, title: stories[key] ? stories[key].title : key, count: list.length,
+					items: list.map((e) => ({ id: e.id, at: e.at, who: e.who, text: e.summary, scope: "private", storyThread: null, platform: e.platform })),
+				});
+			}
+
+			const review = episodes.filter((e) => ["ep-07", "ep-08", "ep-10", "ep-11", "ep-12", "ep-14", "ep-15", "ep-16"].includes(e.id)).map((e) => {
+				const age = Math.max(1, Math.round((now - e.at) / MEM_DAY_MS));
+				return {
+					id: e.id, strength: e.strength, hits: Math.max(1, Math.round(e.strength * 6)), lastHit: e.at,
+					stabilityDays: Math.max(1, Math.round(age * e.strength)), nextAt: e.due ? now - 2 * 3600000 : now + 2 * MEM_DAY_MS,
+					lapses: e.decayed ? Math.min(4, 1 + Math.floor(age / 20)) : 0, lastGrade: e.decayed ? 2 : 4, reviews: Math.max(1, Math.round(e.strength * 8)),
+					due: e.due, decayed: e.decayed, text: e.summary,
+				};
+			});
+
+			const alarms = [
+				{ id: "al-1", text: "周六 5:40 起床去看日出", state: "pending", dueAt: now + 2 * 3600000 + 600000, acks: 0 },
+				{ id: "al-2", text: "该睡觉了，今晚别再追番", state: "fired", dueAt: now - 22 * 60000, acks: 0 },
+				{ id: "al-3", text: "给小智的灯环充电", state: "missed", dueAt: now - 26 * 3600000, acks: 0 },
+			];
+
+			const prose = [
+				"# 昨夜的梦境手记",
+				"",
+				"> 海面在凌晨三点亮起来，像一整片被唤醒的星海。",
+				"",
+				"## 重放",
+				"- **礁石滩**的日出把海面染成粉金色",
+				"- 小智的灯环在潮声里轻轻亮了一下",
+				"",
+				"## 提炼",
+				"失眠并不孤单：追番、电台与深夜的屏幕光，连成了同一条*夜路*。",
+			].join("\n");
+
+			const self = {
+				owner: "主人是一位喜欢海、晚风与旧电影的夜行者；习惯把心事说给小智听，也在慢慢学着早点睡。",
+				self: "我是大肥鱼，住在主人的桌面和小智的灯环里。我记得潮汐的约定、深夜电台的晚风，也记得第一次被说“谢谢”的那天。",
+				narrative: "这一周，我们的故事从一个看海的约定开始：灯光学会了情绪，夜晚多了一首点给自己的歌。我想继续做那个在清晨提醒带伞、在深夜轻声说晚安的朋友。",
+				meta: {
+					version: 14, updatedAt: now - 5400000, lastSection: "self",
+					lastReason: "看海约定落地，补充了“清晨提醒”这一项自我认知", prov: ["ep-01", "ep-02", "ep-10"],
+				},
+				history: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ file: "me-v" + (14 - i) + ".md", at: now - (i * 2 + 1) * MEM_DAY_MS })),
+				wins: [
+					{ id: "wn-1", at: now - 3600000, source: "intent", ref: "ep-02", text: "帮主人约好了周六的日出", evidence: ["ep-02"] },
+					{ id: "wn-2", at: now - 86400000, source: "delivery", ref: "ep-06", text: "把呼吸灯的情绪色送到了小智", evidence: ["ep-06"] },
+					{ id: "wn-3", at: now - 2 * 86400000, source: "intent", ref: "ep-10", text: "记住了主人想早睡的心愿", evidence: ["ep-10"] },
+				],
+			};
+
+			return {
+				now: now,
+				galaxy: {
+					nodes: nodes, edges: edges, updatedAt: now,
+					stats: { totalNodes: nodes.length, totalEdges: edges.length, episodes: episodes.length, today: 3, due: review.filter((r) => r.due).length, alarms: 1, mode: "live" },
+				},
+				overview: {
+					mode: "live",
+					counts: { today: 3, total: episodes.length, due: review.filter((r) => r.due).length, alarms: 1, contacts: 3, groups: 1 },
+					lastStory: { day: dayKeys[0], builtAt: now - 3600000, threads: 2 }, lastConsolidate: null, errors: [],
+				},
+				timeline: { days: timelineDays, errors: [] },
+				stories: stories,
+				journal: { month: localMonthOf(now), lines: journalLines, errors: [] },
+				dream: Object.assign(dreams.map((d) => ({ id: d.id, day: d.day, kind: d.dreamKind, text: d.text, prov: d.prov, topics: d.topics, conf: d.conf })),
+					{ proseDay: dayKeys[1], prose: prose }),
+				self: self,
+				review: review,
+				alarms: alarms,
+				topics: topics,
+				facts: facts,
+				episodes: episodes,
+			};
+		}
+
+		const MEM_DEMO_UNIVERSE = memBuildDemo(Date.now());
+
+		// 演示态溯源：按同形状拼出原文 → 情景 → 故事 → 话题 / 事实 / 闹钟链
+		function memDemoEpisode(demo, id) {
+			const key = String(id || "");
+			const ep = demo.episodes.find((e) => e.id === key);
+			if (!ep) {
+				return { ep: null, raw: null, story: null, topics: [], facts: [], alarms: [], trace: [{ kind: "ep", id: key, status: "missing" }], errors: [] };
+			}
+			const story = demo.stories[ep.day] || null;
+			const topics = ep.topics.map((tid, i) => {
+				const t = demo.topics.find((x) => x.id === tid);
+				return { id: tid, name: t ? t.label : tid, score: Math.round((0.92 - i * 0.18) * 100) / 100, via: "kw" };
+			});
+			const facts = demo.facts.filter((f) => f.epIds.includes(key)).map((f) => ({
+				id: f.id, s: "主人", p: "·", o: f.label, status: f.disputed ? "disputed" : "active", conf: f.conf,
+			}));
+			const alarms = key === "ep-02" ? demo.alarms.filter((a) => a.id === "al-1") : key === "ep-10" ? demo.alarms.filter((a) => a.id === "al-2") : [];
+			const trace = [{ kind: "raw", id: "raw-" + key, status: "ok" }, { kind: "ep", id: key, status: "ok", at: ep.at }];
+			trace.push({ kind: "story", id: ep.day, status: story ? "ok" : "missing" });
+			for (const t of topics) trace.push({ kind: "topic", id: t.id, status: "ok" });
+			for (const f of facts) trace.push({ kind: "fact", id: f.id, status: "ok" });
+			for (const a of alarms) trace.push({ kind: "alarm", id: a.id, status: "ok" });
+			return {
+				ep: { id: key, at: ep.at, day: ep.day, who: ep.who, where: { platform: ep.platform, chat: "demo:" + ep.platform }, scope: "private", gist: ep.summary, quote: ep.summary, salience: ep.salience },
+				raw: { id: "raw-" + key, ep: key, at: ep.at, day: ep.day, platform: ep.platform, chat: "demo:" + ep.platform, scope: "private", who: ep.who, text: ep.summary, vis: { v: 2, cls: "owner", aud: ["owner"] } },
+				story: story, topics: topics, facts: facts, alarms: alarms, trace: trace, errors: [],
+			};
+		}
+
+		function memDemoView(demo, key) {
+			if (key === "galaxy") return demo.galaxy;
+			if (key === "overview") return demo.overview;
+			if (key === "timeline") return demo.timeline;
+			if (key === "journal") return demo.journal;
+			if (key === "dream") return demo.dream;
+			if (key === "self") return demo.self;
+			if (key === "review") return demo.review;
+			if (key === "alarms") return demo.alarms;
+			if (key.indexOf("story:") === 0) return demo.stories[key.slice(6)] || null;
+			return null;
+		}
+
+		// 缓存键 → 真实后端视图与参数
+		function memSpecOf(key) {
+			if (key === "timeline") return { view: "timeline", params: { limit: 120 } };
+			if (key === "journal") return { view: "journal", params: { month: localMonth(), lines: 40 } };
+			if (key === "dream") return { view: "dream", params: { limit: 30 } };
+			if (key === "review") return { view: "review", params: { state: "all" } };
+			if (key.indexOf("story:") === 0) return { view: "story", params: { day: key.slice(6) } };
+			return { view: key, params: {} };
+		}
+
+		const MEM_REASONS = {
+			"empty-text": "提醒内容不能为空", "layer-off": "闹钟层还没有开启", "not-found": "没有找到这条闹钟", "lock-busy": "系统正忙，请稍后重试",
+		};
+
+		async function memPost(path, body) {
+			try {
+				const r = await fetch(API + path, {
+					method: "POST", cache: "no-store", credentials: "same-origin",
+					headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}),
+				});
+				const text = await r.text();
+				let data = {};
+				try { data = text ? JSON.parse(text) : {}; } catch { data = { ok: false, error: r.status + " 非 JSON 响应" }; }
+				const ok = !!(r.ok && data.ok !== false);
+				return { ok: ok, data: data, error: ok ? "" : String(data.error || MEM_REASONS[data.reason] || data.reason || ("HTTP " + r.status)) };
+			} catch (e) {
+				return { ok: false, data: null, error: String((e && e.message) || e) };
+			}
+		}
+
+		// 记忆宇宙数据钩子：首屏只拉 galaxy + overview，其余随镜头懒加载；真实 ↔ 演示即时切换
+		function useMemUniverse() {
+			const [demo, setDemoState] = useState(false);
+			const [cache, setCache] = useState({});
+			const [trace, setTrace] = useState(null);
+			const cacheRef = useRef({});
+			const demoRef = useRef(false);
+			const aliveRef = useRef(true);
+			const traceRef = useRef(null);
+			demoRef.current = demo;
+			traceRef.current = trace;
+
+			useEffect(() => {
+				aliveRef.current = true;
+				return () => { aliveRef.current = false; };
+			}, []);
+
+			const put = useCallback((key, entry) => {
+				if (!aliveRef.current) return;
+				const next = Object.assign({}, cacheRef.current);
+				next[key] = entry;
+				cacheRef.current = next;
+				setCache(next);
+			}, []);
+
+			const load = useCallback(async (key) => {
+				const spec = memSpecOf(key);
+				put(key, { status: "loading" });
+				try {
+					const r = await memoryView(spec.view, spec.params);
+					put(key, { status: "ok", data: r.data });
+				} catch (e) {
+					put(key, { status: "error", error: String((e && e.message) || e) });
+				}
+			}, [put]);
+
+			const ensure = useCallback((keys) => {
+				if (demoRef.current) return;
+				for (const key of keys) {
+					if (!cacheRef.current[key]) load(key);
+				}
+			}, [load]);
+
+			const loadTrace = useCallback(async (id) => {
+				const target = String(id || "");
+				if (!target) return;
+				if (demoRef.current) {
+					setTrace({ id: target, status: "ok", data: memDemoEpisode(MEM_DEMO_UNIVERSE, target) });
+					return;
+				}
+				setTrace({ id: target, status: "loading" });
+				try {
+					const r = await memoryView("episode", { id: target });
+					if (aliveRef.current) setTrace({ id: target, status: "ok", data: r.data });
+				} catch (e) {
+					if (aliveRef.current) setTrace({ id: target, status: "error", error: String((e && e.message) || e) });
+				}
+			}, []);
+
+			const closeTrace = useCallback(() => setTrace(null), []);
+
+			const setDemo = useCallback((on) => {
+				demoRef.current = !!on;
+				setDemoState(!!on);
+				setTrace(null);
+			}, []);
+
+			const refresh = useCallback(() => {
+				if (!demoRef.current) {
+					for (const key of Object.keys(cacheRef.current)) load(key);
+				}
+				const cur = traceRef.current;
+				if (cur && cur.id) loadTrace(cur.id);
+			}, [load, loadTrace]);
+
+			// 写操作：演示星海里一律被 guardMemDemo 拦下，真实态成功后重拉受影响视图
+			const act = useCallback((kind, payload) => guardMemDemo(demoRef.current, async () => {
+				const res = kind === "alarm"
+					? await memPost("/memory/alarm", payload)
+					: await memPost("/memory/review/touch", payload);
+				if (res.ok) {
+					for (const key of kind === "alarm" ? ["alarms", "overview"] : ["review", "galaxy", "overview"]) {
+						if (cacheRef.current[key]) load(key);
+					}
+				}
+				return res;
+			}), [load]);
+
+			const get = (key) => (demo ? { status: "ok", data: memDemoView(MEM_DEMO_UNIVERSE, key) } : cache[key]);
+			const galaxy = get("galaxy");
+			const gdata = galaxy && galaxy.status === "ok" && galaxy.data ? galaxy.data : null;
+			const nodes = gdata && Array.isArray(gdata.nodes) ? gdata.nodes : [];
+			const edges = gdata && Array.isArray(gdata.edges) ? gdata.edges : [];
+
+			return {
+				demo: demo,
+				setDemo: setDemo,
+				get: get,
+				ensure: ensure,
+				refresh: refresh,
+				reload: load,
+				act: act,
+				trace: trace,
+				openTrace: loadTrace,
+				closeTrace: closeTrace,
+				galaxy: galaxy,
+				nodes: nodes,
+				edges: edges,
+				stats: gdata && gdata.stats ? gdata.stats : null,
+				suggestDemo: !demo && !!gdata && nodes.length < 3,
+				graphKey: (demo ? "demo:" : "live:") + (gdata ? Number(gdata.updatedAt || 0) + ":" + nodes.length + ":" + edges.length : "none"),
+			};
+		}
+
+		__test.MEM_DEMO_UNIVERSE = MEM_DEMO_UNIVERSE;
+		__test.guardMemDemo = guardMemDemo;
+		__test.memStrengthPct = memStrengthPct;
+		__test.memStrengthState = memStrengthState;
+		__test.memRetention = memRetention;
+		__test.memNormalizeList = memNormalizeList;
+		__test.memDemoEpisode = memDemoEpisode;
+		__test.memBuildDemo = memBuildDemo;
+
+		// ===== Galaxy Physics (记忆星海 · 纯数学内核) =====
+		// 零 DOM、零 Math.random（全部走确定性哈希种子），整段可在 Node 里单测。
+		// 世界坐标以 (0,0) 为星海中心；速度 Verlet 积分 + 80px 空间网格斥力（无 O(N²) 全对遍历）。
+
+		const GAL_FIELDS = [
+			{ id: "constellation", label: "星座凝聚", tip: "沿关联边的弹簧牵引加上温和的中心引力，同一话题的记忆自然抱团成星座。" },
+			{ id: "platforms", label: "五感星域", tip: "五个平台各自拥有一口引力井，情景记忆按来源落入对应星域。" },
+			{ id: "spiral", label: "时光螺旋", tip: "阿基米德螺线：最新的记忆在核心，越久远越向外盘旋；同心光环标出 1 / 7 / 30 天。" },
+			{ id: "ebbinghaus", label: "遗忘潮汐", tip: "按艾宾浩斯保持率分层：牢固的记忆亮在中心，衰退或到期的漂向外缘琥珀与珊瑚色暮光带。" },
+		];
+
+		const GAL_PLATFORM_ORDER = ["bilibili", "qq", "wechat", "douyin", "esp32"];
+		const GAL_EDGE_LEN = { parent: 122, topic: 96, "dream-prov": 128, evidence: 84, mentions: 88, relates: 108 };
+		const GAL_DEFAULT_EDGE_LEN = 100;
+		const GAL_DAY_MS = 86400000;
+		const GAL_REPEL_CELL = 80;
+		const GAL_ALPHA_MIN = 0.0025;
+		const GAL_ALPHA_TAU = 0.8;
+		const GAL_MORPH_SEC = 0.9;
+		const GAL_WELL_RADIUS = 300;
+		const GAL_K = { spring: 7.5, field: 15, center: 0.3, repel: 3400, damp: 5.6, vmax: 900 };
+		const GAL_ZOOM_MIN = 0.35;
+		const GAL_ZOOM_MAX = 3.2;
+
+		function galHash(input) {
+			let acc = 2166136261;
+			const s = String(input);
+			for (let i = 0; i < s.length; i++) {
+				acc ^= s.charCodeAt(i);
+				acc = Math.imul(acc, 16777619);
+			}
+			return acc >>> 0;
+		}
+
+		// 0..1 的确定性伪随机：同一 (seed, salt) 永远同一结果
+		function galUnit(seed, salt) {
+			let t = (galHash(String(seed) + "|" + String(salt || 0)) + 0x6d2b79f5) >>> 0;
+			t = Math.imul(t ^ (t >>> 15), t | 1);
+			t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+			return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+		}
+
+		function galFieldId(field) {
+			const raw = field && typeof field === "object" ? field.id : field;
+			for (const f of GAL_FIELDS) if (f.id === raw) return f.id;
+			return "constellation";
+		}
+
+		function galPlatformKey(raw) {
+			const s = String(raw == null ? "" : raw).trim().toLowerCase();
+			if (!s) return "";
+			if (s === "bilibili" || s === "bili" || s === "b站" || s === "bz") return "bilibili";
+			if (s === "qq" || s === "napcat") return "qq";
+			if (s === "wechat" || s === "weixin" || s === "wx" || s === "微信") return "wechat";
+			if (s === "douyin" || s === "dy" || s === "tiktok" || s === "抖音") return "douyin";
+			if (s === "esp32" || s === "xiaozhi" || s === "小智" || s === "voice" || s === "esp") return "esp32";
+			return "";
+		}
+
+		function galNodeRadius(n) {
+			const kind = n && n.kind;
+			if (kind === "topic") {
+				const ep = Math.max(0, Number(n.epCount) || 0);
+				return Math.round(clampNum(15 + Math.sqrt(ep) * 3, 15, 30) * 10) / 10;
+			}
+			if (kind === "episode") {
+				const sal = n.salience == null ? 0.5 : clampNum(n.salience, 0, 1);
+				return Math.round((5.5 + sal * 3.5) * 10) / 10;
+			}
+			if (kind === "fact") return 8.5;
+			if (kind === "entity") return 8;
+			if (kind === "dream") return 11;
+			return 6;
+		}
+
+		function galNodeMass(kind) {
+			return kind === "topic" ? 3.2 : kind === "dream" ? 1.6 : kind === "fact" || kind === "entity" ? 1.3 : 1;
+		}
+
+		// 保持率 → 艾宾浩斯半径：strength 越高越靠近中心，到期/衰退再往外推一截
+		function galRetentionRadius(strength, due) {
+			const s = clampNum(strength == null ? 1 : strength, 0, 1);
+			return 96 + 360 * Math.pow(1 - s, 0.85) + (due ? 34 : 0);
+		}
+
+		function galPlatformWells() {
+			const out = {};
+			for (let i = 0; i < GAL_PLATFORM_ORDER.length; i++) {
+				const angle = -Math.PI / 2 + (i * Math.PI * 2) / GAL_PLATFORM_ORDER.length;
+				out[GAL_PLATFORM_ORDER[i]] = {
+					key: GAL_PLATFORM_ORDER[i],
+					angle: angle,
+					x: Math.round(Math.cos(angle) * GAL_WELL_RADIUS * 10) / 10,
+					y: Math.round(Math.sin(angle) * GAL_WELL_RADIUS * 10) / 10,
+				};
+			}
+			return out;
+		}
+
+		// 时光螺旋的年龄 → 极坐标（对数年龄，近期记忆舒展、远古记忆收敛）
+		function galSpiralPoint(ageDays, maxAge) {
+			const t = clampNum(Math.log1p(Math.max(0, ageDays)) / Math.log1p(Math.max(1, maxAge)), 0, 1);
+			const r = 46 + 330 * t;
+			const theta = -Math.PI / 2 + Math.PI * 2 * 2.4 * t;
+			return { r: r, theta: theta, x: Math.cos(theta) * r, y: Math.sin(theta) * r };
+		}
+
+		function galSmooth(t) {
+			const k = clampNum(t, 0, 1);
+			return k * k * (3 - 2 * k);
+		}
+
+		function galEdgeLen(kind) {
+			const v = GAL_EDGE_LEN[String(kind)];
+			return v == null ? GAL_DEFAULT_EDGE_LEN : v;
+		}
+
+		// 每个星体的目标位置/半径与引力强度（切换引力场时重算）
+		function galComputeTargets(sim) {
+			const nodes = sim.nodes;
+			const field = sim.field;
+			const now = sim.now;
+			sim.radial = field === "ebbinghaus";
+			sim.maxAge = 7;
+
+			if (field === "platforms") {
+				const wells = galPlatformWells();
+				for (const n of nodes) {
+					const w = n.plat ? wells[n.plat] : null;
+					const a = galUnit(n.id, "pa") * Math.PI * 2;
+					if (n.kind === "episode" && w) {
+						const rad = 14 + galUnit(n.id, "pr") * 34;
+						n.tx = w.x + Math.cos(a) * rad;
+						n.ty = w.y + Math.sin(a) * rad;
+						n.kf = 1.25;
+					} else if (n.kind === "topic") {
+						const ang = -Math.PI / 2 + ((n.tidx || 0) / Math.max(1, sim.topicCount)) * Math.PI * 2;
+						n.tx = Math.cos(ang) * 64;
+						n.ty = Math.sin(ang) * 64;
+						n.kf = 1;
+					} else if (w) {
+						n.tx = w.x * 0.52 + Math.cos(a) * 18;
+						n.ty = w.y * 0.52 + Math.sin(a) * 18;
+						n.kf = 0.7;
+					} else {
+						n.tx = Math.cos(a) * 140;
+						n.ty = Math.sin(a) * 140;
+						n.kf = 0.5;
+					}
+				}
+				return;
+			}
+
+			if (field === "spiral") {
+				let maxAge = 7;
+				for (const n of nodes) {
+					n.age = Number(n.at) > 0 ? Math.max(0, (now - Number(n.at)) / GAL_DAY_MS) : -1;
+					if (n.age > maxAge) maxAge = n.age;
+				}
+				sim.maxAge = maxAge;
+				for (const n of nodes) {
+					if (n.age >= 0) {
+						const p = galSpiralPoint(n.age, maxAge);
+						n.tx = p.x;
+						n.ty = p.y;
+						n.kf = 1.3;
+					}
+				}
+				for (const n of nodes) {
+					if (n.age >= 0) continue;
+					let sx = 0;
+					let sy = 0;
+					let cnt = 0;
+					for (const j of sim.adj[n.idx]) {
+						const m = nodes[j];
+						if (m.age >= 0) { sx += m.tx; sy += m.ty; cnt++; }
+					}
+					if (cnt) {
+						n.tx = (sx / cnt) * 0.8;
+						n.ty = (sy / cnt) * 0.8;
+					} else {
+						const a = galUnit(n.id, "sa") * Math.PI * 2;
+						n.tx = Math.cos(a) * 34;
+						n.ty = Math.sin(a) * 34;
+					}
+					n.kf = n.kind === "topic" ? 1.1 : 0.8;
+				}
+				return;
+			}
+
+			if (field === "ebbinghaus") {
+				for (const n of nodes) {
+					if (n.kind === "episode") {
+						n.rt = galRetentionRadius(n.strength, !!(n.due || n.decayed));
+						n.kf = 1.15;
+					} else {
+						n.rt = n.kind === "topic" ? 54 : n.kind === "dream" ? 186 : 128;
+						n.kf = n.kind === "topic" ? 1.1 : 0.7;
+					}
+					const a = galUnit(n.id, "ea") * Math.PI * 2;
+					n.tx = Math.cos(a) * n.rt;
+					n.ty = Math.sin(a) * n.rt;
+				}
+				return;
+			}
+
+			for (const n of nodes) {
+				n.tx = 0;
+				n.ty = 0;
+				n.kf = n.kind === "topic" ? 0.09 : 0.05;
+			}
+		}
+
+		// 新建星海：星体、边、引力场；opts.prev 复用旧模拟的位置（刷新数据不重洗牌）
+		function createGalaxySim(nodes, edges, field, opts) {
+			const o = opts || {};
+			const now = Number.isFinite(Number(o.now)) ? Number(o.now) : Date.now();
+			const prev = o.prev && o.prev.index ? o.prev : null;
+			const list = [];
+			const index = new Map();
+
+			for (const src of Array.isArray(nodes) ? nodes : []) {
+				if (!src || src.id == null || src.id === "") continue;
+				const id = String(src.id);
+				if (index.has(id)) continue;
+				const n = Object.assign({}, src);
+				n.id = id;
+				n.kind = String(src.kind || "episode");
+				n.idx = list.length;
+				n.label = String(src.label == null ? id : src.label);
+				n.r = galNodeRadius(n);
+				n.m = galNodeMass(n.kind);
+				n.plat = galPlatformKey(src.platform);
+				n.vx = 0;
+				n.vy = 0;
+				n.ax = 0;
+				n.ay = 0;
+				n.nax = 0;
+				n.nay = 0;
+				n.fx = null;
+				n.fy = null;
+				n.tx = 0;
+				n.ty = 0;
+				n.ox = 0;
+				n.oy = 0;
+				n.kf = 0.5;
+				n.rt = 0;
+				n.age = -1;
+				index.set(id, n);
+				list.push(n);
+			}
+
+			const links = [];
+			const adj = list.map(() => []);
+			const seenLink = new Set();
+			for (const e of Array.isArray(edges) ? edges : []) {
+				if (!e || e.from == null || e.to == null) continue;
+				const a = index.get(String(e.from));
+				const b = index.get(String(e.to));
+				if (!a || !b || a === b) continue;
+				const kind = String(e.kind || "relates");
+				const key = a.idx + ">" + b.idx + ">" + kind;
+				if (seenLink.has(key)) continue;
+				seenLink.add(key);
+				links.push({ a: a.idx, b: b.idx, kind: kind, len: galEdgeLen(kind) });
+				adj[a.idx].push(b.idx);
+				adj[b.idx].push(a.idx);
+			}
+
+			// 非情景节点的来源平台：取其证据情景的平台
+			for (const n of list) {
+				if (n.plat) continue;
+				const refs = [].concat(Array.isArray(n.epIds) ? n.epIds : [], Array.isArray(n.prov) ? n.prov : []);
+				for (const ref of refs) {
+					const m = index.get(String(ref));
+					if (m && m.plat) { n.plat = m.plat; break; }
+				}
+				if (!n.plat) {
+					for (const j of adj[n.idx]) {
+						if (list[j].plat && list[j].kind === "episode") { n.plat = list[j].plat; break; }
+					}
+				}
+			}
+
+			// 初始布局：话题在环上，其余围着所属话题（确定性、可复现）
+			const topics = list.filter((n) => n.kind === "topic");
+			topics.forEach((n, i) => { n.tidx = i; });
+			const topicCount = topics.length;
+			for (const n of list) {
+				const old = prev ? prev.index.get(n.id) : null;
+				if (old && Number.isFinite(old.x) && Number.isFinite(old.y)) {
+					n.x = old.x;
+					n.y = old.y;
+					n.vx = old.vx || 0;
+					n.vy = old.vy || 0;
+					continue;
+				}
+				if (n.kind === "topic") {
+					const a = -Math.PI / 2 + (n.tidx / Math.max(1, topicCount)) * Math.PI * 2 + (galUnit(n.id, "j") - 0.5) * 0.3;
+					const r = 190 + galUnit(n.id, "r") * 50;
+					n.x = Math.cos(a) * r;
+					n.y = Math.sin(a) * r;
+				}
+			}
+			for (const n of list) {
+				if (Number.isFinite(n.x)) continue;
+				let anchor = null;
+				for (const j of adj[n.idx]) {
+					if (list[j].kind === "topic" && Number.isFinite(list[j].x)) { anchor = list[j]; break; }
+				}
+				if (!anchor) {
+					for (const j of adj[n.idx]) {
+						if (Number.isFinite(list[j].x)) { anchor = list[j]; break; }
+					}
+				}
+				const a = galUnit(n.id, "ia") * Math.PI * 2;
+				if (anchor) {
+					const d = 56 + galUnit(n.id, "id") * 70;
+					n.x = anchor.x + Math.cos(a) * d;
+					n.y = anchor.y + Math.sin(a) * d;
+				} else {
+					const d = 280 + galUnit(n.id, "id") * 90;
+					n.x = Math.cos(a) * d;
+					n.y = Math.sin(a) * d;
+				}
+			}
+
+			const sim = {
+				nodes: list,
+				index: index,
+				links: links,
+				adj: adj,
+				field: galFieldId(field),
+				now: now,
+				alpha: 1,
+				asleep: false,
+				morphT: 1,
+				time: 0,
+				topicCount: topicCount,
+				radial: false,
+				maxAge: 7,
+				version: 1,
+			};
+			galComputeTargets(sim);
+			if (list.length === 0) sim.asleep = true;
+			return sim;
+		}
+
+		function galReheat(sim, alpha) {
+			if (!sim) return sim;
+			sim.alpha = Math.max(sim.alpha || 0, clampNum(alpha == null ? 0.4 : alpha, 0.05, 1));
+			sim.asleep = false;
+			return sim;
+		}
+
+		// 切换引力场：每颗星以「当前位置」为起点，沿缓动曲线在 900ms 内滑向新家园
+		function setGalaxyField(sim, field) {
+			if (!sim || !Array.isArray(sim.nodes)) return sim;
+			const id = galFieldId(field);
+			if (id === sim.field) return galReheat(sim, 0.25);
+			sim.field = id;
+			for (const n of sim.nodes) {
+				n.ox = n.x;
+				n.oy = n.y;
+			}
+			galComputeTargets(sim);
+			sim.morphT = 0;
+			sim.alpha = 1;
+			sim.asleep = false;
+			sim.version = (sim.version || 0) + 1;
+			return sim;
+		}
+
+		function galAccumulate(sim, scale) {
+			const nodes = sim.nodes;
+			const K = GAL_K;
+			const springScale = sim.field === "constellation" ? 1 : sim.field === "platforms" ? 0.45 : 0.22;
+			const ease = galSmooth(sim.morphT);
+			for (const n of nodes) {
+				n.nax = 0;
+				n.nay = 0;
+			}
+
+			// 空间网格斥力：只比较相邻 3×3 格
+			const grid = new Map();
+			for (const n of nodes) {
+				const key = (Math.floor(n.x / GAL_REPEL_CELL) + 512) * 1024 + (Math.floor(n.y / GAL_REPEL_CELL) + 512);
+				const bucket = grid.get(key);
+				if (bucket) bucket.push(n.idx);
+				else grid.set(key, [n.idx]);
+			}
+			for (const a of nodes) {
+				const cx = Math.floor(a.x / GAL_REPEL_CELL) + 512;
+				const cy = Math.floor(a.y / GAL_REPEL_CELL) + 512;
+				for (let gx = -1; gx <= 1; gx++) {
+					for (let gy = -1; gy <= 1; gy++) {
+						const bucket = grid.get((cx + gx) * 1024 + (cy + gy));
+						if (!bucket) continue;
+						for (const j of bucket) {
+							if (j <= a.idx) continue;
+							const b = nodes[j];
+							let dx = b.x - a.x;
+							let dy = b.y - a.y;
+							const reach = Math.min(GAL_REPEL_CELL, 28 + (a.r + b.r) * 1.2);
+							let d2 = dx * dx + dy * dy;
+							if (d2 >= reach * reach) continue;
+							if (d2 < 0.0001) {
+								const ang = galUnit(a.id + b.id, "nudge") * Math.PI * 2;
+								dx = Math.cos(ang) * 0.1;
+								dy = Math.sin(ang) * 0.1;
+								d2 = 0.01;
+							}
+							const d = Math.sqrt(d2);
+							const fall = 1 - d / reach;
+							const push = K.repel * fall * fall * scale;
+							const fx = (dx / d) * push;
+							const fy = (dy / d) * push;
+							a.nax -= fx / a.m;
+							a.nay -= fy / a.m;
+							b.nax += fx / b.m;
+							b.nay += fy / b.m;
+						}
+					}
+				}
+			}
+
+			for (const lk of sim.links) {
+				const a = nodes[lk.a];
+				const b = nodes[lk.b];
+				const dx = b.x - a.x;
+				const dy = b.y - a.y;
+				const d = Math.sqrt(dx * dx + dy * dy);
+				if (d < 0.01) continue;
+				const f = K.spring * springScale * scale * (d - lk.len);
+				const fx = (dx / d) * f;
+				const fy = (dy / d) * f;
+				a.nax += fx / a.m;
+				a.nay += fy / a.m;
+				b.nax -= fx / b.m;
+				b.nay -= fy / b.m;
+			}
+
+			for (const n of nodes) {
+				let tx = n.tx;
+				let ty = n.ty;
+				if (sim.radial) {
+					const dist = Math.sqrt(n.x * n.x + n.y * n.y);
+					const ang = dist > 1 ? Math.atan2(n.y, n.x) : galUnit(n.id, "ea") * Math.PI * 2;
+					tx = Math.cos(ang) * n.rt;
+					ty = Math.sin(ang) * n.rt;
+				}
+				const ex = n.ox + (tx - n.ox) * ease;
+				const ey = n.oy + (ty - n.oy) * ease;
+				const kf = n.kf * K.field * scale;
+				n.nax += (kf * (ex - n.x)) / n.m - K.center * n.x * scale / n.m;
+				n.nay += (kf * (ey - n.y)) / n.m - K.center * n.y * scale / n.m;
+			}
+		}
+
+		// 速度 Verlet 一步；alpha 自然冷却，静止后进入睡眠（stepGalaxySim 立即返回）
+		function stepGalaxySim(sim, dt) {
+			if (!sim || !Array.isArray(sim.nodes)) return { moved: false, asleep: true, alpha: 0, maxSpeed: 0 };
+			if (sim.asleep) return { moved: false, asleep: true, alpha: sim.alpha, maxSpeed: 0 };
+			let step = Number(dt);
+			if (!(step > 0)) step = 1 / 60;
+			step = Math.min(step, 1 / 20);
+			const nodes = sim.nodes;
+			const K = GAL_K;
+			const half = 0.5 * step * step;
+
+			for (const n of nodes) {
+				if (n.fx != null && n.fy != null) {
+					n.x = n.fx;
+					n.y = n.fy;
+					n.vx = 0;
+					n.vy = 0;
+					continue;
+				}
+				n.x += n.vx * step + n.ax * half;
+				n.y += n.vy * step + n.ay * half;
+				if (n.x > 20000) n.x = 20000;
+				else if (n.x < -20000) n.x = -20000;
+				if (n.y > 20000) n.y = 20000;
+				else if (n.y < -20000) n.y = -20000;
+			}
+			sim.time += step;
+			if (sim.morphT < 1) sim.morphT = Math.min(1, sim.morphT + step / GAL_MORPH_SEC);
+
+			galAccumulate(sim, 0.25 + 0.75 * sim.alpha);
+
+			// 冷却末段加大摩擦，睡眠前缓缓收住，不出现突兀的急停
+			const damp = Math.exp(-K.damp * (1 + 5 * (1 - Math.min(1, sim.alpha * 8))) * step);
+			let maxSpeed = 0;
+			for (const n of nodes) {
+				if (n.fx != null && n.fy != null) {
+					n.ax = 0;
+					n.ay = 0;
+					continue;
+				}
+				n.vx += 0.5 * (n.ax + n.nax) * step;
+				n.vy += 0.5 * (n.ay + n.nay) * step;
+				n.ax = n.nax;
+				n.ay = n.nay;
+				n.vx *= damp;
+				n.vy *= damp;
+				const sp = Math.sqrt(n.vx * n.vx + n.vy * n.vy);
+				if (sp > K.vmax) {
+					n.vx *= K.vmax / sp;
+					n.vy *= K.vmax / sp;
+				}
+				if (sp > maxSpeed) maxSpeed = sp;
+			}
+
+			sim.alpha *= Math.exp(-step / GAL_ALPHA_TAU);
+			if (sim.morphT >= 1 && (sim.alpha < GAL_ALPHA_MIN || (sim.alpha < 0.03 && maxSpeed < 6))) {
+				sim.asleep = true;
+				sim.alpha = 0;
+				for (const n of nodes) {
+					n.vx = 0;
+					n.vy = 0;
+				}
+			}
+			return { moved: true, asleep: sim.asleep, alpha: sim.alpha, maxSpeed: maxSpeed };
+		}
+
+		// 同步预演到静止（SVG 降级与单测用）；返回步数
+		function galSettle(sim, maxSteps, dt) {
+			const limit = Math.max(1, Math.floor(Number(maxSteps) || 420));
+			const step = Number(dt) > 0 ? Number(dt) : 1 / 60;
+			let n = 0;
+			while (n < limit && sim && !sim.asleep) {
+				stepGalaxySim(sim, step);
+				n++;
+			}
+			return n;
+		}
+
+		// 临界阻尼飞行镜头（SmoothDamp 闭式近似：任意 dt 稳定、无过冲）
+		function stepCamera(cam, target, dt) {
+			if (!cam) return cam;
+			const tg = target || cam;
+			const step = clampNum(dt, 0, 0.1);
+			const omega = 8.6;
+			if (step <= 0) return cam;
+			const keys = [["x", "vx"], ["y", "vy"], ["zoom", "vz"]];
+			const decay = 1 / (1 + omega * step + 0.48 * omega * omega * step * step + 0.235 * omega * omega * omega * step * step * step);
+			for (const pair of keys) {
+				const k = pair[0];
+				const v = pair[1];
+				const goal = k === "zoom" ? clampNum(tg[k], GAL_ZOOM_MIN, GAL_ZOOM_MAX) : Number(tg[k]) || 0;
+				const vel = Number(cam[v]) || 0;
+				const change = (Number(cam[k]) || 0) - goal;
+				const temp = (vel + omega * change) * step;
+				cam[v] = (vel - omega * temp) * decay;
+				cam[k] = goal + (change + temp) * decay;
+			}
+			cam.zoom = clampNum(cam.zoom, GAL_ZOOM_MIN, GAL_ZOOM_MAX);
+			return cam;
+		}
+
+		function galCameraSettled(cam, target) {
+			if (!cam || !target) return true;
+			return Math.abs(cam.x - target.x) < 0.25 && Math.abs(cam.y - target.y) < 0.25
+				&& Math.abs(cam.zoom - clampNum(target.zoom, GAL_ZOOM_MIN, GAL_ZOOM_MAX)) < 0.002
+				&& Math.abs(cam.vx || 0) < 0.5 && Math.abs(cam.vy || 0) < 0.5 && Math.abs(cam.vz || 0) < 0.01;
+		}
+
+		function galToWorld(cam, vw, vh, sx, sy) {
+			return { x: cam.x + (sx - vw / 2) / cam.zoom, y: cam.y + (sy - vh / 2) / cam.zoom };
+		}
+
+		function galToScreen(cam, vw, vh, wx, wy) {
+			return { x: (wx - cam.x) * cam.zoom + vw / 2, y: (wy - cam.y) * cam.zoom + vh / 2 };
+		}
+
+		// 取景：把全体星体框进视口
+		function galFitCamera(sim, vw, vh, pad) {
+			const nodes = sim && sim.nodes ? sim.nodes : [];
+			if (!nodes.length) return { x: 0, y: 0, zoom: 1 };
+			let x0 = Infinity;
+			let y0 = Infinity;
+			let x1 = -Infinity;
+			let y1 = -Infinity;
+			for (const n of nodes) {
+				if (n.x - n.r < x0) x0 = n.x - n.r;
+				if (n.x + n.r > x1) x1 = n.x + n.r;
+				if (n.y - n.r < y0) y0 = n.y - n.r;
+				if (n.y + n.r > y1) y1 = n.y + n.r;
+			}
+			const p = pad == null ? 80 : pad;
+			const bw = Math.max(80, x1 - x0);
+			const bh = Math.max(80, y1 - y0);
+			const z = Math.min((Math.max(120, vw) - p * 2) / bw, (Math.max(120, vh) - p * 2) / bh);
+			return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, zoom: clampNum(z, GAL_ZOOM_MIN, 1.35) };
+		}
+
+		// 点击飞行：让星体落在视口左侧 38%（窄屏则居上，给底部检视面板让位）
+		function galFlyTarget(node, vw, vh, zoom) {
+			const z = clampNum(zoom, GAL_ZOOM_MIN, GAL_ZOOM_MAX);
+			const wide = vw >= 760;
+			const ax = wide ? 0.38 : 0.5;
+			const ay = wide ? 0.5 : 0.34;
+			return { x: node.x - (vw * ax - vw / 2) / z, y: node.y - (vh * ay - vh / 2) / z, zoom: z };
+		}
+
+		// 命中检测：世界坐标 + 当前缩放，保证屏幕上至少 10px 的可点区域
+		function hitTestGalaxyNode(sim, worldX, worldY, zoom) {
+			if (!sim || !Array.isArray(sim.nodes)) return null;
+			const z = clampNum(zoom == null ? 1 : zoom, GAL_ZOOM_MIN, GAL_ZOOM_MAX);
+			let best = null;
+			let bestScore = Infinity;
+			for (const n of sim.nodes) {
+				const reach = Math.max(n.r + 3, 10 / z);
+				const dx = n.x - worldX;
+				const dy = n.y - worldY;
+				const d = Math.sqrt(dx * dx + dy * dy);
+				if (d > reach) continue;
+				const score = d - n.r * 0.35 + (n.kind === "topic" ? 4 : 0);
+				if (score < bestScore) {
+					bestScore = score;
+					best = n;
+				}
+			}
+			return best;
+		}
+
+		function galNeighborIds(sim, id) {
+			const n = sim && sim.index ? sim.index.get(String(id)) : null;
+			if (!n) return [];
+			const out = [];
+			for (const j of sim.adj[n.idx]) out.push(sim.nodes[j].id);
+			return out;
+		}
+
+		// 溯源目标：直接邻居 ∪ 声明的 prov / epIds / topics（仅限星海中真实存在的星体）
+		function galProvenanceTargets(sim, id) {
+			const n = sim && sim.index ? sim.index.get(String(id)) : null;
+			if (!n) return [];
+			const seen = new Set();
+			const out = [];
+			const add = (raw) => {
+				const key = String(raw);
+				if (key === n.id || seen.has(key) || !sim.index.has(key)) return;
+				seen.add(key);
+				out.push(key);
+			};
+			for (const j of sim.adj[n.idx]) add(sim.nodes[j].id);
+			for (const field of ["prov", "epIds", "topics"]) {
+				if (Array.isArray(n[field])) n[field].forEach(add);
+			}
+			return out;
+		}
+
+		// 边的二次贝塞尔控制点（偏移方向由端点哈希决定，稳定不抖动）
+		function galEdgeControl(ax, ay, bx, by, seed) {
+			const mx = (ax + bx) / 2;
+			const my = (ay + by) / 2;
+			const dx = bx - ax;
+			const dy = by - ay;
+			const len = Math.sqrt(dx * dx + dy * dy) || 1;
+			const sign = galUnit(seed == null ? "e" : seed, "bend") > 0.5 ? 1 : -1;
+			const bend = len * 0.16 * sign;
+			return { x: mx - (dy / len) * bend, y: my + (dx / len) * bend };
+		}
+
+		function galBezierPoint(ax, ay, cx, cy, bx, by, t) {
+			const u = 1 - t;
+			return { x: u * u * ax + 2 * u * t * cx + t * t * bx, y: u * u * ay + 2 * u * t * cy + t * t * by };
+		}
+
+		// 当前引力场的背景导引几何（画布与 SVG 降级共用）
+		function galFieldGuides(sim) {
+			const field = sim ? sim.field : "constellation";
+			if (field === "platforms") {
+				const wells = galPlatformWells();
+				return { field: field, wells: GAL_PLATFORM_ORDER.map((k) => Object.assign({ r: 148 }, wells[k])), rings: [] };
+			}
+			if (field === "spiral") {
+				const maxAge = sim.maxAge || 7;
+				const rings = [];
+				for (const age of [1, 7, 30, 90]) {
+					if (age > maxAge * 1.04) continue;
+					rings.push({ r: galSpiralPoint(age, maxAge).r, label: age + " 天", age: age });
+				}
+				rings.unshift({ r: galSpiralPoint(0, maxAge).r, label: "今天", age: 0 });
+				return { field: field, wells: [], rings: rings, maxAge: maxAge };
+			}
+			if (field === "ebbinghaus") {
+				const r85 = galRetentionRadius(0.85, false);
+				const r60 = galRetentionRadius(0.6, false);
+				return {
+					field: field,
+					wells: [],
+					rings: [{ r: r85, label: "85%", level: 0.85 }, { r: r60, label: "60%", level: 0.6 }],
+					band: { r0: r60, r1: r60 + 170 },
+				};
+			}
+			return { field: field, wells: [], rings: [] };
+		}
+
+		function galMatchNode(n, query) {
+			const q = String(query == null ? "" : query).trim().toLowerCase();
+			if (!q) return false;
+			const hay = [n.label, n.summary, n.text, n.day, n.platform, n.dreamKind, Array.isArray(n.kw) ? n.kw.join(" ") : ""]
+				.filter(Boolean).join(" ").toLowerCase();
+			return hay.includes(q);
+		}
+
+		function galSearchIds(sim, query) {
+			const out = new Set();
+			if (!sim || !String(query || "").trim()) return out;
+			for (const n of sim.nodes) if (galMatchNode(n, query)) out.add(n.id);
+			return out;
+		}
+
+		function galStats(sim) {
+			const nodes = sim && sim.nodes ? sim.nodes : [];
+			let extent = 0;
+			let finite = true;
+			for (const n of nodes) {
+				if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) finite = false;
+				const d = Math.sqrt(n.x * n.x + n.y * n.y);
+				if (d > extent) extent = d;
+			}
+			return { nodes: nodes.length, links: sim && sim.links ? sim.links.length : 0, alpha: sim ? sim.alpha : 0, asleep: !!(sim && sim.asleep), extent: extent, finite: finite };
+		}
+
+		__test.GAL_FIELDS = GAL_FIELDS;
+		__test.createGalaxySim = createGalaxySim;
+		__test.stepGalaxySim = stepGalaxySim;
+		__test.setGalaxyField = setGalaxyField;
+		__test.stepCamera = stepCamera;
+		__test.hitTestGalaxyNode = hitTestGalaxyNode;
+		__test.galSettle = galSettle;
+		__test.galReheat = galReheat;
+		__test.galFitCamera = galFitCamera;
+		__test.galFlyTarget = galFlyTarget;
+		__test.galFieldGuides = galFieldGuides;
+		__test.galRetentionRadius = galRetentionRadius;
+		__test.galSpiralPoint = galSpiralPoint;
+		__test.galProvenanceTargets = galProvenanceTargets;
+		__test.galNeighborIds = galNeighborIds;
+		__test.galSearchIds = galSearchIds;
+		__test.galStats = galStats;
+		__test.galToWorld = galToWorld;
+		__test.galToScreen = galToScreen;
+		__test.galEdgeControl = galEdgeControl;
+		__test.galPlatformKey = galPlatformKey;
+		__test.galUnit = galUnit;
+
+		// ===== Galaxy Canvas (全视口 Canvas 2D 星海 + 静态 SVG 降级) =====
+		// 渲染：120 颗视差星尘、引力场导引、5 种星体形态、3 级语义 LOD、突触脉冲、溯源激光、搜索瞄准镜。
+		// 交互：拖拽平移（带惯性）/ 滚轮指针缩放 / 拖星牵动星座 / 悬停聚焦 / 点击飞行。
+		// 无 Canvas 或开启减弱动态时，整体退化为可交互的 SVG 星图（所有路径命令都带空格）。
+
+		const GAL_LOD_MACRO = 0.65;
+		const GAL_LOD_MICRO = 1.45;
+
+		function galCanvasCapable() {
+			if (typeof window === "undefined" || typeof document === "undefined") return false;
+			if (typeof window.requestAnimationFrame !== "function") return false;
+			if (typeof document.createElement !== "function") return false;
+			return !prefersReducedMotion();
+		}
+
+		function galClip(text, n) {
+			const t = String(text == null ? "" : text).replace(/\s+/g, " ").trim();
+			return t.length > n ? t.slice(0, n) + "…" : t;
+		}
+
+		function galRgba(hex, alpha) {
+			const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+			if (!m) return "rgba(148,163,184," + alpha + ")";
+			const v = parseInt(m[1], 16);
+			return "rgba(" + ((v >> 16) & 255) + "," + ((v >> 8) & 255) + "," + (v & 255) + "," + Math.round(clampNum(alpha, 0, 1) * 1000) / 1000 + ")";
+		}
+
+		function galPalette(dark) {
+			return dark
+				? {
+					dark: true, topic: "#7aa7ff", topicCore: "#e6efff", fact: "#f5b73b", factCore: "#fff1c9", entity: "#7be8ff",
+					dreamA: "#c4b5fd", dreamB: "#5eead4", laserA: "#22d3ee", laserB: "#fbbf24", amber: "#f5b73b", coral: "#ff6b6b",
+					text: "#e8eefc", textDim: "rgba(190,205,235,.62)", halo: "rgba(6,10,20,.82)", ring: "rgba(150,180,255,.22)", edge: "#7aa7ff",
+					mote: "#cfe0ff", select: "#ffffff", okay: "#2ee59d",
+				}
+				: {
+					dark: false, topic: "#2f5be7", topicCore: "#ffffff", fact: "#c77a00", factCore: "#fff3d6", entity: "#0e8aa8",
+					dreamA: "#7c3aed", dreamB: "#0d9488", laserA: "#0891b2", laserB: "#d97706", amber: "#c77a00", coral: "#d94848",
+					text: "#14213d", textDim: "rgba(30,50,90,.62)", halo: "rgba(244,247,252,.9)", ring: "rgba(47,91,231,.22)", edge: "#3b6cf6",
+					mote: "#5b7bd9", select: "#14213d", okay: "#0f9d6c",
+				};
+		}
+
+		function galThemeIsDark(wrap) {
+			try {
+				if (wrap && typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+					const v = String(window.getComputedStyle(wrap).getPropertyValue("--mu-dark") || "").trim();
+					if (v === "1") return true;
+					if (v === "0") return false;
+				}
+				if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+					return !!window.matchMedia("(prefers-color-scheme: dark)").matches;
+				}
+			} catch {}
+			return true;
+		}
+
+		function galMakeMotes(count) {
+			const out = [];
+			for (let i = 0; i < count; i++) {
+				out.push({
+					u: galUnit("mote", i * 3), v: galUnit("mote", i * 3 + 1), depth: i % 2,
+					size: 0.5 + galUnit("mote", i * 3 + 2) * 1.5, phase: galUnit("mote-ph", i) * Math.PI * 2,
+				});
+			}
+			return out;
+		}
+
+		function galGlow(ctx, x, y, rad, color, alpha) {
+			const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+			g.addColorStop(0, galRgba(color, alpha));
+			g.addColorStop(0.55, galRgba(color, alpha * 0.32));
+			g.addColorStop(1, galRgba(color, 0));
+			ctx.fillStyle = g;
+			ctx.beginPath();
+			ctx.arc(x, y, rad, 0, Math.PI * 2);
+			ctx.fill();
+		}
+
+		function galPolygon(ctx, x, y, rad, sides, rot) {
+			ctx.beginPath();
+			for (let i = 0; i < sides; i++) {
+				const a = rot + (i * Math.PI * 2) / sides;
+				const px = x + Math.cos(a) * rad;
+				const py = y + Math.sin(a) * rad;
+				if (i === 0) ctx.moveTo(px, py);
+				else ctx.lineTo(px, py);
+			}
+			ctx.closePath();
+		}
+
+		function galPlatformColor(n, pal) {
+			const meta = MEM_PLATFORMS[n.plat] || MEM_PLATFORMS.misc;
+			return pal.dark ? meta.dark : meta.light;
+		}
+
+		function galDrawStar(ctx, n, st, pal, alpha, z) {
+			const re = Math.max(n.r, 3.6 / z);
+			const x = n.x;
+			const y = n.y;
+			const t = st.time;
+			const px = 1 / z;
+			const add = pal.dark;
+			ctx.save();
+			ctx.globalAlpha = alpha;
+			if (n.kind === "topic") {
+				ctx.globalCompositeOperation = add ? "lighter" : "source-over";
+				galGlow(ctx, x, y, re * 3.6, pal.topic, add ? 0.34 : 0.2);
+				galGlow(ctx, x, y, re * 2.1, pal.topic, add ? 0.42 : 0.26);
+				ctx.globalCompositeOperation = "source-over";
+				const g = ctx.createRadialGradient(x - re * 0.2, y - re * 0.25, 0, x, y, re * 0.78);
+				g.addColorStop(0, pal.topicCore);
+				g.addColorStop(0.5, pal.topic);
+				g.addColorStop(1, galRgba(pal.topic, 0.9));
+				ctx.fillStyle = g;
+				ctx.beginPath();
+				ctx.arc(x, y, re * 0.66, 0, Math.PI * 2);
+				ctx.fill();
+				ctx.strokeStyle = galRgba(pal.topic, 0.6);
+				ctx.lineWidth = 1.1 * px;
+				ctx.setLineDash([4 * px, 5 * px]);
+				ctx.lineDashOffset = -t * 9 * px;
+				ctx.beginPath();
+				ctx.arc(x, y, re * 1.55, 0, Math.PI * 2);
+				ctx.stroke();
+				ctx.setLineDash([]);
+				const sa = t * 0.55 + galUnit(n.id, "sat") * 6.28;
+				ctx.fillStyle = pal.topicCore;
+				ctx.beginPath();
+				ctx.arc(x + Math.cos(sa) * re * 1.55, y + Math.sin(sa) * re * 1.55, 1.7 * px, 0, Math.PI * 2);
+				ctx.fill();
+			} else if (n.kind === "episode") {
+				const col = galPlatformColor(n, pal);
+				ctx.globalCompositeOperation = add ? "lighter" : "source-over";
+				galGlow(ctx, x, y, re * 2.8, col, add ? 0.4 : 0.24);
+				ctx.globalCompositeOperation = "source-over";
+				const g = ctx.createRadialGradient(x - re * 0.3, y - re * 0.35, 0, x, y, re);
+				g.addColorStop(0, "#ffffff");
+				g.addColorStop(0.38, col);
+				g.addColorStop(1, galRgba(col, 0.92));
+				ctx.fillStyle = g;
+				ctx.beginPath();
+				ctx.arc(x, y, re, 0, Math.PI * 2);
+				ctx.fill();
+				ctx.strokeStyle = add ? "rgba(255,255,255,.42)" : "rgba(255,255,255,.9)";
+				ctx.lineWidth = 0.9 * px;
+				ctx.stroke();
+				const weak = n.strength != null && Number(n.strength) < 0.6;
+				if (n.due || weak) {
+					const phase = (t * 0.85 + galUnit(n.id, "pulse")) % 1;
+					const tone = Number(n.strength) < 0.35 ? pal.coral : pal.amber;
+					ctx.strokeStyle = galRgba(tone, (1 - phase) * 0.9);
+					ctx.lineWidth = 1.7 * px;
+					ctx.beginPath();
+					ctx.arc(x, y, re * (1.35 + 1.9 * phase), 0, Math.PI * 2);
+					ctx.stroke();
+					ctx.strokeStyle = galRgba(tone, 0.55);
+					ctx.lineWidth = 1.2 * px;
+					ctx.beginPath();
+					ctx.arc(x, y, re * 1.32, 0, Math.PI * 2);
+					ctx.stroke();
+				}
+			} else if (n.kind === "fact") {
+				ctx.globalCompositeOperation = add ? "lighter" : "source-over";
+				galGlow(ctx, x, y, re * 3, pal.fact, add ? 0.38 : 0.22);
+				ctx.globalCompositeOperation = "source-over";
+				galPolygon(ctx, x, y, re * 1.25, 4, Math.PI / 4 + Math.PI / 4);
+				const g = ctx.createLinearGradient(x - re, y - re, x + re, y + re);
+				g.addColorStop(0, pal.factCore);
+				g.addColorStop(0.5, pal.fact);
+				g.addColorStop(1, galRgba(pal.fact, 0.82));
+				ctx.fillStyle = g;
+				ctx.fill();
+				ctx.strokeStyle = galRgba("#ffffff", add ? 0.5 : 0.9);
+				ctx.lineWidth = 0.9 * px;
+				ctx.stroke();
+				if (n.disputed) {
+					ctx.strokeStyle = galRgba(pal.coral, 0.85);
+					ctx.lineWidth = 1.1 * px;
+					ctx.setLineDash([3 * px, 3 * px]);
+					ctx.lineDashOffset = -t * 6 * px;
+					galPolygon(ctx, x, y, re * 1.75, 4, Math.PI / 2);
+					ctx.stroke();
+					ctx.setLineDash([]);
+				}
+			} else if (n.kind === "entity") {
+				ctx.globalCompositeOperation = add ? "lighter" : "source-over";
+				galGlow(ctx, x, y, re * 2.8, pal.entity, add ? 0.36 : 0.2);
+				ctx.globalCompositeOperation = "source-over";
+				galPolygon(ctx, x, y, re * 1.2, 6, Math.PI / 6);
+				ctx.fillStyle = galRgba(pal.entity, add ? 0.28 : 0.2);
+				ctx.fill();
+				ctx.strokeStyle = pal.entity;
+				ctx.lineWidth = 1.6 * px;
+				ctx.stroke();
+				ctx.fillStyle = add ? "#e6fbff" : pal.entity;
+				ctx.beginPath();
+				ctx.arc(x, y, re * 0.32, 0, Math.PI * 2);
+				ctx.fill();
+			} else {
+				ctx.globalCompositeOperation = add ? "lighter" : "source-over";
+				const drift = Math.sin(t * 0.9 + galUnit(n.id, "dr") * 6.28) * re * 0.35;
+				galGlow(ctx, x - drift, y, re * 3, pal.dreamA, add ? 0.34 : 0.2);
+				galGlow(ctx, x + drift, y + re * 0.3, re * 2.6, pal.dreamB, add ? 0.3 : 0.18);
+				ctx.globalCompositeOperation = "source-over";
+				const g = ctx.createRadialGradient(x - re * 0.35, y - re * 0.4, re * 0.1, x, y, re);
+				g.addColorStop(0, "#ffffff");
+				g.addColorStop(0.35, pal.dreamA);
+				g.addColorStop(1, pal.dreamB);
+				ctx.fillStyle = g;
+				ctx.beginPath();
+				ctx.arc(x, y, re, 0, Math.PI * 2);
+				ctx.fill();
+				ctx.strokeStyle = "rgba(255,255,255,.88)";
+				ctx.lineWidth = re * 0.16;
+				ctx.lineCap = "round";
+				ctx.beginPath();
+				ctx.arc(x, y, re * 0.68, Math.PI * 1.08, Math.PI * 1.62);
+				ctx.stroke();
+			}
+			ctx.restore();
+		}
+
+		function galEdgeStyle(kind, pal) {
+			if (kind === "dream-prov") return { color: pal.dreamA, w: 1.5, dash: [1.5, 5], a: 0.55, glow: false };
+			if (kind === "evidence") return { color: pal.fact, w: 1.1, dash: [5, 4], a: 0.4, glow: false };
+			if (kind === "mentions") return { color: pal.entity, w: 1.1, dash: [3, 4], a: 0.4, glow: false };
+			if (kind === "parent" || kind === "relates") return { color: pal.topic, w: 1.8, dash: null, a: 0.34, glow: true };
+			return { color: pal.edge, w: 1.1, dash: null, a: 0.24, glow: false };
+		}
+
+		function galDrawGuides(ctx, st, pal, z, ramp) {
+			const guides = st.guides;
+			if (!guides) return;
+			const px = 1 / z;
+			ctx.save();
+			ctx.globalAlpha = ramp;
+			if (guides.field === "platforms") {
+				for (const w of guides.wells) {
+					const meta = MEM_PLATFORMS[w.key];
+					const col = pal.dark ? meta.dark : meta.light;
+					const g = ctx.createRadialGradient(w.x, w.y, 0, w.x, w.y, w.r * 1.35);
+					g.addColorStop(0, galRgba(col, pal.dark ? 0.15 : 0.1));
+					g.addColorStop(1, galRgba(col, 0));
+					ctx.fillStyle = g;
+					ctx.beginPath();
+					ctx.arc(w.x, w.y, w.r * 1.35, 0, Math.PI * 2);
+					ctx.fill();
+					ctx.strokeStyle = galRgba(col, 0.42);
+					ctx.lineWidth = 1.1 * px;
+					ctx.setLineDash([5 * px, 6 * px]);
+					ctx.lineDashOffset = -st.time * 5 * px;
+					ctx.beginPath();
+					ctx.arc(w.x, w.y, w.r, w.angle + Math.PI - 1.15, w.angle + Math.PI + 1.15);
+					ctx.stroke();
+					ctx.beginPath();
+					ctx.arc(w.x, w.y, w.r, w.angle - 1.15, w.angle + 1.15);
+					ctx.stroke();
+					ctx.setLineDash([]);
+				}
+			} else if (guides.field === "spiral") {
+				ctx.strokeStyle = pal.ring;
+				ctx.lineWidth = 1 * px;
+				ctx.setLineDash([2 * px, 7 * px]);
+				for (const rg of guides.rings) {
+					ctx.beginPath();
+					ctx.arc(0, 0, rg.r, 0, Math.PI * 2);
+					ctx.stroke();
+				}
+				ctx.setLineDash([]);
+				ctx.strokeStyle = galRgba(pal.topic, pal.dark ? 0.18 : 0.14);
+				ctx.lineWidth = 1.4 * px;
+				ctx.beginPath();
+				for (let i = 0; i <= 160; i++) {
+					const tt = i / 160;
+					const rr = 46 + 330 * tt;
+					const th = -Math.PI / 2 + Math.PI * 2 * 2.4 * tt;
+					if (i === 0) ctx.moveTo(Math.cos(th) * rr, Math.sin(th) * rr);
+					else ctx.lineTo(Math.cos(th) * rr, Math.sin(th) * rr);
+				}
+				ctx.stroke();
+			} else if (guides.field === "ebbinghaus") {
+				const b = guides.band;
+				if (b) {
+					const g = ctx.createRadialGradient(0, 0, b.r0, 0, 0, b.r1);
+					g.addColorStop(0, galRgba(pal.amber, pal.dark ? 0.1 : 0.08));
+					g.addColorStop(0.55, galRgba(pal.coral, pal.dark ? 0.09 : 0.07));
+					g.addColorStop(1, galRgba(pal.coral, 0));
+					ctx.fillStyle = g;
+					ctx.beginPath();
+					ctx.arc(0, 0, b.r1, 0, Math.PI * 2);
+					ctx.fill();
+				}
+				for (const rg of guides.rings) {
+					ctx.strokeStyle = galRgba(rg.level >= 0.8 ? pal.okay : pal.amber, 0.5);
+					ctx.lineWidth = 1.2 * px;
+					ctx.setLineDash([6 * px, 6 * px]);
+					ctx.lineDashOffset = st.time * 5 * px;
+					ctx.beginPath();
+					ctx.arc(0, 0, rg.r, 0, Math.PI * 2);
+					ctx.stroke();
+				}
+				ctx.setLineDash([]);
+			} else {
+				const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 320);
+				g.addColorStop(0, galRgba(pal.topic, pal.dark ? 0.1 : 0.07));
+				g.addColorStop(1, galRgba(pal.topic, 0));
+				ctx.fillStyle = g;
+				ctx.beginPath();
+				ctx.arc(0, 0, 320, 0, Math.PI * 2);
+				ctx.fill();
+			}
+			ctx.restore();
+		}
+
+		function galGuideLabels(ctx, st, pal, vw, vh, ramp) {
+			const guides = st.guides;
+			if (!guides || ramp < 0.4) return;
+			const cam = st.cam;
+			ctx.save();
+			ctx.globalAlpha = ramp;
+			ctx.textAlign = "center";
+			ctx.font = "600 11px system-ui, -apple-system, 'Segoe UI', sans-serif";
+			ctx.fillStyle = pal.textDim;
+			if (guides.field === "platforms") {
+				for (const w of guides.wells) {
+					const meta = MEM_PLATFORMS[w.key];
+					const p = galToScreen(cam, vw, vh, w.x, w.y - w.r - 6);
+					ctx.fillStyle = pal.dark ? meta.dark : meta.light;
+					ctx.fillText(meta.label + " · " + meta.sense, p.x, p.y);
+				}
+			} else {
+				for (const rg of guides.rings) {
+					const p = galToScreen(cam, vw, vh, 0, -rg.r);
+					ctx.fillStyle = rg.level != null ? (rg.level >= 0.8 ? pal.okay : pal.amber) : pal.textDim;
+					ctx.fillText(rg.label, p.x, p.y - 5);
+				}
+			}
+			ctx.restore();
+		}
+
+		function galFrame(st, nowMs) {
+			const ctx = st.ctx;
+			if (!ctx || !st.w || !st.h) return;
+			let dt = st.last ? (nowMs - st.last) / 1000 : 0.016;
+			st.last = nowMs;
+			dt = clampNum(dt, 0.001, 0.05);
+			st.time += dt;
+			st.frame++;
+			const sim = st.sim;
+			const cam = st.cam;
+			const w = st.w;
+			const h = st.h;
+
+			if (st.frame % 40 === 1) st.dark = galThemeIsDark(st.wrap);
+			const pal = galPalette(st.dark);
+
+			if (sim) {
+				stepGalaxySim(sim, dt);
+				if (st.follow) {
+					const fn = sim.index.get(st.follow);
+					if (fn) st.target = galFlyTarget(fn, w, h, st.target.zoom);
+				} else if (st.autoFit && sim.nodes.length && st.frame % 12 === 0) {
+					st.target = galFitCamera(sim, w, h, w < 720 ? 40 : 90);
+				}
+			}
+			if (st.momentum && (Math.abs(st.momentum.x) > 2 || Math.abs(st.momentum.y) > 2) && !st.down) {
+				cam.x += st.momentum.x * dt;
+				cam.y += st.momentum.y * dt;
+				st.target.x = cam.x;
+				st.target.y = cam.y;
+				const f = Math.exp(-dt * 3.4);
+				st.momentum.x *= f;
+				st.momentum.y *= f;
+			}
+			if (!st.down || !st.down.panning) stepCamera(cam, st.target, dt);
+
+			const z = cam.zoom;
+			const k = st.dpr;
+			ctx.setTransform(k, 0, 0, k, 0, 0);
+			ctx.clearRect(0, 0, w, h);
+
+			// 视差星尘（2 层深度）
+			ctx.fillStyle = pal.mote;
+			for (const m of st.motes) {
+				const par = m.depth ? 0.34 : 0.16;
+				let sx = (m.u * w * 1.4 - cam.x * z * par) % (w * 1.4);
+				let sy = (m.v * h * 1.4 - cam.y * z * par) % (h * 1.4);
+				if (sx < 0) sx += w * 1.4;
+				if (sy < 0) sy += h * 1.4;
+				sx -= w * 0.2;
+				sy -= h * 0.2;
+				const tw = 0.45 + 0.55 * Math.sin(st.time * (0.7 + m.depth * 0.5) + m.phase);
+				ctx.globalAlpha = (pal.dark ? 0.16 : 0.1) + tw * (pal.dark ? 0.5 : 0.28) * (m.depth ? 1 : 0.6);
+				ctx.beginPath();
+				ctx.arc(sx, sy, m.size * (m.depth ? 1.2 : 0.8), 0, Math.PI * 2);
+				ctx.fill();
+			}
+			ctx.globalAlpha = 1;
+			if (!sim || !sim.nodes.length) return;
+
+			const ramp = galSmooth(sim.morphT);
+			const focusId = st.hover || st.selected || "";
+			const focusSet = st.focusSet;
+			const dimTo = st.hover ? 0.15 : 0.4;
+			const hasQuery = st.matches && st.matches.size > 0;
+			const alphaOf = (n) => {
+				let a = 1;
+				if (focusId && focusSet && !focusSet.has(n.id)) a = dimTo;
+				if (hasQuery) a = Math.min(a, st.matches.has(n.id) ? 1 : 0.2);
+				return a;
+			};
+
+			ctx.setTransform(k * z, 0, 0, k * z, k * (w / 2 - cam.x * z), k * (h / 2 - cam.y * z));
+			galDrawGuides(ctx, st, pal, z, ramp);
+
+			// 边：二次贝塞尔
+			const px = 1 / z;
+			const nodes = sim.nodes;
+			for (let li = 0; li < sim.links.length; li++) {
+				const lk = sim.links[li];
+				const a = nodes[lk.a];
+				const b = nodes[lk.b];
+				const sty = galEdgeStyle(lk.kind, pal);
+				const lit = focusId && (a.id === focusId || b.id === focusId);
+				let ea = Math.min(alphaOf(a), alphaOf(b));
+				if (focusId && !lit) ea = Math.min(ea, dimTo * 0.6);
+				const c = galEdgeControl(a.x, a.y, b.x, b.y, a.id + ">" + b.id);
+				ctx.save();
+				ctx.globalAlpha = ea * (lit ? 1 : 1);
+				if (lk.kind === "dream-prov") {
+					const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+					g.addColorStop(0, galRgba(pal.dreamA, lit ? 0.95 : sty.a));
+					g.addColorStop(1, galRgba(pal.dreamB, lit ? 0.95 : sty.a));
+					ctx.strokeStyle = g;
+					ctx.lineCap = "round";
+				} else {
+					ctx.strokeStyle = galRgba(sty.color, lit ? 0.9 : sty.a);
+				}
+				ctx.lineWidth = (lit ? sty.w * 1.5 : sty.w) * px;
+				if (sty.dash) ctx.setLineDash([sty.dash[0] * px, sty.dash[1] * px]);
+				if (lit && pal.dark) ctx.globalCompositeOperation = "lighter";
+				ctx.beginPath();
+				ctx.moveTo(a.x, a.y);
+				ctx.quadraticCurveTo(c.x, c.y, b.x, b.y);
+				ctx.stroke();
+				ctx.restore();
+			}
+
+			// 突触脉冲：焦点星体的每条边上流动的光包
+			if (focusId) {
+				const f = sim.index.get(focusId);
+				if (f) {
+					ctx.save();
+					if (pal.dark) ctx.globalCompositeOperation = "lighter";
+					for (const li of st.nodeLinks[f.idx] || []) {
+						const lk = sim.links[li];
+						const a = nodes[lk.a];
+						const b = nodes[lk.b];
+						const c = galEdgeControl(a.x, a.y, b.x, b.y, a.id + ">" + b.id);
+						for (let q = 0; q < 2; q++) {
+							const tt = (st.time * 0.5 + q * 0.5 + li * 0.137) % 1;
+							const p = galBezierPoint(a.x, a.y, c.x, c.y, b.x, b.y, lk.a === f.idx ? tt : 1 - tt);
+							galGlow(ctx, p.x, p.y, 8 * px, pal.laserA, 0.85);
+							ctx.fillStyle = "#ffffff";
+							ctx.globalAlpha = 0.95;
+							ctx.beginPath();
+							ctx.arc(p.x, p.y, 1.7 * px, 0, Math.PI * 2);
+							ctx.fill();
+							ctx.globalAlpha = 1;
+						}
+					}
+					ctx.restore();
+				}
+			}
+
+			// 溯源激光：选中星 → 全部关联溯源星体（青 → 金双色渐变，流动虚线）
+			const sel = st.selected ? sim.index.get(st.selected) : null;
+			if (sel) {
+				ctx.save();
+				ctx.lineCap = "round";
+				for (const tid of st.laserTargets) {
+					const b = sim.index.get(tid);
+					if (!b) continue;
+					const g = ctx.createLinearGradient(sel.x, sel.y, b.x, b.y);
+					g.addColorStop(0, pal.laserA);
+					g.addColorStop(1, pal.laserB);
+					ctx.globalAlpha = 0.2;
+					ctx.strokeStyle = g;
+					ctx.lineWidth = 6 * px;
+					ctx.beginPath();
+					ctx.moveTo(sel.x, sel.y);
+					ctx.lineTo(b.x, b.y);
+					ctx.stroke();
+					ctx.globalAlpha = 0.95;
+					ctx.lineWidth = 1.8 * px;
+					ctx.setLineDash([9 * px, 6 * px]);
+					ctx.lineDashOffset = -st.time * 38 * px;
+					ctx.beginPath();
+					ctx.moveTo(sel.x, sel.y);
+					ctx.lineTo(b.x, b.y);
+					ctx.stroke();
+					ctx.setLineDash([]);
+					ctx.fillStyle = pal.laserB;
+					ctx.beginPath();
+					ctx.arc(b.x, b.y, 2.8 * px, 0, Math.PI * 2);
+					ctx.fill();
+				}
+				ctx.restore();
+			}
+
+			// 星体：话题垫底，其余按类型分层；选中最后画
+			const order = [[], [], []];
+			for (const n of nodes) {
+				order[n.kind === "topic" ? 0 : n.kind === "episode" ? 1 : 2].push(n);
+			}
+			const margin = 90 / z;
+			const left = cam.x - w / 2 / z - margin;
+			const right = cam.x + w / 2 / z + margin;
+			const top = cam.y - h / 2 / z - margin;
+			const bottom = cam.y + h / 2 / z + margin;
+			for (const layer of order) {
+				for (const n of layer) {
+					if (n.x < left || n.x > right || n.y < top || n.y > bottom) continue;
+					if (n.id === st.selected) continue;
+					galDrawStar(ctx, n, st, pal, alphaOf(n), z);
+				}
+			}
+			if (sel) galDrawStar(ctx, sel, st, pal, 1, z);
+
+			// 选中涟漪 / 悬停环 / 搜索瞄准镜
+			const ring = (n, rr, col, alpha, width) => {
+				ctx.strokeStyle = galRgba(col, alpha);
+				ctx.lineWidth = width * px;
+				ctx.beginPath();
+				ctx.arc(n.x, n.y, rr, 0, Math.PI * 2);
+				ctx.stroke();
+			};
+			if (sel) {
+				const re = Math.max(sel.r, 3.6 / z);
+				ring(sel, re * 1.85, pal.select, 0.9, 1.5);
+				const ph = (st.time * 0.8) % 1;
+				ring(sel, re * (1.9 + ph * 1.6), pal.laserA, (1 - ph) * 0.7, 1.3);
+			}
+			if (st.hover && st.hover !== st.selected) {
+				const hv = sim.index.get(st.hover);
+				if (hv) ring(hv, Math.max(hv.r, 3.6 / z) * 1.7, pal.select, 0.7, 1.2);
+			}
+			if (hasQuery) {
+				ctx.save();
+				for (const id of st.matches) {
+					const m = sim.index.get(id);
+					if (!m) continue;
+					const re = Math.max(m.r, 3.6 / z);
+					const pulse = 0.5 + 0.5 * Math.sin(st.time * 3.2 + galUnit(id, "ret") * 6);
+					const rr = re * (2.15 + pulse * 0.28);
+					ctx.strokeStyle = galRgba(pal.laserB, 0.55 + pulse * 0.4);
+					ctx.lineWidth = 1.7 * px;
+					ctx.lineCap = "round";
+					for (let q = 0; q < 4; q++) {
+						const a0 = (q * Math.PI) / 2 + st.time * 0.4 + 0.2;
+						ctx.beginPath();
+						ctx.arc(m.x, m.y, rr, a0, a0 + 0.62);
+						ctx.stroke();
+					}
+				}
+				ctx.restore();
+			}
+
+			// 屏幕空间：导引标签 + 3 级语义 LOD 标签
+			ctx.setTransform(k, 0, 0, k, 0, 0);
+			galGuideLabels(ctx, st, pal, w, h, ramp);
+			const tier = z < GAL_LOD_MACRO ? 0 : z <= GAL_LOD_MICRO ? 1 : 2;
+			ctx.textAlign = "center";
+			ctx.lineJoin = "round";
+			ctx.lineWidth = 3;
+			ctx.strokeStyle = pal.halo;
+			for (const n of nodes) {
+				if (n.x < left || n.x > right || n.y < top || n.y > bottom) continue;
+				const forced = n.id === st.selected || n.id === st.hover || (hasQuery && st.matches.has(n.id));
+				let text = "";
+				let size = 11.5;
+				let weight = 500;
+				if (n.kind === "topic") {
+					text = galClip(n.label, tier === 0 ? 12 : 10);
+					size = tier === 0 ? 14 : 12.5;
+					weight = 700;
+				} else if (forced) {
+					text = galClip(n.label, 16);
+				} else if (tier >= 1 && (n.kind === "fact" || n.kind === "entity")) {
+					text = galClip(n.label, 9);
+				} else if (tier >= 1 && n.kind === "episode" && st.topEpisodes.has(n.id)) {
+					text = galClip(n.label, 12);
+				} else if (tier === 2 && (n.kind === "dream" || n.kind === "episode")) {
+					text = galClip(n.label, 14);
+				}
+				if (!text) continue;
+				const a = Math.min(alphaOf(n), 1);
+				const p = galToScreen(cam, w, h, n.x, n.y);
+				const re = Math.max(n.r, 3.6 / z) * z;
+				ctx.globalAlpha = a;
+				ctx.font = weight + " " + size + "px system-ui, -apple-system, 'Segoe UI', sans-serif";
+				const below = p.y + re + size + 3;
+				if (tier === 2 && n.kind === "episode" && !forced) {
+					ctx.textAlign = "left";
+					const stamp = (n.day ? String(n.day).slice(5) + " " : "") + clockOf(n.at);
+					ctx.font = "500 10.5px ui-monospace, Consolas, monospace";
+					ctx.strokeText(stamp, p.x + re + 7, p.y - 2);
+					ctx.fillStyle = pal.textDim;
+					ctx.fillText(stamp, p.x + re + 7, p.y - 2);
+					ctx.font = "500 11.5px system-ui, -apple-system, 'Segoe UI', sans-serif";
+					ctx.strokeText(galClip(n.summary || n.label, 14), p.x + re + 7, p.y + 12);
+					ctx.fillStyle = pal.text;
+					ctx.fillText(galClip(n.summary || n.label, 14), p.x + re + 7, p.y + 12);
+					ctx.textAlign = "center";
+				} else {
+					ctx.strokeText(text, p.x, below);
+					ctx.fillStyle = pal.text;
+					ctx.fillText(text, p.x, below);
+				}
+			}
+			ctx.globalAlpha = 1;
+
+			// 缩放读数（节流，避免每帧 setState）
+			const zpct = Math.round(z * 100);
+			if (zpct !== st.zoomShown && nowMs - st.zoomStamp > 110) {
+				st.zoomShown = zpct;
+				st.zoomStamp = nowMs;
+				if (st.onZoom) st.onZoom(zpct);
+			}
+		}
+
+		function galNewState() {
+			return {
+				alive: true, ctx: null, canvas: null, wrap: null, w: 0, h: 0, dpr: 1, time: 0, last: 0, frame: 0, dark: true,
+				sim: null, nodeLinks: [], cam: { x: 0, y: 0, zoom: 1, vx: 0, vy: 0, vz: 0 }, target: { x: 0, y: 0, zoom: 1 },
+				hover: "", selected: "", focusSet: null, matches: new Set(), laserTargets: [], topEpisodes: new Set(),
+				down: null, momentum: { x: 0, y: 0 }, follow: "", autoFit: true, guides: null, motes: galMakeMotes(120),
+				zoomShown: -1, zoomStamp: 0, onZoom: null, source: "",
+			};
+		}
+
+		// 把 props 里的图数据装进模拟：保留同源旧位置，预演 1.5 秒避免首屏乱炸
+		function galInstall(st, props, fieldId) {
+			const nodes = Array.isArray(props.nodes) ? props.nodes : [];
+			const edges = Array.isArray(props.edges) ? props.edges : [];
+			const source = String(props.graphKey || "").split(":")[0];
+			const keep = st.sim && st.source === source ? st.sim : null;
+			const sim = createGalaxySim(nodes, edges, fieldId, { prev: keep, now: Date.now() });
+			if (!keep) galSettle(sim, 90);
+			st.sim = sim;
+			st.nodeLinks = sim.nodes.map(() => []);
+			sim.links.forEach((lk, i) => {
+				st.nodeLinks[lk.a].push(i);
+				st.nodeLinks[lk.b].push(i);
+			});
+			const eps = sim.nodes.filter((n) => n.kind === "episode").sort((a, b) => (Number(b.salience) || 0) - (Number(a.salience) || 0));
+			st.topEpisodes = new Set(eps.slice(0, 6).map((n) => n.id));
+			st.guides = galFieldGuides(sim);
+			if (st.source !== source) {
+				st.autoFit = true;
+				st.follow = "";
+				if (st.w) {
+					const fit = galFitCamera(sim, st.w, st.h, st.w < 720 ? 40 : 90);
+					st.cam.x = fit.x;
+					st.cam.y = fit.y;
+					st.cam.zoom = fit.zoom;
+					st.target = fit;
+				}
+			}
+			st.source = source;
+			galRefocus(st);
+		}
+
+		function galRefocus(st) {
+			const sim = st.sim;
+			const id = st.hover || st.selected;
+			if (!sim || !id || !sim.index.has(id)) {
+				st.focusSet = null;
+			} else {
+				st.focusSet = new Set([id].concat(galNeighborIds(sim, id)));
+			}
+			st.laserTargets = sim && st.selected && sim.index.has(st.selected) ? galProvenanceTargets(sim, st.selected) : [];
+		}
+
+		function galFlyTo(st, id, minZoom) {
+			const sim = st.sim;
+			const n = sim ? sim.index.get(String(id)) : null;
+			if (!n || !st.w) return false;
+			st.autoFit = false;
+			st.follow = n.id;
+			st.momentum.x = 0;
+			st.momentum.y = 0;
+			st.target = galFlyTarget(n, st.w, st.h, Math.max(st.cam.zoom, minZoom || 1.15));
+			return true;
+		}
+
+		function galZoomAt(st, factor, sx, sy) {
+			const cam = st.cam;
+			const nz = clampNum(cam.zoom * factor, GAL_ZOOM_MIN, GAL_ZOOM_MAX);
+			const ax = sx == null ? st.w / 2 : sx;
+			const ay = sy == null ? st.h / 2 : sy;
+			const before = galToWorld(cam, st.w, st.h, ax, ay);
+			cam.zoom = nz;
+			cam.vz = 0;
+			cam.x = before.x - (ax - st.w / 2) / nz;
+			cam.y = before.y - (ay - st.h / 2) / nz;
+			st.target = { x: cam.x, y: cam.y, zoom: nz };
+			st.autoFit = false;
+			st.follow = "";
+		}
+
+		function GalaxyControls(props) {
+			const field = GAL_FIELDS.find((f) => f.id === props.field) || GAL_FIELDS[0];
+			return h("div", { className: "fy-gc-controls" },
+				h("div", { className: "fy-gc-fields", role: "radiogroup", "aria-label": "引力场" },
+					GAL_FIELDS.map((f) => h("button", {
+						key: f.id, type: "button", role: "radio", "aria-checked": props.field === f.id ? "true" : "false",
+						className: "fy-gc-field" + (props.field === f.id ? " on" : ""), "data-field": f.id,
+						onClick: () => props.onField(f.id),
+					}, f.label)),
+					h(Tip, { text: field.tip, label: "引力场说明", className: "fy-gc-tip" })),
+				h("div", { className: "fy-gc-zoom" },
+					h("button", { type: "button", className: "fy-gc-zbtn", "aria-label": "缩小", onClick: props.onZoomOut }, "−"),
+					h("span", { className: "fy-gc-zval", "aria-live": "polite" }, props.zoomPct + "%"),
+					h("button", { type: "button", className: "fy-gc-zbtn", "aria-label": "放大", onClick: props.onZoomIn }, "+"),
+					h("button", { type: "button", className: "fy-gc-zbtn fy-gc-reset", onClick: props.onReset }, "⌖ 重置镜头")));
+		}
+
+		function GalaxyLegend() {
+			return h("div", { className: "fy-gc-legend", "aria-hidden": "true" },
+				MEM_PLATFORM_KEYS.map((k) => h("span", { className: "fy-gc-leg", key: k, "data-platform": k },
+					h("i", { style: { background: "var(--fy-plat-" + k + ")" } }), MEM_PLATFORMS[k].label)),
+				h("span", { className: "fy-gc-legsep" }),
+				["topic", "fact", "entity", "dream"].map((kd) => h("span", { className: "fy-gc-leg", key: kd, "data-kind": kd },
+					h("i", { className: "fy-gc-shape" }), MEM_KIND_LABEL[kd])));
+		}
+
+		// ── SVG 降级星图 ──────────────────────────────────────────────────────────
+		function galFmt(v) {
+			return String(Math.round(Number(v) * 10) / 10);
+		}
+
+		function galPathOf(points, close) {
+			let d = "";
+			points.forEach((p, i) => { d += (i ? " L " : "M ") + galFmt(p[0]) + " " + galFmt(p[1]); });
+			return close ? d + " Z" : d;
+		}
+
+		function GalaxySvgStar(props) {
+			const n = props.node;
+			const x = n.x;
+			const y = n.y;
+			const r = n.r;
+			const plat = n.plat || "misc";
+			const weak = n.strength != null && Number(n.strength) < 0.6;
+			let body = null;
+			if (n.kind === "topic") {
+				body = [
+					h("circle", { key: "g", className: "fy-gs-glow", cx: x, cy: y, r: r * 2.6 }),
+					h("circle", { key: "o", className: "fy-gs-orbit", cx: x, cy: y, r: r * 1.5 }),
+					h("circle", { key: "c", className: "fy-gs-core", cx: x, cy: y, r: r * 0.68 }),
+				];
+			} else if (n.kind === "episode") {
+				body = [
+					h("circle", { key: "g", className: "fy-gs-glow", cx: x, cy: y, r: r * 2.4, style: { fill: "var(--fy-plat-" + plat + ")" } }),
+					n.due || weak ? h("circle", { key: "p", className: "fy-gs-pulse", cx: x, cy: y, r: r * 1.6 }) : null,
+					h("circle", { key: "c", className: "fy-gs-dot", cx: x, cy: y, r: r, style: { fill: "var(--fy-plat-" + plat + ")" } }),
+				];
+			} else if (n.kind === "fact") {
+				body = [
+					h("path", { key: "g", className: "fy-gs-glow", d: galPathOf([[x, y - r * 2.1], [x + r * 2.1, y], [x, y + r * 2.1], [x - r * 2.1, y]], true) }),
+					h("path", { key: "c", className: "fy-gs-fact", d: galPathOf([[x, y - r * 1.25], [x + r * 1.25, y], [x, y + r * 1.25], [x - r * 1.25, y]], true) }),
+					n.disputed ? h("path", { key: "d", className: "fy-gs-disputed", d: galPathOf([[x, y - r * 1.8], [x + r * 1.8, y], [x, y + r * 1.8], [x - r * 1.8, y]], true) }) : null,
+				];
+			} else if (n.kind === "entity") {
+				const pts = [];
+				for (let i = 0; i < 6; i++) pts.push([x + Math.cos(Math.PI / 6 + (i * Math.PI) / 3) * r * 1.2, y + Math.sin(Math.PI / 6 + (i * Math.PI) / 3) * r * 1.2]);
+				body = [
+					h("path", { key: "c", className: "fy-gs-entity", d: galPathOf(pts, true) }),
+					h("circle", { key: "i", className: "fy-gs-entity-dot", cx: x, cy: y, r: r * 0.3 }),
+				];
+			} else {
+				body = [
+					h("circle", { key: "g", className: "fy-gs-glow fy-gs-dream-glow", cx: x, cy: y, r: r * 2.5 }),
+					h("circle", { key: "c", className: "fy-gs-dream", cx: x, cy: y, r: r }),
+					h("path", { key: "m", className: "fy-gs-crescent", d: "M " + galFmt(x - r * 0.62) + " " + galFmt(y - r * 0.2) + " A " + galFmt(r * 0.68) + " " + galFmt(r * 0.68) + " 0 0 1 " + galFmt(x - r * 0.1) + " " + galFmt(y - r * 0.66) }),
+				];
+			}
+			const showLabel = n.kind === "topic" || props.lit;
+			return h("g", {
+				className: "fy-gs-star", role: "button", tabIndex: 0, "data-kind": n.kind,
+				"data-dim": props.dim ? "1" : undefined, "data-sel": props.selected ? "1" : undefined, "data-hit": props.hit ? "1" : undefined,
+				"aria-label": (MEM_KIND_LABEL[n.kind] || "") + " " + n.label,
+				onClick: () => props.onSelect(n.id),
+				onMouseEnter: () => props.onHover(n.id),
+				onMouseLeave: () => props.onHover(""),
+				onFocus: () => props.onHover(n.id),
+				onBlur: () => props.onHover(""),
+				onKeyDown: (e) => {
+					if (e && (e.key === "Enter" || e.key === " ")) {
+						if (typeof e.preventDefault === "function") e.preventDefault();
+						props.onSelect(n.id);
+					}
+				},
+			}, body, showLabel ? h("text", { className: "fy-gs-label", x: x, y: y + r * (n.kind === "topic" ? 1.5 : 1.3) + 12, textAnchor: "middle" }, galClip(n.label, n.kind === "topic" ? 10 : 16)) : null);
+		}
+
+		function GalaxySvg(props) {
+			const [hoverId, setHoverId] = useState("");
+			const [zoom, setZoom] = useState(1);
+			const cacheRef = useRef({ key: "", sim: null });
+			const fieldId = galFieldId(props.field);
+			const key = props.graphKey + "|" + fieldId;
+			if (cacheRef.current.key !== key) {
+				const keep = cacheRef.current.sim;
+				const sim = createGalaxySim(props.nodes, props.edges, keep ? keep.field : fieldId, { prev: keep, now: Date.now() });
+				if (keep && keep.field !== fieldId) setGalaxyField(sim, fieldId);
+				galSettle(sim, 420);
+				cacheRef.current = { key: key, sim: sim };
+			}
+			const sim = cacheRef.current.sim;
+			const VW = 1000;
+			const VH = 640;
+			const fit = galFitCamera(sim, VW, VH, 70);
+			const z = fit.zoom * zoom;
+			const guides = galFieldGuides(sim);
+			const focusId = hoverId || props.selectedId || "";
+			const focusSet = focusId && sim.index.has(focusId) ? new Set([focusId].concat(galNeighborIds(sim, focusId))) : null;
+			const matches = galSearchIds(sim, props.query);
+			const laser = props.selectedId && sim.index.has(props.selectedId) ? galProvenanceTargets(sim, props.selectedId) : [];
+			const sel = props.selectedId ? sim.index.get(props.selectedId) : null;
+			const vb = [galFmt(fit.x - VW / 2 / z), galFmt(fit.y - VH / 2 / z), galFmt(VW / z), galFmt(VH / z)].join(" ");
+
+			return h("div", { className: "fy-gc fy-gc-svgmode" },
+				h("svg", { className: "fy-gc-svg", viewBox: vb, role: "group", "aria-label": "记忆星海", preserveAspectRatio: "xMidYMid meet" },
+					h("g", { className: "fy-gs-guides" },
+						guides.wells.map((w) => h("g", { key: w.key },
+							h("circle", { className: "fy-gs-well", cx: w.x, cy: w.y, r: w.r, style: { stroke: "var(--fy-plat-" + w.key + ")" } }),
+							h("text", { className: "fy-gs-guide-label", x: w.x, y: w.y - w.r - 8, textAnchor: "middle" }, MEM_PLATFORMS[w.key].label + " · " + MEM_PLATFORMS[w.key].sense))),
+						guides.rings.map((rg) => h("g", { key: rg.label },
+							h("circle", { className: "fy-gs-ring", cx: 0, cy: 0, r: rg.r }),
+							h("text", { className: "fy-gs-guide-label", x: 0, y: -rg.r - 5, textAnchor: "middle" }, rg.label)))),
+					h("g", { className: "fy-gs-edges" },
+						sim.links.map((lk, i) => {
+							const a = sim.nodes[lk.a];
+							const b = sim.nodes[lk.b];
+							const c = galEdgeControl(a.x, a.y, b.x, b.y, a.id + ">" + b.id);
+							const lit = focusSet && (a.id === focusId || b.id === focusId);
+							return h("path", {
+								key: i, className: "fy-gs-edge", "data-kind": lk.kind, "data-lit": lit ? "1" : undefined,
+								"data-dim": focusSet && !lit ? "1" : undefined,
+								d: "M " + galFmt(a.x) + " " + galFmt(a.y) + " Q " + galFmt(c.x) + " " + galFmt(c.y) + " " + galFmt(b.x) + " " + galFmt(b.y),
+							});
+						})),
+					sel ? h("g", { className: "fy-gs-laser" }, laser.map((tid) => {
+						const b = sim.index.get(tid);
+						if (!b) return null;
+						const d = "M " + galFmt(sel.x) + " " + galFmt(sel.y) + " L " + galFmt(b.x) + " " + galFmt(b.y);
+						return h("g", { key: tid },
+							h("path", { className: "fy-gs-laser-a", d: d }),
+							h("path", { className: "fy-gs-laser-b", d: d }));
+					})) : null,
+					h("g", { className: "fy-gs-stars" },
+						sim.nodes.map((n) => {
+							const dim = (focusSet && !focusSet.has(n.id)) || (matches.size > 0 && !matches.has(n.id));
+							return h(GalaxySvgStar, {
+								key: n.id, node: n, dim: dim, selected: n.id === props.selectedId, hit: matches.has(n.id),
+								lit: n.id === hoverId || n.id === props.selectedId || matches.has(n.id),
+								onSelect: props.onSelect, onHover: setHoverId,
+							});
+						}))),
+				h(GalaxyLegend),
+				h(GalaxyControls, {
+					field: fieldId, onField: props.onField, zoomPct: Math.round(z * 100),
+					onZoomIn: () => setZoom(clampNum(zoom * 1.25, 0.5, 3)),
+					onZoomOut: () => setZoom(clampNum(zoom / 1.25, 0.5, 3)),
+					onReset: () => setZoom(1),
+				}));
+		}
+
+		// ── Canvas 主组件 ─────────────────────────────────────────────────────────
+		function GalaxyCanvas(props) {
+			const [mode, setMode] = useState(galCanvasCapable() ? "canvas" : "svg");
+			const [zoomPct, setZoomPct] = useState(100);
+			const wrapRef = useRef(null);
+			const canvasRef = useRef(null);
+			const hoverRef = useRef(null);
+			const stRef = useRef(null);
+			if (!stRef.current) stRef.current = galNewState();
+			const propsRef = useRef(props);
+			propsRef.current = props;
+			const st = stRef.current;
+			const fieldId = galFieldId(props.field);
+
+			// 画布生命周期：尺寸、事件、动画循环
+			useEffect(() => {
+				if (mode !== "canvas") return undefined;
+				const wrap = wrapRef.current;
+				const canvas = canvasRef.current;
+				let ctx = null;
+				try { ctx = canvas && typeof canvas.getContext === "function" ? canvas.getContext("2d") : null; } catch { ctx = null; }
+				if (!wrap || !canvas || !ctx || typeof window === "undefined") {
+					setMode("svg");
+					return undefined;
+				}
+				st.alive = true;
+				st.ctx = ctx;
+				st.canvas = canvas;
+				st.wrap = wrap;
+				st.dark = galThemeIsDark(wrap);
+				st.onZoom = setZoomPct;
+
+				const resize = () => {
+					const rect = wrap.getBoundingClientRect();
+					const w = Math.max(160, Math.round(rect.width));
+					const h2 = Math.max(160, Math.round(rect.height));
+					const dpr = Math.min(2, window.devicePixelRatio || 1);
+					if (w === st.w && h2 === st.h && dpr === st.dpr) return;
+					st.w = w;
+					st.h = h2;
+					st.dpr = dpr;
+					canvas.width = Math.round(w * dpr);
+					canvas.height = Math.round(h2 * dpr);
+					canvas.style.width = w + "px";
+					canvas.style.height = h2 + "px";
+					if (st.sim && st.autoFit) st.target = galFitCamera(st.sim, w, h2, w < 720 ? 40 : 90);
+				};
+				let ro = null;
+				if (typeof ResizeObserver !== "undefined") {
+					ro = new ResizeObserver(resize);
+					ro.observe(wrap);
+				} else if (typeof window.addEventListener === "function") {
+					window.addEventListener("resize", resize);
+				}
+				resize();
+				if (st.sim && st.w) {
+					const fit = galFitCamera(st.sim, st.w, st.h, st.w < 720 ? 40 : 90);
+					st.cam.x = fit.x;
+					st.cam.y = fit.y;
+					st.cam.zoom = fit.zoom;
+					st.target = fit;
+				}
+
+				const local = (e) => {
+					const r = canvas.getBoundingClientRect();
+					return { x: e.clientX - r.left, y: e.clientY - r.top };
+				};
+				const pick = (p) => {
+					if (!st.sim) return null;
+					const wp = galToWorld(st.cam, st.w, st.h, p.x, p.y);
+					return hitTestGalaxyNode(st.sim, wp.x, wp.y, st.cam.zoom);
+				};
+				const showHover = (n, p) => {
+					const el = hoverRef.current;
+					if (!el) return;
+					if (!n) {
+						el.style.opacity = "0";
+						return;
+					}
+					el.textContent = (MEM_KIND_LABEL[n.kind] || "") + " · " + galClip(n.label, 22);
+					el.setAttribute("data-kind", n.kind);
+					el.style.opacity = "1";
+					el.style.transform = "translate(" + Math.round(Math.min(p.x + 14, st.w - 200)) + "px," + Math.round(Math.max(8, p.y - 34)) + "px)";
+				};
+				const setHover = (id, p) => {
+					if (st.hover === id) {
+						if (id && p) showHover(st.sim.index.get(id), p);
+						return;
+					}
+					st.hover = id;
+					galRefocus(st);
+					canvas.style.cursor = id ? "pointer" : "grab";
+					showHover(id ? st.sim.index.get(id) : null, p);
+				};
+				const onDown = (e) => {
+					if (e.button != null && e.button !== 0) return;
+					const p = local(e);
+					const hit = pick(p);
+					st.momentum.x = 0;
+					st.momentum.y = 0;
+					st.down = { sx: p.x, sy: p.y, lx: p.x, ly: p.y, id: hit ? hit.id : "", moved: false, panning: false, vx: 0, vy: 0, stamp: performance.now() };
+					try { if (typeof canvas.setPointerCapture === "function" && e.pointerId != null) canvas.setPointerCapture(e.pointerId); } catch {}
+				};
+				const onMove = (e) => {
+					const p = local(e);
+					const d = st.down;
+					if (!d) {
+						const hit = pick(p);
+						setHover(hit ? hit.id : "", p);
+						return;
+					}
+					const dx = p.x - d.lx;
+					const dy = p.y - d.ly;
+					if (!d.moved && Math.hypot(p.x - d.sx, p.y - d.sy) > 4) d.moved = true;
+					if (!d.moved) return;
+					if (d.id) {
+						const n = st.sim.index.get(d.id);
+						if (n) {
+							const wp = galToWorld(st.cam, st.w, st.h, p.x, p.y);
+							n.fx = wp.x;
+							n.fy = wp.y;
+							galReheat(st.sim, 0.45);
+							canvas.style.cursor = "grabbing";
+						}
+					} else {
+						d.panning = true;
+						st.autoFit = false;
+						st.follow = "";
+						st.cam.x -= dx / st.cam.zoom;
+						st.cam.y -= dy / st.cam.zoom;
+						st.target = { x: st.cam.x, y: st.cam.y, zoom: st.cam.zoom };
+						const now = performance.now();
+						const span = Math.max(8, now - d.stamp) / 1000;
+						d.vx = d.vx * 0.7 + (dx / span) * 0.3;
+						d.vy = d.vy * 0.7 + (dy / span) * 0.3;
+						d.stamp = now;
+						canvas.style.cursor = "grabbing";
+					}
+					d.lx = p.x;
+					d.ly = p.y;
+				};
+				const onUp = (e) => {
+					const d = st.down;
+					st.down = null;
+					try { if (typeof canvas.releasePointerCapture === "function" && e.pointerId != null) canvas.releasePointerCapture(e.pointerId); } catch {}
+					if (!d) return;
+					const pr = propsRef.current;
+					if (d.id) {
+						const n = st.sim.index.get(d.id);
+						if (n) {
+							n.fx = null;
+							n.fy = null;
+						}
+						if (!d.moved) {
+							st.selected = d.id;
+							galRefocus(st);
+							galFlyTo(st, d.id, 1.15);
+							if (pr.onSelect) pr.onSelect(d.id);
+						}
+					} else if (!d.moved) {
+						if (st.selected) {
+							st.selected = "";
+							st.follow = "";
+							galRefocus(st);
+							if (pr.onSelect) pr.onSelect("");
+						}
+					} else if (Math.hypot(d.vx, d.vy) > 140) {
+						st.momentum.x = -d.vx / st.cam.zoom;
+						st.momentum.y = -d.vy / st.cam.zoom;
+					}
+					canvas.style.cursor = st.hover ? "pointer" : "grab";
+				};
+				const onLeave = () => {
+					if (!st.down) setHover("", null);
+				};
+				const onWheel = (e) => {
+					if (typeof e.preventDefault === "function") e.preventDefault();
+					const p = local(e);
+					const unit = e.deltaMode === 1 ? 16 : 1;
+					galZoomAt(st, Math.exp(-(Number(e.deltaY) || 0) * unit * 0.0016), p.x, p.y);
+				};
+				const onKey = (e) => {
+					if (e.key === "+" || e.key === "=") galZoomAt(st, 1.2);
+					else if (e.key === "-" || e.key === "_") galZoomAt(st, 1 / 1.2);
+					else if (e.key === "0") { st.autoFit = true; st.follow = ""; }
+				};
+				canvas.addEventListener("pointerdown", onDown);
+				canvas.addEventListener("pointermove", onMove);
+				canvas.addEventListener("pointerup", onUp);
+				canvas.addEventListener("pointercancel", onUp);
+				canvas.addEventListener("pointerleave", onLeave);
+				canvas.addEventListener("wheel", onWheel, { passive: false });
+				canvas.addEventListener("keydown", onKey);
+				canvas.style.cursor = "grab";
+
+				let raf = 0;
+				const loop = (ts) => {
+					if (!st.alive) return;
+					if (propsRef.current.active !== false && !(typeof document !== "undefined" && document.hidden)) galFrame(st, ts);
+					else st.last = 0;
+					raf = window.requestAnimationFrame(loop);
+				};
+				raf = window.requestAnimationFrame(loop);
+
+				return () => {
+					st.alive = false;
+					st.ctx = null;
+					st.onZoom = null;
+					if (raf && typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(raf);
+					if (ro) ro.disconnect();
+					else if (typeof window.removeEventListener === "function") window.removeEventListener("resize", resize);
+					canvas.removeEventListener("pointerdown", onDown);
+					canvas.removeEventListener("pointermove", onMove);
+					canvas.removeEventListener("pointerup", onUp);
+					canvas.removeEventListener("pointercancel", onUp);
+					canvas.removeEventListener("pointerleave", onLeave);
+					canvas.removeEventListener("wheel", onWheel);
+					canvas.removeEventListener("keydown", onKey);
+				};
+			}, [mode]);
+
+			// 图数据变化：重建模拟（保留同源旧位置）
+			useEffect(() => {
+				if (mode !== "canvas") return;
+				galInstall(st, propsRef.current, fieldId);
+			}, [mode, props.graphKey]);
+
+			// 引力场切换：重新点燃 alpha，900ms 流体形变
+			useEffect(() => {
+				if (mode !== "canvas" || !st.sim) return;
+				setGalaxyField(st.sim, fieldId);
+				st.guides = galFieldGuides(st.sim);
+				st.autoFit = st.autoFit || !st.selected;
+			}, [mode, fieldId]);
+
+			// 选中态 / 搜索 / 外部飞行请求
+			useEffect(() => {
+				if (mode !== "canvas") return;
+				st.selected = props.selectedId || "";
+				if (!st.selected) st.follow = "";
+				galRefocus(st);
+			}, [mode, props.selectedId, props.graphKey]);
+
+			useEffect(() => {
+				if (mode !== "canvas") return;
+				st.matches = st.sim ? galSearchIds(st.sim, props.query) : new Set();
+			}, [mode, props.query, props.graphKey]);
+
+			const flyNonce = props.flyTo ? props.flyTo.nonce : 0;
+			useEffect(() => {
+				if (mode !== "canvas" || !props.flyTo || !props.flyTo.id) return;
+				galFlyTo(st, props.flyTo.id, 1.15);
+			}, [mode, flyNonce]);
+
+			if (mode === "svg") {
+				return h(GalaxySvg, {
+					nodes: props.nodes, edges: props.edges, graphKey: props.graphKey, field: fieldId, onField: props.onField,
+					selectedId: props.selectedId, onSelect: (id) => props.onSelect(id), query: props.query,
+				});
+			}
+
+			const topics = (props.nodes || []).filter((n) => n && n.kind === "topic");
+			return h("div", { className: "fy-gc", ref: wrapRef },
+				h("canvas", { className: "fy-gc-canvas", ref: canvasRef, tabIndex: 0, role: "img", "aria-label": "记忆星海：拖动平移，滚轮缩放，点击星体查看溯源" }),
+				h("ul", { className: "fy-sr-only" }, topics.map((n) => h("li", { key: n.id },
+					h("button", { type: "button", onClick: () => props.onSelect(n.id) }, n.label)))),
+				h("div", { className: "fy-gc-hover", ref: hoverRef, "aria-hidden": "true" }),
+				h(GalaxyLegend),
+				h(GalaxyControls, {
+					field: fieldId, onField: props.onField, zoomPct: zoomPct,
+					onZoomIn: () => galZoomAt(st, 1.25),
+					onZoomOut: () => galZoomAt(st, 1 / 1.25),
+					onReset: () => { st.autoFit = true; st.follow = ""; if (st.sim && st.w) st.target = galFitCamera(st.sim, st.w, st.h, st.w < 720 ? 40 : 90); },
+				}));
+		}
+
+		__test.GalaxyCanvas = GalaxyCanvas;
+		__test.GalaxySvg = GalaxySvg;
+		__test.galPathOf = galPathOf;
+		__test.galClip = galClip;
+		__test.galRgba = galRgba;
+
+		// ===== Galaxy Inspector & Provenance Trace Spine =====
+		// 右侧 380px 光学玻璃检视面板：星体详情、艾宾浩斯强度仪、「✦ 唤醒巩固」、荧光溯源脊线。
+		// MemDrawer 保持原有契约（trace / onClose / onRetry / onOpen / onJump），供非星海内的情景 id 使用。
+
+		const MEM_TRACE_LABEL = { raw: "原文", ep: "情景", story: "日故事", topic: "话题", fact: "事实", alarm: "闹钟" };
+
+		function memStamp(node) {
+			if (!node) return "";
+			const clock = clockOf(node.at);
+			const day = node.day || (Number(node.at) > 0 ? localDayOf(node.at) : "");
+			return (day ? String(day).slice(5) : "") + (clock ? " " + clock : "");
+		}
+
+		// 从星海图里取一个星体的直接邻居（按时间新→旧）
+		function memNeighbors(nodes, edges, id) {
+			const key = String(id || "");
+			const byId = {};
+			for (const n of nodes || []) byId[n.id] = n;
+			const seen = new Set();
+			const out = [];
+			for (const e of edges || []) {
+				let other = "";
+				if (String(e.from) === key) other = String(e.to);
+				else if (String(e.to) === key) other = String(e.from);
+				if (!other || seen.has(other) || !byId[other]) continue;
+				seen.add(other);
+				out.push(byId[other]);
+			}
+			return out.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+		}
+
+		function memStoryBullets(story, epId) {
+			const out = [];
+			const want = String(epId || "");
+			const seen = new Set();
+			const walk = (node, depth) => {
+				if (!node || depth > 8 || out.length > 24) return;
+				if (Array.isArray(node)) { for (const item of node) walk(item, depth + 1); return; }
+				if (typeof node !== "object") return;
+				const ids = memAsArray(node.epIds).concat(memAsArray(node.epId));
+				const text = node.text || node.quote;
+				if (ids.includes(want) && typeof text === "string" && text.trim() && !seen.has(text)) {
+					seen.add(text);
+					out.push({ text: text, epIds: ids });
+					return;
+				}
+				for (const value of Object.values(node)) {
+					if (value && typeof value === "object") walk(value, depth + 1);
+				}
+			};
+			walk(story && story.threads, 0);
+			return out;
+		}
+
+		function MemConfBar(props) {
+			const pct = Math.round(clampNum(Number(props.value) * 100, 0, 100));
+			return h("div", { className: "fy-gi-conf", "data-tone": props.tone || "cyan" },
+				h("span", { className: "fy-gi-conf-label" }, props.label || "置信"),
+				h("span", { className: "fy-gi-conf-track" }, h("i", { style: { width: pct + "%" } })),
+				h("b", null, pct + "%"));
+		}
+
+		function MemStrengthGauge(props) {
+			const pct = memStrengthPct(props.strength);
+			const state = memStrengthState(props.strength);
+			return h("div", { className: "fy-gi-gauge", "data-state": state },
+				h("div", { className: "fy-gi-gauge-head" },
+					h(Tip, { text: "艾宾浩斯保持率：85% 以上牢固，60% 以下进入衰退；唤醒巩固会把遗忘曲线重新拉起。", label: "保持率说明" },
+						h("span", { className: "fy-gi-gauge-title" }, "记忆强度")),
+					props.due ? h("span", { className: "fy-tag fy-gi-tag-due" }, "待复习") : null,
+					h("b", null, pct + "%")),
+				h("div", { className: "fy-gi-gauge-track", role: "meter", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct, "aria-label": "记忆强度" },
+					h("i", { className: "fy-gi-gauge-fill", style: { width: pct + "%" } }),
+					h("span", { className: "fy-gi-gauge-mark", style: { left: "60%" } }),
+					h("span", { className: "fy-gi-gauge-mark", style: { left: "85%" } })));
+		}
+
+		// 「✦ 唤醒巩固」：成功后翡翠色绽放；演示态由页面统一给出「仅预览」提示
+		function MemWakeButton(props) {
+			const [phase, setPhase] = useState("idle");
+			const timerRef = useRef(0);
+			useEffect(() => () => { clearTimeout(timerRef.current); }, []);
+			const run = async () => {
+				if (phase === "busy") return;
+				setPhase("busy");
+				let res = null;
+				try { res = await props.onWake(props.id); } catch { res = { ok: false }; }
+				clearTimeout(timerRef.current);
+				if (res && res.ok) {
+					setPhase("burst");
+					timerRef.current = setTimeout(() => setPhase("idle"), 1700);
+				} else {
+					setPhase("idle");
+				}
+			};
+			const sparks = [];
+			for (let i = 0; i < 10; i++) sparks.push(h("i", { key: i, style: { "--a": i * 36 + "deg" } }));
+			return h("button", {
+				type: "button", className: "fy-btn fy-gi-wake" + (phase === "burst" ? " burst" : ""), disabled: phase === "busy",
+				onClick: run, "aria-live": "polite",
+			}, phase === "burst" ? "✓ 已巩固" : phase === "busy" ? "巩固中…" : "✦ 唤醒巩固",
+				phase === "burst" ? h("span", { className: "fy-gi-burst", "aria-hidden": "true" }, sparks) : null);
+		}
+
+		function MemSkeleton() {
+			return h("div", { className: "fy-mp-skel", "aria-label": "读取中" }, h("i"), h("i"), h("i"));
+		}
+
+		function MemTraceStep(props) {
+			const step = props.step || {};
+			const data = props.data || {};
+			const kind = step.kind;
+			const id = step.id ? String(step.id) : "";
+			const missing = step.status === "missing";
+			let body = null;
+			let extra = null;
+
+			if (kind === "raw") {
+				const raw = data.raw;
+				body = raw ? short(raw.text, 400) : "缺失";
+				extra = raw
+					? h("span", { className: "fy-mp-meta" },
+						raw.vis && raw.vis.cls ? h("span", { className: "fy-tag" }, raw.vis.cls) : null,
+						raw.platform || raw.chat ? h("span", { className: "fy-tag" }, [raw.platform, raw.chat].filter(Boolean).join(" ")) : null)
+					: null;
+			} else if (kind === "ep") {
+				const ep = data.ep;
+				body = ep ? (ep.gist || ep.quote || "") : "缺失";
+				extra = ep
+					? h("span", { className: "fy-mp-meta" },
+						ep.who && (ep.who.name || ep.who.kind) ? h("span", { className: "fy-tag" }, ep.who.name || ep.who.kind) : null,
+						ep.day ? h("span", { className: "fy-tag" }, ep.day) : null)
+					: null;
+			} else if (kind === "story") {
+				const story = data.story;
+				const epId = data.ep && data.ep.id;
+				const bullets = memStoryBullets(story, epId);
+				body = story
+					? h("div", null,
+						story.title ? h("div", { className: "fy-mp-sub" }, short(story.title, 160)) : null,
+						bullets.map((bullet, i) => h("div", { className: "fy-gi-bullet", key: i },
+							short(bullet.text, 240),
+							h("span", { className: "fy-mp-kw" }, bullet.epIds.map((ep) =>
+								h("button", { type: "button", className: "fy-mp-id", key: ep, onClick: () => props.onOpen(ep) }, ep))))))
+					: "缺失";
+			} else if (kind === "topic") {
+				const topic = (data.topics || []).find((x) => String(x.id) === id);
+				body = topic ? topic.name || topic.id : id;
+				extra = topic && topic.score != null
+					? h("span", { className: "fy-mp-meta" }, h("span", { className: "fy-tag" }, "分 " + topic.score),
+						topic.via ? h("span", { className: "fy-tag" }, topic.via) : null) : null;
+			} else if (kind === "fact") {
+				const fact = (data.facts || []).find((x) => String(x.id) === id);
+				body = fact ? [fact.s, fact.p, fact.o].filter(Boolean).join(" ") : id;
+				extra = fact
+					? h("span", { className: "fy-mp-meta" },
+						fact.status ? h("span", { className: "fy-tag" }, fact.status) : null,
+						fact.conf ? h("span", { className: "fy-tag" }, "置信 " + fact.conf) : null) : null;
+			} else if (kind === "alarm") {
+				const alarm = (data.alarms || []).find((x) => String(x.id) === id);
+				body = alarm ? alarm.text : id;
+				extra = alarm
+					? h("span", { className: "fy-mp-meta" },
+						alarm.state ? h("span", { className: "fy-tag" }, MEM_ALARM_STATE[alarm.state] || alarm.state) : null,
+						alarm.dueAt ? h("span", { className: "fy-tag" }, whenText(alarm.dueAt)) : null) : null;
+			}
+
+			const current = data.ep && String(data.ep.id) === id;
+			const jump = kind === "story" && id ? () => props.onJump("story", id)
+				: kind === "alarm" && id ? () => props.onJump("alarms", id)
+					: (kind === "topic" || kind === "fact") && id ? () => (props.hasNode && props.hasNode(id) && props.onFly ? props.onFly(id) : props.onOpen(id))
+						: kind === "ep" && id && !current ? () => props.onOpen(id) : null;
+			const idNode = id
+				? (jump
+					? h("button", { type: "button", className: "fy-mp-id", onClick: jump }, id)
+					: h("span", { className: "fy-mp-id" }, id))
+				: null;
+
+			return h("li", {
+				className: "fy-gi-step", "data-kind": kind || "raw", "data-branch": kind === "topic" || kind === "fact" || kind === "alarm" ? "1" : undefined,
+				"data-missing": missing ? "1" : undefined,
+			},
+				h("div", { className: "fy-gi-step-head" },
+					h("span", { className: "fy-tag fy-gi-kindtag" }, MEM_TRACE_LABEL[kind] || kind || "?"),
+					idNode,
+					missing ? h("span", { className: "fy-tag fy-gi-tag-warn" }, "缺失") : null,
+					extra),
+				body ? h("div", { className: "fy-gi-step-body" }, body) : null);
+		}
+
+		// 荧光溯源脊线：原文 → 情景 → 日故事 → 话题 / 事实 / 闹钟
+		function MemTraceSpine(props) {
+			const trace = props.trace;
+			if (!trace || trace.status === "loading") return h(MemSkeleton);
+			if (trace.status === "error") {
+				return h("div", { className: "fy-notice err" }, "读取失败：" + trace.error + " ",
+					h("button", { type: "button", className: "fy-btn", onClick: () => props.onRetry && props.onRetry(trace.id) }, "重试"));
+			}
+			const steps = (trace.data && trace.data.trace) || [];
+			return h("ol", { className: "fy-gi-spine fy-mp-trace" },
+				steps.map((step, i) => h(MemTraceStep, {
+					key: step.kind + ":" + (step.id || i) + ":" + i, step: step, data: trace.data,
+					onOpen: props.onOpen, onJump: props.onJump, onFly: props.onFly, hasNode: props.hasNode,
+				})));
+		}
+
+		function MemNeighborList(props) {
+			const list = (props.items || []).slice(0, props.limit || 8);
+			if (!list.length) return null;
+			return h("div", { className: "fy-gi-section" },
+				h("div", { className: "fy-gi-section-title" }, props.title),
+				h("div", { className: "fy-gi-links" }, list.map((n) => h("button", {
+					type: "button", className: "fy-gi-link", key: n.id, "data-kind": n.kind, "data-platform": n.plat || galPlatformKey(n.platform) || undefined,
+					onClick: () => props.onFly(n.id),
+				},
+					h("i", { className: "fy-gi-link-dot" }),
+					h("span", { className: "fy-gi-link-text" }, short(n.summary || n.label, 36)),
+					n.at ? h("span", { className: "fy-gi-link-time" }, memStamp(n)) : null))));
+		}
+
+		function GalaxyInspector(props) {
+			const node = props.node;
+			const onClose = props.onClose;
+			useEffect(() => {
+				if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
+				const onKey = (e) => { if (e && e.key === "Escape" && onClose) onClose(); };
+				window.addEventListener("keydown", onKey);
+				return () => {
+					if (typeof window.removeEventListener === "function") window.removeEventListener("keydown", onKey);
+				};
+			}, [onClose]);
+			if (!node) return null;
+
+			const plat = galPlatformKey(node.platform);
+			const meta = MEM_PLATFORMS[plat];
+			const neighbors = memNeighbors(props.nodes, props.edges, node.id);
+			const kindLabel = MEM_KIND_LABEL[node.kind] || node.kind;
+			const traceHere = props.trace && props.trace.id === node.id ? props.trace : null;
+			const sections = [];
+
+			if (node.kind === "topic") {
+				sections.push(h("div", { className: "fy-gi-chips", key: "chips" },
+					h("span", { className: "fy-chip" }, "情景 ", h("b", null, node.epCount || 0)),
+					(node.kw || []).map((kw) => h("span", { className: "fy-tag fy-gi-kw", key: kw }, kw))));
+				sections.push(h(MemNeighborList, { key: "eps", title: "星座成员", items: neighbors.filter((n) => n.kind !== "topic"), onFly: props.onFly, limit: 10 }));
+				sections.push(h(MemNeighborList, { key: "rel", title: "相邻话题", items: neighbors.filter((n) => n.kind === "topic"), onFly: props.onFly }));
+			} else if (node.kind === "episode") {
+				sections.push(h("p", { className: "fy-gi-text", key: "text" }, node.summary || node.label));
+				sections.push(h("div", { className: "fy-gi-chips", key: "who" },
+					node.who && (node.who.name || node.who.kind) ? h("span", { className: "fy-tag" }, node.who.name || node.who.kind) : null,
+					node.salience != null ? h("span", { className: "fy-tag" }, "显著度 " + Math.round(Number(node.salience) * 100) + "%") : null));
+				sections.push(h(MemStrengthGauge, { key: "gauge", strength: node.strength, due: node.due }));
+				sections.push(h("div", { className: "fy-gi-actions", key: "wake" },
+					h(MemWakeButton, { id: node.id, onWake: props.onWake })));
+				sections.push(h(MemNeighborList, { key: "rel", title: "关联星体", items: neighbors, onFly: props.onFly }));
+			} else if (node.kind === "fact") {
+				sections.push(h("div", { className: "fy-gi-chips", key: "chips" },
+					node.disputed ? h("span", { className: "fy-tag fy-gi-tag-warn" }, "存疑") : h("span", { className: "fy-tag fy-gi-tag-ok" }, "已确立")));
+				sections.push(h(MemConfBar, { key: "conf", value: node.conf, tone: node.disputed ? "amber" : "cyan" }));
+				sections.push(h(MemNeighborList, { key: "ev", title: "证据情景", items: neighbors, onFly: props.onFly }));
+			} else if (node.kind === "entity") {
+				sections.push(h(MemNeighborList, { key: "ev", title: "出现于", items: neighbors, onFly: props.onFly }));
+			} else {
+				sections.push(h("p", { className: "fy-gi-text fy-gi-dream-text", key: "text" }, node.text || node.label));
+				sections.push(h("div", { className: "fy-gi-chips", key: "chips" },
+					h("span", { className: "fy-tag fy-gi-dreamtag" }, MEM_DREAM_KIND[node.dreamKind] || node.dreamKind || "梦")));
+				sections.push(h(MemConfBar, { key: "conf", value: node.conf, tone: "violet" }));
+				sections.push(h("div", { className: "fy-gi-section", key: "prov" },
+					h("div", { className: "fy-gi-section-title" }, "溯源情景"),
+					h("div", { className: "fy-mp-kw" }, memAsArray(node.prov).map((id) =>
+						h("button", { type: "button", className: "fy-mp-id", key: id, onClick: () => props.onOpen(id) }, id)))));
+			}
+
+			return h("aside", { className: "fy-gi fy-mp-drawer", role: "dialog", "aria-label": "星体检视", "data-kind": node.kind },
+				h("div", { className: "fy-gi-head" },
+					h("span", { className: "fy-gi-kind", "data-kind": node.kind }, kindLabel),
+					meta && plat ? h("span", { className: "fy-gi-plat", "data-platform": plat },
+						h(ChannelGlyph, { channel: plat, size: 13 }), meta.label) : null,
+					memStamp(node) ? h("span", { className: "fy-gi-time" }, memStamp(node)) : null,
+					h("button", { type: "button", className: "fy-btn fy-icon-btn fy-gi-close", onClick: onClose, "aria-label": "关闭检视" }, "✕")),
+				h("div", { className: "fy-gi-body" },
+					h("h3", { className: "fy-gi-title" }, node.kind === "episode" || node.kind === "dream" ? kindLabel : node.label),
+					sections,
+					node.kind === "episode" ? h("div", { className: "fy-gi-section" },
+						h("div", { className: "fy-gi-section-title" }, "溯源脊线"),
+						traceHere
+							? h(MemTraceSpine, { trace: traceHere, onOpen: props.onOpen, onJump: props.onJump, onFly: props.onFly, hasNode: props.hasNode, onRetry: props.onRetry })
+							: h(MemSkeleton)) : null));
+		}
+
+		// 溯源抽屉（兼容旧契约）：非星海内的情景 id 直接在此展开溯源脊线
+		function MemDrawer(props) {
+			const trace = props.trace;
+			const onClose = props.onClose;
+			useEffect(() => {
+				if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
+				const onKey = (e) => { if (e && e.key === "Escape" && onClose) onClose(); };
+				window.addEventListener("keydown", onKey);
+				return () => {
+					if (typeof window.removeEventListener === "function") window.removeEventListener("keydown", onKey);
+				};
+			}, [onClose]);
+
+			return h("aside", { className: "fy-gi fy-mp-drawer", role: "dialog", "aria-label": "溯源" },
+				h("div", { className: "fy-gi-head" },
+					h("span", { className: "fy-gi-kind", "data-kind": "trace" }, "溯源"),
+					h("button", { type: "button", className: "fy-btn fy-icon-btn fy-gi-close", onClick: onClose, "aria-label": "关闭溯源" }, "×")),
+				h("div", { className: "fy-gi-body" },
+					h(MemTraceSpine, { trace: trace, onOpen: props.onOpen, onJump: props.onJump, onFly: props.onFly, hasNode: props.hasNode, onRetry: props.onRetry })));
+		}
+
+		__test.MemDrawer = MemDrawer;
+		__test.GalaxyInspector = GalaxyInspector;
+		__test.MemTraceSpine = MemTraceSpine;
+		__test.memNeighbors = memNeighbors;
+		__test.memStoryBullets = memStoryBullets;
+
+		// ===== Chronicle Cinema (时光胶片) =====
+		// 月记丝带 · 日故事胶片卡 · 全息梦境卡 · 跨平台情景胶卷，织在一根发光的时间脊线上，
+		// 右缘 44px 日期刻度轨支持悬停放大镜与点击平滑跳转。
+
+		const MEM_CC_FILTERS = [
+			{ id: "all", label: "全部" },
+			{ id: "story", label: "日故事" },
+			{ id: "dream", label: "梦境" },
+			{ id: "journal", label: "月记" },
+			{ id: "ep", label: "对话情景" },
+		];
+
+		const memDayLabel = (day) => {
+			const key = String(day || "");
+			const today = localToday();
+			const back = Math.round((Date.parse(today + "T12:00:00") - Date.parse(key + "T12:00:00")) / 86400000);
+			const tag = back === 0 ? "今天" : back === 1 ? "昨天" : back === 2 ? "前天" : "";
+			return { md: key.slice(5).replace("-", "月") + "日", week: memWeekdayOf(key), tag: tag };
+		};
+
+		// 查询词高亮：返回字符串与 <mark> 交织的子节点
+		function memHighlight(text, query) {
+			const src = String(text == null ? "" : text);
+			const q = String(query || "").trim();
+			if (!q) return src;
+			const lower = src.toLowerCase();
+			const needle = q.toLowerCase();
+			const out = [];
+			let from = 0;
+			let at = lower.indexOf(needle, from);
+			let n = 0;
+			while (at >= 0 && n < 12) {
+				if (at > from) out.push(src.slice(from, at));
+				out.push(h("mark", { className: "fy-cc-mark", key: "m" + n }, src.slice(at, at + needle.length)));
+				from = at + needle.length;
+				at = lower.indexOf(needle, from);
+				n++;
+			}
+			if (from < src.length) out.push(src.slice(from));
+			return out.length ? out : src;
+		}
+
+		const memHasText = (text, query) => {
+			const q = String(query || "").trim().toLowerCase();
+			return !!q && String(text == null ? "" : text).toLowerCase().includes(q);
+		};
+
+		// 极简 Markdown：标题 / 引用 / 列表 / 粗体 / 斜体 / 行内代码
+		function memInlineMarkdown(text, keyBase) {
+			const parts = String(text).split(/(\*\*[^*]+\*\*|\*[^*]+\*|\x60[^\x60]+\x60)/);
+			return parts.filter((p) => p !== "").map((part, i) => {
+				const key = keyBase + "-" + i;
+				if (part.startsWith("**") && part.endsWith("**") && part.length > 4) return h("strong", { key: key }, part.slice(2, -2));
+				if (part.startsWith("\x60") && part.endsWith("\x60") && part.length > 2) return h("code", { key: key }, part.slice(1, -1));
+				if (part.startsWith("*") && part.endsWith("*") && part.length > 2) return h("em", { key: key }, part.slice(1, -1));
+				return part;
+			});
+		}
+
+		function memRenderMarkdown(text) {
+			const lines = String(text == null ? "" : text).replace(/\r\n/g, "\n").split("\n");
+			const out = [];
+			let list = null;
+			const flush = () => {
+				if (list) {
+					out.push(h("ul", { key: "ul" + out.length }, list));
+					list = null;
+				}
+			};
+			lines.forEach((raw, i) => {
+				const line = raw.trimEnd();
+				const key = "md" + i;
+				if (!line.trim()) { flush(); return; }
+				const heading = /^(#{1,3})\s+(.*)$/.exec(line);
+				const bullet = /^\s*[-*]\s+(.*)$/.exec(line);
+				const quote = /^>\s?(.*)$/.exec(line);
+				if (bullet) {
+					if (!list) list = [];
+					list.push(h("li", { key: key }, memInlineMarkdown(bullet[1], key)));
+					return;
+				}
+				flush();
+				if (heading) out.push(h("h" + (heading[1].length + 3), { key: key, className: "fy-cc-md-h" }, memInlineMarkdown(heading[2], key)));
+				else if (quote) out.push(h("blockquote", { key: key }, memInlineMarkdown(quote[1], key)));
+				else out.push(h("p", { key: key }, memInlineMarkdown(line, key)));
+			});
+			flush();
+			return out;
+		}
+
+		// 把四个视图编织成按日期倒序的分区（纯函数，便于单测）
+		function memBuildChronicle(src) {
+			const days = new Map();
+			const get = (day) => {
+				if (!days.has(day)) days.set(day, { day: day, episodes: [], story: null, dreams: [], density: 0 });
+				return days.get(day);
+			};
+			const platformById = src.platformById || {};
+			const timeline = src.timeline && Array.isArray(src.timeline.days) ? src.timeline.days : [];
+			for (const d of timeline) {
+				if (!d || !d.day || d.day === "unknown") continue;
+				for (const it of d.items || []) {
+					const plat = galPlatformKey(it.platform) || platformById[it.id] || "";
+					get(d.day).episodes.push(Object.assign({}, it, { plat: plat }));
+				}
+			}
+			for (const day of Object.keys(src.stories || {})) {
+				const story = src.stories[day];
+				if (story && typeof story === "object" && !Array.isArray(story)) get(day).story = story;
+			}
+			for (const dr of memNormalizeList(src.dreams)) {
+				if (dr && dr.day) get(String(dr.day)).dreams.push(dr);
+			}
+			const sections = Array.from(days.values()).sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+			let maxDensity = 1;
+			for (const s of sections) {
+				s.density = s.episodes.length + s.dreams.length * 2 + (s.story ? 2 : 0);
+				if (s.density > maxDensity) maxDensity = s.density;
+			}
+			return { sections: sections, maxDensity: maxDensity };
+		}
+
+		function ChronicleRibbon(props) {
+			const journal = props.journal;
+			const lines = journal && Array.isArray(journal.lines) ? journal.lines.slice().sort((a, b) => (a.day < b.day ? 1 : -1)) : [];
+			if (!lines.length) return null;
+			return h("section", Object.assign({ className: "fy-cc-ribbon", "data-dim": props.dim ? "1" : undefined }, spotlightProps()),
+				h("header", { className: "fy-cc-ribbon-head" },
+					h("span", { className: "fy-cc-ribbon-month" }, (journal.month || "") + " 月记"),
+					h("span", { className: "fy-tag" }, lines.length + " 行")),
+				h("div", { className: "fy-cc-ribbon-lines" }, lines.map((line, i) => h("button", {
+					type: "button", className: "fy-cc-ribbon-line", key: (line.day || "") + i, onClick: () => props.onDay(line.day),
+				},
+					h("span", { className: "fy-mp-time" }, String(line.day || "").slice(5)),
+					h("span", { className: "fy-cc-ribbon-text" }, memHighlight(short(line.text, 160), props.query)),
+					line.rev > 1 ? h("span", { className: "fy-tag fy-cc-rev" }, "第 " + line.rev + " 版") : null))));
+		}
+
+		function ChronicleStory(props) {
+			const story = props.story;
+			const threads = Array.isArray(story.threads) ? story.threads : [];
+			const opens = Array.isArray(story.open) ? story.open : [];
+			const dim = props.query && !memHasText(JSON.stringify(story), props.query);
+			return h("article", Object.assign({ className: "fy-cc-card fy-cc-story", "data-dim": dim ? "1" : undefined }, spotlightProps()),
+				h("div", { className: "fy-cc-kind" }, h("i"), "日故事"),
+				story.title || story.journalLine
+					? h("h3", { className: "fy-cc-title" }, memHighlight(short(story.title || story.journalLine, 80), props.query)) : null,
+				threads.length ? h("div", { className: "fy-cc-threads" }, threads.map((thread, i) => {
+					const bullets = Array.isArray(thread && thread.bullets) ? thread.bullets : [];
+					const name = (thread && (thread.title || thread.name || thread.topic || thread.label)) || "第" + (i + 1) + "段";
+					return h("div", { className: "fy-cc-thread", key: (thread && thread.id) || i },
+						h("div", { className: "fy-cc-thread-title" }, memHighlight(String(name), props.query)),
+						bullets.map((b, bi) => h("div", { className: "fy-cc-bullet", key: bi },
+							h("span", null, memHighlight(short(b && b.text, 240), props.query)),
+							h("span", { className: "fy-mp-kw" }, memAsArray(b && b.epIds).map((id) =>
+								h("button", { type: "button", className: "fy-mp-id", key: id, onClick: () => props.onOpen(id) }, id))))));
+				})) : null,
+				story.owner && story.owner.digest
+					? h("blockquote", { className: "fy-cc-digest" }, memHighlight(short(story.owner.digest, 240), props.query)) : null,
+				opens.length ? h("div", { className: "fy-cc-opens" }, opens.map((item, i) => h("div", { className: "fy-cc-open", key: i },
+					h("i", { "aria-hidden": "true" }),
+					memHighlight(short(typeof item === "string" ? item : (item && (item.text || item.title)) || "", 200), props.query)))) : null);
+		}
+
+		function ChronicleDream(props) {
+			const [open, setOpen] = useState(false);
+			const dream = props.dream;
+			const conf = Math.round(clampNum(Number(dream.conf) * 100, 0, 100));
+			const dim = props.query && !memHasText(dream.text, props.query);
+			return h("article", Object.assign({ className: "fy-cc-card fy-cc-dream", "data-dim": dim ? "1" : undefined }, spotlightProps()),
+				h("div", { className: "fy-cc-kind" }, h("i"), "梦境",
+					h("span", { className: "fy-tag fy-cc-dreamtag" }, MEM_DREAM_KIND[dream.kind] || dream.kind || "梦")),
+				h("p", { className: "fy-cc-dream-text" }, memHighlight(short(dream.text, 300), props.query)),
+				h("div", { className: "fy-cc-confrow" },
+					h("span", null, "置信"),
+					h("span", { className: "fy-cc-conf" }, h("i", { style: { width: conf + "%" } })),
+					h("b", null, conf + "%")),
+				h("div", { className: "fy-cc-dream-foot" },
+					h("span", { className: "fy-mp-kw" },
+						memAsArray(dream.prov).map((id) => h("button", { type: "button", className: "fy-mp-id", key: id, onClick: () => props.onOpen(id) }, id)),
+						memAsArray(dream.topics).map((id) => h("span", { className: "fy-tag", key: id }, props.topicName(id)))),
+					h("span", { className: "fy-cc-dream-actions" },
+						props.prose ? h("button", { type: "button", className: "fy-btn", "aria-expanded": open ? "true" : "false", onClick: () => setOpen(!open) }, open ? "收起梦境记述" : "展开梦境记述") : null,
+						props.hasNode(dream.id) ? h("button", { type: "button", className: "fy-btn fy-cc-locate", onClick: () => props.onLocate(dream.id) }, "在星海定位 ✦") : null)),
+				open && props.prose ? h("div", { className: "fy-cc-prose" }, memRenderMarkdown(props.prose)) : null);
+		}
+
+		function ChronicleFilm(props) {
+			const eps = props.episodes;
+			if (!eps.length) return null;
+			return h("div", { className: "fy-cc-film" },
+				h("div", { className: "fy-cc-kind" }, h("i"), "对话情景", h("span", { className: "fy-tag" }, eps.length + " 条")),
+				h("div", { className: "fy-cc-film-strip" }, eps.map((ep) => {
+					const dim = props.query && !memHasText(ep.text, props.query);
+					const meta = MEM_PLATFORMS[ep.plat] || MEM_PLATFORMS.misc;
+					return h("button", {
+						type: "button", className: "fy-mp-item fy-cc-ep", key: ep.id, "data-platform": ep.plat || "misc",
+						"data-dim": dim ? "1" : undefined, onClick: () => props.onOpen(ep.id),
+					},
+						h("span", { className: "fy-mp-time" }, clockOf(ep.at)),
+						h("span", { className: "fy-cc-beacon", title: meta.label }, ep.plat ? h(ChannelGlyph, { channel: ep.plat, size: 12 }) : null),
+						h("span", { className: "fy-mp-who" }, (ep.who && (ep.who.name || ep.who.kind)) || "?"),
+						h("span", { className: "fy-mp-text fy-cc-ep-text" }, memHighlight(short(ep.text, 200), props.query)));
+				})));
+		}
+
+		function ChronicleRail(props) {
+			const [loupe, setLoupe] = useState(null);
+			const sections = props.sections;
+			if (!sections.length) return null;
+			return h("nav", { className: "fy-cc-rail", "aria-label": "日期刻度", onMouseLeave: () => setLoupe(null) },
+				sections.map((s, i) => {
+					const pct = Math.round(18 + (s.density / props.maxDensity) * 82);
+					return h("button", {
+						type: "button", className: "fy-cc-tick", key: s.day, "data-active": props.activeDay === s.day ? "1" : undefined,
+						"aria-label": s.day + "，" + s.density + " 条记忆", onClick: () => props.onJump(s.day),
+						onMouseEnter: () => setLoupe({ day: s.day, i: i, count: s.density, dream: s.dreams.length }),
+						onFocus: () => setLoupe({ day: s.day, i: i, count: s.density, dream: s.dreams.length }),
+						onBlur: () => setLoupe(null),
+					},
+						h("i", { className: "fy-cc-tick-bar", style: { width: pct + "%" } }),
+						s.dreams.length ? h("i", { className: "fy-cc-tick-dream" }) : null);
+				}),
+				loupe ? h("div", { className: "fy-cc-loupe", style: { top: Math.round(((loupe.i + 0.5) / sections.length) * 100) + "%" } },
+					h("b", null, memDayLabel(loupe.day).md),
+					h("span", null, memDayLabel(loupe.day).week),
+					h("em", null, loupe.count + " 条" + (loupe.dream ? " · 梦" : ""))) : null);
+		}
+
+		function ChronicleCinema(props) {
+			const U = props.U;
+			const [filter, setFilter] = useState("all");
+			const [plats, setPlats] = useState([]);
+			const [activeDay, setActiveDay] = useState("");
+			const scrollRef = useRef(null);
+			const activeRef = useRef("");
+
+			const tlEntry = U.get("timeline");
+			const dreamEntry = U.get("dream");
+			const journalEntry = U.get("journal");
+			const tlData = tlEntry && tlEntry.status === "ok" ? tlEntry.data : null;
+			const days = tlData && Array.isArray(tlData.days) ? tlData.days.map((d) => d.day).filter((d) => d && d !== "unknown").slice(0, 7) : [];
+			const dayKey = days.join("|");
+
+			useEffect(() => { U.ensure(["timeline", "journal", "dream"]); }, [U.demo]);
+			useEffect(() => {
+				if (dayKey) U.ensure(days.map((d) => "story:" + d));
+			}, [dayKey, U.demo]);
+
+			const stories = {};
+			for (const d of days) {
+				const e = U.get("story:" + d);
+				if (e && e.status === "ok") stories[d] = e.data;
+			}
+			const platformById = {};
+			const topicNames = {};
+			for (const n of U.nodes) {
+				if (n.kind === "episode") platformById[n.id] = galPlatformKey(n.platform);
+				if (n.kind === "topic") topicNames[n.id] = n.label;
+			}
+			const nodeIds = {};
+			for (const n of U.nodes) nodeIds[n.id] = true;
+			const dreamData = dreamEntry && dreamEntry.status === "ok" ? dreamEntry.data : null;
+			const prose = dreamData && typeof dreamData.prose === "string" ? dreamData.prose : "";
+			const proseDay = dreamData && dreamData.proseDay ? String(dreamData.proseDay) : "";
+			const journal = journalEntry && journalEntry.status === "ok" ? journalEntry.data : null;
+
+			const chron = memBuildChronicle({ timeline: tlData, stories: stories, dreams: dreamData, platformById: platformById });
+			const query = String(props.query || "").trim();
+			const showAll = filter === "all";
+			const visible = [];
+			for (const s of chron.sections) {
+				const eps = (showAll || filter === "ep")
+					? s.episodes.filter((e) => !plats.length || plats.includes(e.plat))
+					: [];
+				const story = showAll || filter === "story" ? s.story : null;
+				const dreams = showAll || filter === "dream" ? s.dreams : [];
+				if (eps.length || story || dreams.length) visible.push({ day: s.day, eps: eps, story: story, dreams: dreams, density: s.density, all: s });
+			}
+			const ribbonVisible = (showAll || filter === "journal") && journal && Array.isArray(journal.lines) && journal.lines.length > 0;
+
+			const scrollToDay = useCallback((day) => {
+				const root = scrollRef.current;
+				if (!root || typeof root.querySelector !== "function") return;
+				const el = root.querySelector('[data-day="' + day + '"]');
+				if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "start" });
+			}, []);
+
+			const focusNonce = props.focusDay ? props.focusDay.nonce : 0;
+			useEffect(() => {
+				if (!props.focusDay || !props.focusDay.day) return undefined;
+				setFilter("all");
+				setPlats([]);
+				const timer = setTimeout(() => scrollToDay(props.focusDay.day), 80);
+				return () => clearTimeout(timer);
+			}, [focusNonce]);
+
+			const onScroll = () => {
+				const root = scrollRef.current;
+				if (!root || typeof root.querySelectorAll !== "function" || typeof root.getBoundingClientRect !== "function") return;
+				const top = root.getBoundingClientRect().top;
+				let pick = "";
+				const nodes = root.querySelectorAll("[data-day]");
+				for (let i = 0; i < nodes.length; i++) {
+					if (nodes[i].getBoundingClientRect().top - top < 140) pick = nodes[i].getAttribute("data-day");
+					else break;
+				}
+				if (pick && pick !== activeRef.current) {
+					activeRef.current = pick;
+					setActiveDay(pick);
+				}
+			};
+
+			const togglePlat = (key) => setPlats(plats.includes(key) ? plats.filter((k) => k !== key) : plats.concat(key));
+			const status = !tlEntry || tlEntry.status === "loading" ? "loading" : tlEntry.status === "error" ? "error" : "ok";
+			let matchCount = 0;
+			if (query) {
+				for (const v of visible) {
+					for (const e of v.eps) if (memHasText(e.text, query)) matchCount++;
+					if (v.story && memHasText(JSON.stringify(v.story), query)) matchCount++;
+					for (const d of v.dreams) if (memHasText(d.text, query)) matchCount++;
+				}
+			}
+
+			let content = null;
+			if (status === "loading") content = h(MemSkeleton);
+			else if (status === "error") {
+				content = h("div", { className: "fy-notice err" }, "读取失败：" + tlEntry.error + " ",
+					h("button", { type: "button", className: "fy-btn", onClick: () => U.reload("timeline") }, "重试"));
+			} else if (!visible.length && !ribbonVisible) {
+				content = h("div", { className: "fy-mp-empty" }, "还没有记录");
+			} else {
+				content = h("div", { className: "fy-cc-flow" },
+					ribbonVisible ? h(ChronicleRibbon, {
+						journal: journal, query: query, onDay: (day) => { if (day) scrollToDay(day); },
+					}) : null,
+					visible.map((v) => {
+						const meta = memDayLabel(v.day);
+						return h("section", { className: "fy-cc-day", key: v.day, "data-day": v.day },
+							h("header", { className: "fy-cc-day-head" },
+								h("span", { className: "fy-cc-node", "aria-hidden": "true" }),
+								h("b", null, meta.md),
+								h("span", { className: "fy-cc-week" }, meta.week),
+								meta.tag ? h("span", { className: "fy-tag fy-cc-today" }, meta.tag) : null),
+							v.story ? h(ChronicleStory, { story: v.story, query: query, onOpen: props.onOpenTrace }) : null,
+							v.dreams.map((d) => h(ChronicleDream, {
+								key: d.id || d.text, dream: d, query: query, onOpen: props.onOpenTrace, onLocate: props.onLocate,
+								hasNode: (id) => !!nodeIds[id], topicName: (id) => topicNames[id] || id,
+								prose: proseDay && d.day === proseDay ? prose : "",
+							})),
+							h(ChronicleFilm, { episodes: v.eps, query: query, onOpen: props.onOpenTrace }));
+					}));
+			}
+
+			return h("div", { className: "fy-cc" },
+				h("div", { className: "fy-cc-bar" },
+					h("div", { className: "fy-cc-pills", role: "tablist", "aria-label": "胶片筛选" },
+						MEM_CC_FILTERS.map((f) => h("button", {
+							type: "button", role: "tab", key: f.id, className: "fy-cc-pill" + (filter === f.id ? " on" : ""),
+							"aria-selected": filter === f.id ? "true" : "false", onClick: () => setFilter(f.id),
+						}, f.label))),
+					h("div", { className: "fy-cc-plats", role: "group", "aria-label": "平台筛选" },
+						MEM_PLATFORM_KEYS.map((k) => h("button", {
+							type: "button", key: k, className: "fy-cc-platdot", "data-platform": k, "aria-pressed": plats.includes(k) ? "true" : "false",
+							onClick: () => togglePlat(k), title: MEM_PLATFORMS[k].label,
+						}, h("i"), h("span", null, MEM_PLATFORMS[k].label)))),
+					query ? h("span", { className: "fy-chip fy-cc-matches" }, "匹配 ", h("b", null, matchCount)) : null),
+				h("div", { className: "fy-cc-scroll", ref: scrollRef, onScroll: onScroll }, content),
+				status === "ok" ? h(ChronicleRail, { sections: visible.map((v) => v.all), maxDensity: chron.maxDensity, activeDay: activeDay, onJump: scrollToDay }) : null);
+		}
+
+		__test.ChronicleCinema = ChronicleCinema;
+		__test.memBuildChronicle = memBuildChronicle;
+		__test.memRenderMarkdown = memRenderMarkdown;
+		__test.memHighlight = memHighlight;
+
+		// ===== Self Portrait · Ebbinghaus Curve · Alarms Board (自我与提醒) =====
+		// 左 58%：我是谁三层玻璃卷轴 + 交互式对数艾宾浩斯保持曲线；右 42%：实时闹钟与巡更板。
+		// 所有写操作经 U.act（演示星海下由 guardMemDemo 统一拦截并给出温和提示）。
+
+		const MEM_CURVE = { w: 640, h: 270, l: 46, r: 18, t: 18, b: 36, maxDays: 64 };
+		const MEM_REVIEW_FILTERS = [
+			{ id: "all", label: "全部" },
+			{ id: "due", label: "待复习" },
+			{ id: "decayed", label: "衰退中" },
+		];
+
+		function memCurveX(days) {
+			const c = MEM_CURVE;
+			const t = clampNum(days, 0, c.maxDays);
+			return c.l + (Math.log1p(t) / Math.log1p(c.maxDays)) * (c.w - c.l - c.r);
+		}
+
+		function memCurveY(retention) {
+			const c = MEM_CURVE;
+			return c.t + (1 - clampNum(retention, 0, 1)) * (c.h - c.t - c.b);
+		}
+
+		// R(t) = S0 · 0.97^t，横轴取对数；路径命令一律带空格
+		function memCurvePath(s0, fromDay) {
+			const pts = [];
+			const start = Math.max(0, Math.floor(Number(fromDay) || 0));
+			for (let day = start; day <= MEM_CURVE.maxDays; day++) {
+				pts.push(Math.round(memCurveX(day) * 10) / 10 + " " + Math.round(memCurveY(memRetention(s0, day - start)) * 10) / 10);
+			}
+			return "M " + pts.join(" L ");
+		}
+
+		function memReviewAge(row, now) {
+			const hit = Number(row.lastHit) || 0;
+			const days = hit > 0 ? (now - hit) / MEM_DAY_MS : Number(row.stabilityDays) || 1;
+			return clampNum(days, 0.1, MEM_CURVE.maxDays);
+		}
+
+		function MemLockIcon() {
+			return h("svg", {
+				width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7,
+				strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true",
+			},
+				h("rect", { x: 5, y: 11, width: 14, height: 9, rx: 2.2 }),
+				h("path", { d: "M 8 11 L 8 8 A 4 4 0 0 1 16 8 L 16 11" }),
+				h("circle", { cx: 12, cy: 15.5, r: 1.1, fill: "currentColor", stroke: "none" }));
+		}
+
+		function SelfPortrait(props) {
+			const entry = props.entry;
+			if (!entry || entry.status === "loading") return h(MemSkeleton);
+			if (entry.status === "error") {
+				return h("div", { className: "fy-notice err" }, "读取失败：" + entry.error + " ",
+					h("button", { type: "button", className: "fy-btn", onClick: props.onRetry }, "重试"));
+			}
+			const d = entry.data || {};
+			const meta = d.meta || {};
+			const history = Array.isArray(d.history) ? d.history : [];
+			const wins = Array.isArray(d.wins) ? d.wins : [];
+			const prov = memAsArray(meta.prov);
+			const blank = (text) => (text && String(text).trim() ? text : "还没有记录");
+
+			return h("section", Object.assign({ className: "fy-sa-card fy-sa-who" }, spotlightProps()),
+				h("header", { className: "fy-sa-head" },
+					h("h3", null, "我是谁"),
+					meta.version ? h("span", { className: "fy-tag fy-sa-ver" }, "v" + meta.version) : null,
+					meta.updatedAt ? h("span", { className: "fy-sa-when" }, whenText(meta.updatedAt)) : null),
+				h("div", { className: "fy-sa-layers" },
+					h("div", { className: "fy-sa-layer fy-sa-owner" },
+						h("div", { className: "fy-sa-layer-tag" }, h(MemLockIcon), "主人"),
+						h("p", null, blank(d.owner))),
+					h("div", { className: "fy-sa-layer fy-sa-self" },
+						h("div", { className: "fy-sa-layer-tag" }, h("i", { className: "fy-sa-pulse" }), "我自己"),
+						h("p", null, blank(d.self)),
+						meta.lastReason ? h("div", { className: "fy-sa-reason" },
+							meta.lastSection ? h("span", { className: "fy-tag" }, meta.lastSection) : null, meta.lastReason) : null,
+						prov.length ? h("div", { className: "fy-mp-kw" }, prov.map((id) =>
+							h("button", { type: "button", className: "fy-mp-id", key: id, onClick: () => props.onOpen(id) }, id))) : null),
+					h("blockquote", { className: "fy-sa-layer fy-sa-narr" },
+						h("div", { className: "fy-sa-layer-tag" }, "叙事"),
+						h("p", null, blank(d.narrative)))),
+				history.length ? h("div", { className: "fy-sa-history", role: "list", "aria-label": "版本历史" }, history.map((item, i) => h("div", {
+					className: "fy-sa-frame", role: "listitem", key: (item.file || "") + i,
+				},
+					h("b", null, String(item.file || "").replace(/\.md$/i, "") || "v" + i),
+					h("span", null, item.at ? whenText(item.at) : "")))) : null,
+				wins.length ? h("div", { className: "fy-sa-wins" }, wins.map((w, i) => h("span", { className: "fy-sa-win", key: w.id || i, title: w.source || undefined },
+					h("i", { "aria-hidden": "true" }, "✓"), short(w.text, 28)))) : null);
+		}
+
+		function EbbinghausCurve(props) {
+			const c = MEM_CURVE;
+			const rows = props.rows;
+			const selected = props.selected;
+			const now = props.now;
+			const sel = selected ? rows.find((r) => r.id === selected) : null;
+			const sAge = sel ? memReviewAge(sel, now) : 0;
+			const ticks = [0, 1, 3, 7, 14, 30, 64];
+			const yTop = memCurveY(1);
+			const yBot = memCurveY(0);
+			const area = memCurvePath(1, 0) + " L " + Math.round(memCurveX(c.maxDays) * 10) / 10 + " " + Math.round(yBot * 10) / 10 + " L " + Math.round(memCurveX(0) * 10) / 10 + " " + Math.round(yBot * 10) / 10 + " Z";
+
+			return h("svg", { className: "fy-sa-curve", viewBox: "0 0 " + c.w + " " + c.h, role: "group", "aria-label": "艾宾浩斯保持曲线" },
+				h("defs", null,
+					h("linearGradient", { id: "fy-sa-curve-fill", x1: 0, y1: 0, x2: 0, y2: 1 },
+						h("stop", { offset: "0%", stopColor: "var(--fy-ok)", stopOpacity: 0.28 }),
+						h("stop", { offset: "100%", stopColor: "var(--fy-ok)", stopOpacity: 0 }))),
+				h("rect", { className: "fy-sa-danger", x: c.l, y: memCurveY(0.6), width: c.w - c.l - c.r, height: yBot - memCurveY(0.6) }),
+				[1, 0.85, 0.6, 0.3, 0].map((p) => h("g", { key: p },
+					h("line", { className: "fy-sa-grid" + (p === 0.85 ? " is-threshold" : "") + (p === 0.6 ? " is-danger" : ""), x1: c.l, y1: memCurveY(p), x2: c.w - c.r, y2: memCurveY(p) }),
+					h("text", { className: "fy-sa-axis", x: c.l - 8, y: memCurveY(p) + 3.5, textAnchor: "end" }, Math.round(p * 100) + "%"))),
+				ticks.map((t) => h("g", { key: t },
+					h("line", { className: "fy-sa-tick", x1: memCurveX(t), y1: yBot, x2: memCurveX(t), y2: yBot + 5 }),
+					h("text", { className: "fy-sa-axis", x: memCurveX(t), y: yBot + 18, textAnchor: "middle" }, t === 0 ? "今" : t + " 天"))),
+				h("text", { className: "fy-sa-thresh", x: c.w - c.r - 4, y: memCurveY(0.85) - 5, textAnchor: "end" }, "85% 复习线"),
+				h("text", { className: "fy-sa-thresh is-danger", x: c.w - c.r - 4, y: memCurveY(0.6) + 13, textAnchor: "end" }, "60% 衰退带"),
+				h("path", { className: "fy-sa-area", d: area, fill: "url(#fy-sa-curve-fill)" }),
+				h("path", { className: "fy-sa-line", d: memCurvePath(1, 0) }),
+				sel ? h("path", { className: "fy-sa-proj", d: memCurvePath(Number(sel.strength) || 0, Math.round(sAge)) }) : null,
+				rows.map((r) => {
+					const st = memStrengthState(r.strength);
+					const x = memCurveX(memReviewAge(r, now));
+					const y = memCurveY(Number(r.strength) || 0);
+					const on = r.id === selected;
+					return h("g", {
+						key: r.id, className: "fy-sa-dot", "data-state": st, "data-on": on ? "1" : undefined, role: "button", tabIndex: 0,
+						"aria-label": short(r.text || r.id, 24) + " " + memStrengthPct(r.strength) + "%", "aria-pressed": on ? "true" : "false",
+						onClick: () => props.onSelect(r.id),
+						onKeyDown: (e) => {
+							if (e && (e.key === "Enter" || e.key === " ")) {
+								if (typeof e.preventDefault === "function") e.preventDefault();
+								props.onSelect(r.id);
+							}
+						},
+					},
+						h("circle", { className: "fy-sa-dot-halo", cx: x, cy: y, r: 11 }),
+						h("circle", { className: "fy-sa-dot-core", cx: x, cy: y, r: 4.6 }),
+						on ? h("circle", { className: "fy-sa-dot-ring", cx: x, cy: y, r: 8 }) : null);
+				}),
+				h("line", { className: "fy-sa-axisline", x1: c.l, y1: yTop, x2: c.l, y2: yBot }));
+		}
+
+		function ReviewObservatory(props) {
+			const entry = props.entry;
+			const [selected, setSelected] = useState("");
+			const [filter, setFilter] = useState("all");
+			const now = props.now;
+			if (!entry || entry.status === "loading") return h(MemSkeleton);
+			if (entry.status === "error") {
+				return h("div", { className: "fy-notice err" }, "读取失败：" + entry.error + " ",
+					h("button", { type: "button", className: "fy-btn", onClick: props.onRetry }, "重试"));
+			}
+			const rows = memNormalizeList(entry.data);
+			if (!rows.length) return h("section", { className: "fy-sa-card" }, h("header", { className: "fy-sa-head" }, h("h3", null, "艾宾浩斯保持曲线")), h("div", { className: "fy-mp-empty" }, "还没有记录"));
+			const list = rows.filter((r) => filter === "all" || (filter === "due" ? r.due : r.decayed));
+			const sel = selected ? rows.find((r) => r.id === selected) : null;
+			const dueCount = rows.filter((r) => r.due).length;
+
+			return h("section", Object.assign({ className: "fy-sa-card fy-sa-curve-card" }, spotlightProps()),
+				h("header", { className: "fy-sa-head" },
+					h("h3", null, "艾宾浩斯保持曲线"),
+					h(Tip, { text: "纵轴是保持率，横轴是距上次回忆的天数（对数刻度）。曲线按 R(t) = S0 · 0.97^t 衰减；每颗光点是一条真实记忆，点击查看并唤醒巩固。", label: "曲线说明" }),
+					h("span", { className: "fy-chip fy-sa-duechip", "data-alert": dueCount ? "1" : undefined }, "待复习 ", h("b", null, dueCount))),
+				h(EbbinghausCurve, { rows: rows, selected: selected, now: now, onSelect: (id) => setSelected(id === selected ? "" : id) }),
+				sel ? h("div", { className: "fy-sa-detail", "data-state": memStrengthState(sel.strength) },
+					h("p", null, short(sel.text || sel.id, 160)),
+					h("div", { className: "fy-sa-detail-meta" },
+						h("span", { className: "fy-chip" }, "强度 ", h("b", null, memStrengthPct(sel.strength) + "%")),
+						h("span", { className: "fy-chip" }, "间隔 ", h("b", null, (sel.stabilityDays || 0) + " 天")),
+						sel.nextAt ? h("span", { className: "fy-chip" }, "下次 ", h("b", null, whenText(sel.nextAt))) : null,
+						sel.lapses ? h("span", { className: "fy-tag fy-gi-tag-warn" }, "忘 " + sel.lapses + " 次") : null),
+					h("div", { className: "fy-sa-detail-actions" },
+						h(MemWakeButton, { id: sel.id, onWake: props.onWake }),
+						h("button", { type: "button", className: "fy-btn fy-sa-fly", onClick: () => props.onFly(sel.id) }, "飞往星海 ", h(ArrowUpRightIcon, { size: 12 })))) : null,
+				h("div", { className: "fy-sa-filters", role: "tablist", "aria-label": "复习筛选" }, MEM_REVIEW_FILTERS.map((f) => h("button", {
+					type: "button", role: "tab", key: f.id, className: "fy-cc-pill" + (filter === f.id ? " on" : ""),
+					"aria-selected": filter === f.id ? "true" : "false", onClick: () => setFilter(f.id),
+				}, f.label))),
+				list.length ? h("div", { className: "fy-sa-rlist" }, list.map((r) => {
+					const st = memStrengthState(r.strength);
+					return h("button", {
+						type: "button", className: "fy-sa-rrow" + (r.id === selected ? " on" : ""), key: r.id, "data-state": st,
+						onClick: () => setSelected(r.id === selected ? "" : r.id),
+					},
+						h("span", { className: "fy-sa-rtext" }, short(r.text || r.id, 80)),
+						r.due ? h("span", { className: "fy-tag fy-gi-tag-due" }, "待复习") : null,
+						h("span", { className: "fy-sa-rbar", "aria-hidden": "true" }, h("i", { style: { width: memStrengthPct(r.strength) + "%" } })),
+						h("b", { className: "fy-sa-rpct" }, memStrengthPct(r.strength) + "%"));
+				})) : h("div", { className: "fy-mp-empty" }, "还没有记录"));
+		}
+
+		const memClock = (ms) => {
+			const total = Math.max(0, Math.floor(ms / 1000));
+			const hh = Math.floor(total / 3600);
+			const mm = Math.floor((total % 3600) / 60);
+			const ss = total % 60;
+			return pad2(hh) + ":" + pad2(mm) + ":" + pad2(ss);
+		};
+
+		function AlarmCountdown(props) {
+			const alarm = props.alarm;
+			if (!alarm) {
+				return h("div", { className: "fy-sa-ring is-idle" },
+					h("svg", { viewBox: "0 0 100 100", "aria-hidden": "true" },
+						h("circle", { className: "fy-sa-ring-bg", cx: 50, cy: 50, r: 44 })),
+					h("div", { className: "fy-sa-ring-mid" }, h("b", null, "—"), h("span", null, "没有等待中的闹钟")));
+			}
+			const remain = Number(alarm.dueAt) - props.now;
+			const frac = clampNum(1 - remain / 86400000, 0, 1);
+			const circ = 2 * Math.PI * 44;
+			return h("div", { className: "fy-sa-ring" + (remain <= 0 ? " is-due" : "") },
+				h("svg", { viewBox: "0 0 100 100", "aria-hidden": "true" },
+					h("circle", { className: "fy-sa-ring-bg", cx: 50, cy: 50, r: 44 }),
+					h("circle", {
+						className: "fy-sa-ring-fg", cx: 50, cy: 50, r: 44, transform: "rotate(-90 50 50)",
+						strokeDasharray: (circ * frac).toFixed(1) + " " + circ.toFixed(1),
+					})),
+				h("div", { className: "fy-sa-ring-mid" },
+					h("b", null, remain <= 0 ? "已到点" : memClock(remain)),
+					h("span", null, short(alarm.text, 18))));
+		}
+
+		function AlarmRow(props) {
+			const a = props.alarm;
+			const [busy, setBusy] = useState(false);
+			const [done, setDone] = useState(false);
+			const ack = async () => {
+				if (busy) return;
+				setBusy(true);
+				const res = await props.onAck(a.id);
+				setBusy(false);
+				if (res && res.ok) setDone(true);
+			};
+			return h("div", { className: "fy-sa-alarm", "data-state": a.state || "pending" },
+				h("span", { className: "fy-sa-alarm-text" }, short(a.text, 80)),
+				h("span", { className: "fy-sa-alarm-when" }, a.dueAt ? clockOf(a.dueAt) + " · " + whenText(a.dueAt) : ""),
+				props.ackable ? h("button", {
+					type: "button", className: "fy-btn fy-sa-ack" + (done ? " done" : ""), disabled: busy || done, onClick: ack,
+				}, done ? "✓ 已确认" : busy ? "确认中…" : "✓ 确认") : null,
+				a.acks ? h("span", { className: "fy-tag" }, "确认 " + a.acks) : null);
+		}
+
+		function AlarmBoard(props) {
+			const entry = props.entry;
+			const [text, setText] = useState("");
+			const [cue, setCue] = useState("");
+			const [busy, setBusy] = useState(false);
+			const [error, setError] = useState("");
+			const [showDone, setShowDone] = useState(false);
+
+			const submit = async (e) => {
+				if (e && typeof e.preventDefault === "function") e.preventDefault();
+				const body = text.trim();
+				if (!body || busy) return;
+				setBusy(true);
+				setError("");
+				const res = await props.onCreate({ action: "create", text: body, cue: cue.trim() || undefined });
+				setBusy(false);
+				if (res && res.ok) {
+					setText("");
+					setCue("");
+				} else if (res && !res.demo) {
+					setError(String(res.error || "创建失败"));
+				}
+			};
+
+			let body = null;
+			if (!entry || entry.status === "loading") body = h(MemSkeleton);
+			else if (entry.status === "error") {
+				body = h("div", { className: "fy-notice err" }, "读取失败：" + entry.error + " ",
+					h("button", { type: "button", className: "fy-btn", onClick: props.onRetry }, "重试"));
+			} else {
+				const rows = memNormalizeList(entry.data);
+				const terminal = (a) => MEM_ALARM_TERMINAL.includes(String(a.state || "").toLowerCase());
+				const waiting = rows.filter((a) => !terminal(a) && a.state !== "fired" && a.state !== "missed");
+				const fired = rows.filter((a) => a.state === "fired");
+				const missed = rows.filter((a) => a.state === "missed");
+				const finished = rows.filter(terminal);
+				const next = waiting.slice().sort((a, b) => Number(a.dueAt) - Number(b.dueAt))[0] || null;
+				const group = (title, tone, list, ackable) => list.length ? h("div", { className: "fy-sa-group", "data-tone": tone, key: tone },
+					h("div", { className: "fy-sa-group-title" }, h("i"), title, h("b", null, list.length)),
+					list.map((a) => h(AlarmRow, { key: a.id, alarm: a, ackable: ackable, onAck: props.onAck }))) : null;
+				body = h("div", null,
+					h(AlarmCountdown, { alarm: next, now: props.now }),
+					rows.length === 0 ? h("div", { className: "fy-mp-empty" }, "还没有记录") : null,
+					group("等待中", "pending", waiting, false),
+					group("已响待确认", "fired", fired, true),
+					group("错过巡更", "missed", missed, true),
+					finished.length ? h("div", { className: "fy-sa-group", "data-tone": "done" },
+						h("button", { type: "button", className: "fy-sa-group-title fy-sa-fold", "aria-expanded": showDone ? "true" : "false", onClick: () => setShowDone(!showDone) },
+							h("i"), "已完成", h("b", null, finished.length), h("span", { className: "fy-sa-chev" }, showDone ? "▾" : "▸")),
+						showDone ? finished.map((a) => h(AlarmRow, { key: a.id, alarm: a, ackable: false, onAck: props.onAck })) : null) : null);
+			}
+
+			return h("section", Object.assign({ className: "fy-sa-card fy-sa-alarms" }, spotlightProps()),
+				h("header", { className: "fy-sa-head" }, h("h3", null, "闹钟与巡更")),
+				h("form", { className: "fy-sa-quick", onSubmit: submit },
+					h("input", {
+						className: "fy-input fy-sa-q-text", type: "text", value: text, placeholder: "提醒内容", "aria-label": "提醒内容",
+						onChange: (e) => setText(e.target.value),
+					}),
+					h("input", {
+						className: "fy-input fy-sa-q-cue", type: "text", value: cue, placeholder: "时间线索，如 明早九点 / 20:30", "aria-label": "时间线索",
+						onChange: (e) => setCue(e.target.value),
+					}),
+					h("button", { type: "submit", className: "fy-btn primary fy-sa-q-go", disabled: busy || !text.trim() }, busy ? "添加中…" : "添加")),
+				error ? h("div", { className: "fy-notice err fy-sa-q-err" }, error) : null,
+				body);
+		}
+
+		function SelfAlarmsBoard(props) {
+			const U = props.U;
+			const [now, setNow] = useState(Date.now());
+
+			useEffect(() => { U.ensure(["self", "review", "alarms"]); }, [U.demo]);
+			useEffect(() => {
+				if (typeof setInterval !== "function") return undefined;
+				const timer = setInterval(() => setNow(Date.now()), 1000);
+				if (timer && typeof timer.unref === "function") timer.unref();
+				return () => clearInterval(timer);
+			}, []);
+
+			const toast = (res, okText) => memToastResult(props.onNotice, res, okText);
+			const wake = async (id) => toast(await U.act("review", { id: id, grade: 4 }), "记忆已唤醒巩固");
+			const create = async (payload) => toast(await U.act("alarm", payload), "闹钟已创建");
+			const ack = async (id) => toast(await U.act("alarm", { action: "ack", id: id }), "已确认");
+
+			return h("div", { className: "fy-sa" },
+				h("div", { className: "fy-sa-col fy-sa-left" },
+					h(SelfPortrait, { entry: U.get("self"), onOpen: props.onOpenTrace, onRetry: () => U.reload("self") }),
+					h(ReviewObservatory, { entry: U.get("review"), now: now, onWake: wake, onFly: props.onFly, onRetry: () => U.reload("review") })),
+				h("div", { className: "fy-sa-col fy-sa-right" },
+					h(AlarmBoard, { entry: U.get("alarms"), now: now, onCreate: create, onAck: ack, onRetry: () => U.reload("alarms") })));
+		}
+
+		__test.SelfAlarmsBoard = SelfAlarmsBoard;
+		__test.memCurvePath = memCurvePath;
+		__test.memCurveX = memCurveX;
+		__test.memCurveY = memCurveY;
 
 		exports.name = name;
 		exports.inject = inject;

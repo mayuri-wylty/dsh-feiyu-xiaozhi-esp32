@@ -1,539 +1,389 @@
-// ===== LivingStagePage & StageSection (T08) =====
-// 「大肥鱼 · 生命中枢」总装页：整合 VitalHeader、BioCoreCanvas、OrbitTopology、
-// ChannelInspector、MemoryNebula、CommandDock 与尾部 CommandPalette。
-// 支持窗口内沉浸全屏（F / Esc）与纯前端只读「演示态」零写守卫（demoMode === true 时零 POST）。
+// ===== Living Sanctuary Page (feiyu-world) =====
+// 会话侧栏「大肥鱼 · 世界」整页：水面画布 + 顶部功能带 + 左翼 / 中央水晶舱 / 右翼 + 底部陪伴坞 + 抽屉与命令舱。
+// 零写守卫、分层 Esc、1–5 / E / F / / / Ctrl+K 快捷键；演示态下所有写动作被拦截并轻提示。
 
-const STAGE_CMD_KEYWORDS = {
-	bilibili: ["bilibili", "b站", "弹幕", "巡航"],
-	douyin: ["douyin", "抖音", "刷视频", "扫码"],
-	qq: ["qq", "napcat", "网关", "二维码"],
-	wechat: ["wechat", "微信", "心跳"],
-	esp32: ["esp32", "小智", "语音", "延迟", "形象"],
-};
+const STAGE_DEMO_REPORT = "# 今日日报（演示）\n\n- 评论 **14** 条，分享 **2** 条\n- 在 B站追了一部深海科普，顺手点赞\n- 帮主人记下周末水族馆的行程\n\n晚饭前心情最好，傍晚小睡了一会儿。";
+const STAGE_DEMO_REVIEW = "今天最开心的是被夸了两次。\n\n复盘：深夜陪聊时语气可以再轻一点，明天少打断他。";
+const STAGE_ACT_ORDER = { pet: 0, feed: 2, poke: 3, praise: 4, whisper: 1, emotion: 5, focus: 1, goodnight: 0 };
 
-function stageIsEditableTarget(target) {
-	if (!target || typeof target !== "object") return false;
-	const tag = String(target.tagName || "").toUpperCase();
-	if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-	return !!target.isContentEditable;
+function stageRootPoint(rootEl, clientX, clientY) {
+	try {
+		if (!rootEl || typeof rootEl.getBoundingClientRect !== "function") return { x: 0, y: 0 };
+		const r = rootEl.getBoundingClientRect();
+		return { x: (Number(clientX) || 0) - r.left, y: (Number(clientY) || 0) - r.top };
+	} catch { return { x: 0, y: 0 }; }
+}
+
+// 元素中心（相对根容器），用于粒子 / 彗星落点；缺 DOM 时给出稳妥的兜底坐标。
+function stageCenterOf(rootEl, el, yRatio) {
+	try {
+		if (rootEl && el && typeof rootEl.getBoundingClientRect === "function" && typeof el.getBoundingClientRect === "function") {
+			const rr = rootEl.getBoundingClientRect();
+			const er = el.getBoundingClientRect();
+			if (er.width || er.height) return { x: er.left - rr.left + er.width / 2, y: er.top - rr.top + er.height * (yRatio == null ? 0.5 : yRatio) };
+		}
+		if (rootEl && typeof rootEl.getBoundingClientRect === "function") {
+			const rr = rootEl.getBoundingClientRect();
+			return { x: rr.width / 2, y: rr.height * 0.45 };
+		}
+	} catch {}
+	return { x: 0, y: 0 };
+}
+
+function stageHitVessel(vesselEl, clientX, clientY) {
+	try {
+		if (!vesselEl || typeof vesselEl.getBoundingClientRect !== "function") return false;
+		const r = vesselEl.getBoundingClientRect();
+		if (!r.width) return false;
+		const dx = clientX - (r.left + r.width / 2);
+		const dy = clientY - (r.top + r.height / 2);
+		const rad = (Math.min(r.width, r.height) / 2) * 1.18;
+		return dx * dx + dy * dy <= rad * rad;
+	} catch { return false; }
+}
+
+function stageIsWater(target) {
+	return !!(target && typeof target.getAttribute === "function" && target.getAttribute("data-water") === "1");
 }
 
 function LivingStagePage() {
 	const data = useStageData();
-	const [selectedId, setSelectedId] = useState("esp32");
-	const [selectedTopicId, setSelectedTopicId] = useState("");
-	const [demoMode, setDemoMode] = useState(false);
-	const [fullscreen, setFullscreen] = useState(false);
-	const [doctorOpen, setDoctorOpen] = useState(false);
+	const model = data.model;
+	const [nowMs, setNowMs] = useState(() => Date.now());
+	const [zen, setZen] = useState(false);
+	const [zoom, setZoom] = useState(false);
+	const [audioOn, setAudioOn] = useState(false);
 	const [cmdOpen, setCmdOpen] = useState(false);
-	const [busy, setBusy] = useState("");
+	const [emotionOpen, setEmotionOpen] = useState(false);
+	const [workOpen, setWorkOpen] = useState(false);
+	const [drawer, setDrawer] = useState(null);
+	const [preview, setPreview] = useState("");
+	const [feeding, setFeeding] = useState(false);
+	const [feedHot, setFeedHot] = useState(false);
+	const [speech, setSpeech] = useState(null);
 	const [notice, setNotice] = useState(null);
-	const [pulseCount, setPulseCount] = useState(0);
+	const [reports, setReports] = useState({ report: "", review: "" });
+	const [freedomOn, setFreedomOn] = useState(null);
+	const [wtab, setWtab] = useState("a");
+	const [busy, setBusy] = useState("");
 
+	const rootRef = useRef(null);
+	const canvasApi = useRef(null);
+	const vesselRef = useRef(null);
+	const tokenRef = useRef(null);
+	const whisperRef = useRef(null);
+	const synthRef = useRef(null);
 	const aliveRef = useRef(true);
-	const noticeTimerRef = useRef(0);
-	const demoRef = useRef(false);
-	const cmdOpenRef = useRef(false);
-	const fullscreenRef = useRef(false);
+	const noticeTimer = useRef(0);
+	const petPostAt = useRef(0);
+	const lastFx = useRef(0);
+	const hotRef = useRef(false);
+	const latest = useRef(null);
 
-	demoRef.current = demoMode;
-	cmdOpenRef.current = cmdOpen;
-	fullscreenRef.current = fullscreen;
+	const shownEmotion = preview || data.activeEmotion;
+	const pal = emotionPalette(shownEmotion);
 
-	const model = deriveStageModel(data.raw, demoMode);
+	const synth = () => {
+		if (!synthRef.current) synthRef.current = createHydroSynth();
+		return synthRef.current;
+	};
+	const sfx = (name, arg) => {
+		const s = synthRef.current;
+		if (s && s.isEnabled()) s[name](arg);
+	};
+	const flash = (msg, err, demo) => {
+		setNotice({ msg: String(msg || ""), err: !!err, demo: !!demo });
+		clearTimeout(noticeTimer.current);
+		noticeTimer.current = stageUnref(setTimeout(() => { if (aliveRef.current) setNotice(null); }, 3400));
+	};
+	const canvasCall = (name, ...args) => {
+		const eng = canvasApi.current;
+		if (eng && typeof eng[name] === "function") eng[name](...args);
+	};
 
 	useEffect(() => {
 		aliveRef.current = true;
+		const iv = stageUnref(setInterval(() => setNowMs(Date.now()), 20000));
 		return () => {
 			aliveRef.current = false;
-			clearTimeout(noticeTimerRef.current);
+			clearInterval(iv);
+			clearTimeout(noticeTimer.current);
+			if (synthRef.current) synthRef.current.destroy();
 		};
 	}, []);
 
-	const flash = useCallback((msg, isErr, isDemo) => {
-		setNotice({ msg: String(msg || ""), err: !!isErr, demo: !!isDemo });
-		clearTimeout(noticeTimerRef.current);
-		noticeTimerRef.current = setTimeout(() => {
-			if (aliveRef.current) setNotice(null);
-		}, 3200);
-	}, []);
+	// 互动结果 → 粒子 / 彗星 / 台词 / 音效；演示与真实同一条路径。
+	useEffect(() => {
+		const f = data.fx;
+		if (!f || f.id === lastFx.current) return undefined;
+		lastFx.current = f.id;
+		const at = stageCenterOf(rootRef.current, vesselRef.current, 0.5);
+		if (f.source === "remote") {
+			const rr = rootRef.current && rootRef.current.getBoundingClientRect ? rootRef.current.getBoundingClientRect() : null;
+			canvasCall("comet", (rr ? rr.width : 400) * 0.14, 36, at.x, at.y, pal.accent, null);
+		}
+		canvasCall("burst", f.fx, at.x, at.y);
+		setSpeech({ id: f.id, reply: f.reply, emotion: f.emotion, delta: f.delta });
+		if (f.action === "pet") sfx("purr");
+		else sfx("chime", STAGE_ACT_ORDER[f.action] || 0);
+		return undefined;
+	}, [data.fx]);
 
-	// 演示态零写守卫（Review Focus #1）：demoMode === true 时拦截一切写动作，确保零 POST 调用。
-	const guardDemo = useCallback(() => {
-		if (!demoRef.current) return false;
-		flash("演示态：不写入真实配置", false, true);
-		return true;
-	}, [flash]);
+	useEffect(() => {
+		if (!workOpen) return undefined;
+		let live = true;
+		Promise.resolve(data.loadFlags()).then((r) => { if (live && aliveRef.current && r) setFreedomOn(r.freedomOn); });
+		return () => { live = false; };
+	}, [workOpen]);
 
-	// 全局快捷键：Ctrl/⌘+K 开关命令舱；Esc 先关命令舱再退全屏；F（非输入态）切换全屏。
+	// ── 动作 ──
+	const act = async (kind, opts) => {
+		const r = await data.runAction(kind, opts);
+		if (r && r.blocked) { flash(STAGE_DEMO_NOTICE, false, true); return r; }
+		if (r && r.message) flash(r.message, !r.ok);
+		return r || { ok: false };
+	};
+	const doInteract = (kind, extra) => {
+		const payload = Object.assign({ action: kind }, extra || {});
+		sfx("pop");
+		return data.interact(payload).then((r) => {
+			if (r && r.ok === false && !data.demo) flash("互动失败：" + (r.error || "未知错误"), true);
+			return r;
+		});
+	};
+	const toggleAudio = (next) => {
+		const on = synth().setEnabled(next);
+		setAudioOn(!!on);
+		if (next && !on) flash("此环境不支持水声", true);
+		else if (on) synth().droplet();
+	};
+	const openChannel = (id, e) => {
+		setDrawer({ type: "channel", id: id });
+		setEmotionOpen(false);
+		setWorkOpen(false);
+		const root = rootRef.current;
+		let sat = null;
+		try { sat = root && typeof root.querySelector === "function" ? root.querySelector('[data-stage-ch="' + id + '"]') : null; } catch { sat = null; }
+		const from = sat ? stageCenterOf(root, sat, 0.5) : (e ? stageRootPoint(root, e.clientX, e.clientY) : { x: 0, y: 0 });
+		const to = stageCenterOf(root, vesselRef.current, 0.62);
+		const idx = Math.max(0, STAGE_CHANNELS.findIndex((c) => c.id === id));
+		canvasCall("comet", from.x, from.y, to.x, to.y, STAGE_FEED_COLORS[id] || pal.accent, () => sfx("chime", idx + 1));
+		sfx("droplet");
+	};
+	const openReader = (tab) => {
+		setDrawer({ type: "reader", tab: tab || "self" });
+		setEmotionOpen(false);
+		setWorkOpen(false);
+	};
+	const generate = async (kind) => {
+		if (data.demo) {
+			setReports((cur) => Object.assign({}, cur, { [kind]: kind === "report" ? STAGE_DEMO_REPORT : STAGE_DEMO_REVIEW }));
+			flash(STAGE_DEMO_NOTICE, false, true);
+			return;
+		}
+		setBusy(kind);
+		const r = await act(kind);
+		if (aliveRef.current) {
+			setBusy("");
+			if (r && r.ok && r.data) {
+				const text = kind === "report" ? (r.data.markdown || "") : (r.data.text || "");
+				setReports((cur) => Object.assign({}, cur, { [kind]: String(text) }));
+			}
+		}
+	};
+	const toggleZen = (next) => {
+		setZen(typeof next === "boolean" ? next : !zen);
+		setEmotionOpen(false);
+		setWorkOpen(false);
+	};
+	const toggleDemo = (on) => {
+		data.setDemo(!!on);
+		setDrawer(null);
+		flash(on ? "已进入演示（纯内存预览，写操作会被拦截）" : "已回到真实状态", false, !!on);
+	};
+	const handlePet = (combo) => {
+		sfx("purr");
+		const now = Date.now();
+		if (now - petPostAt.current >= 700) {
+			petPostAt.current = now;
+			doInteract("pet", { combo: combo });
+		} else {
+			const at = stageCenterOf(rootRef.current, vesselRef.current, 0.3);
+			canvasCall("burst", "hearts", at.x, at.y);
+		}
+	};
+	const handlePoke = (count) => doInteract("poke", { combo: count });
+	const handleFeedDrag = (phase, e) => {
+		const tok = tokenRef.current;
+		const x = Number(e && e.clientX) || 0;
+		const y = Number(e && e.clientY) || 0;
+		if (phase === "start") setFeeding(true);
+		const pt = stageRootPoint(rootRef.current, x, y);
+		if (tok && tok.style) {
+			tok.style.transform = "translate(" + Math.round(pt.x - 14) + "px," + Math.round(pt.y - 14) + "px)";
+			tok.style.opacity = phase === "end" ? "0" : "1";
+		}
+		const over = stageHitVessel(vesselRef.current, x, y);
+		if (over !== hotRef.current) {
+			hotRef.current = over;
+			setFeedHot(over);
+			setPreview(over ? "delicious" : "");
+		}
+		if (phase === "end") {
+			setFeeding(false);
+			setFeedHot(false);
+			setPreview("");
+			hotRef.current = false;
+			if (over) doInteract("feed");
+			else { canvasCall("ripple", pt.x, pt.y, 0.7); sfx("droplet"); }
+		}
+	};
+	const pickEmotion = (emo) => {
+		setPreview("");
+		doInteract("emotion", { emotion: emo });
+	};
+	const switchFocus = (activity, min) => doInteract("focus", { activity: activity, min: min });
+	const focusWhisper = () => {
+		const el = whisperRef.current;
+		if (el && typeof el.focus === "function") el.focus();
+	};
+
+	// ── 水面手势（只有落在 data-water 元素上才算水面）──
+	const onWaterMove = (e) => {
+		if (!stageIsWater(e && e.target)) { canvasCall("pointer", 0, 0, false); return; }
+		const pt = stageRootPoint(rootRef.current, e.clientX, e.clientY);
+		canvasCall("pointer", pt.x, pt.y, true);
+	};
+	const onWaterLeave = () => canvasCall("pointer", 0, 0, false);
+	const onWaterDown = (e) => {
+		if (!stageIsWater(e && e.target)) return;
+		const pt = stageRootPoint(rootRef.current, e.clientX, e.clientY);
+		canvasCall("splash", pt.x, pt.y);
+		sfx("droplet");
+		if (emotionOpen || workOpen) { setEmotionOpen(false); setWorkOpen(false); }
+	};
+
+	const layeredClose = (e) => {
+		const stop = () => { if (e && typeof e.preventDefault === "function") e.preventDefault(); };
+		if (cmdOpen) { stop(); setCmdOpen(false); return; }
+		if (emotionOpen || workOpen) { stop(); setEmotionOpen(false); setWorkOpen(false); return; }
+		if (drawer) { stop(); setDrawer(null); return; }
+		if (zen) { stop(); setZen(false); }
+	};
+	latest.current = {
+		cmdOpen: cmdOpen, doInteract: doInteract, layeredClose: layeredClose, toggleZen: toggleZen, focusWhisper: focusWhisper,
+		toggleCmd: () => setCmdOpen((o) => !o), toggleEmotion: () => { setWorkOpen(false); setEmotionOpen((o) => !o); },
+	};
+
 	useEffect(() => {
 		if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
-		const onKeyDown = (e) => {
-			if (!e || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+		const onKey = (e) => {
+			const L = latest.current;
+			if (!L || !e || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
 			const key = String(e.key || "");
-			if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === "k" || key === "K")) {
-				if (typeof e.preventDefault === "function") e.preventDefault();
-				setCmdOpen((open) => !open);
-				return;
-			}
-			if (key === "Escape") {
-				if (cmdOpenRef.current) {
-					if (typeof e.preventDefault === "function") e.preventDefault();
-					setCmdOpen(false);
-				} else if (fullscreenRef.current) {
-					if (typeof e.preventDefault === "function") e.preventDefault();
-					setFullscreen(false);
-				}
-				return;
-			}
-			if (!cmdOpenRef.current && !e.ctrlKey && !e.metaKey && !e.altKey && (key === "f" || key === "F")) {
-				if (stageIsEditableTarget(e.target)) return;
-				if (typeof e.preventDefault === "function") e.preventDefault();
-				setFullscreen((fs) => !fs);
-			}
+			const mod = e.ctrlKey || e.metaKey;
+			const stop = () => { if (typeof e.preventDefault === "function") e.preventDefault(); };
+			if (mod && !e.altKey && (key === "k" || key === "K")) { stop(); L.toggleCmd(); return; }
+			if (key === "Escape") { L.layeredClose(e); return; }
+			if (L.cmdOpen || mod || e.altKey || stageIsEditableTarget(e.target)) return;
+			if (key.length === 1 && key >= "1" && key <= "5") { stop(); L.doInteract(STAGE_PILLS[Number(key) - 1].kind); return; }
+			if (key === "e" || key === "E") { stop(); L.toggleEmotion(); return; }
+			if (key === "f" || key === "F") { stop(); L.toggleZen(); return; }
+			if (key === "/") { stop(); L.focusWhisper(); }
 		};
-		window.addEventListener("keydown", onKeyDown);
+		window.addEventListener("keydown", onKey);
 		return () => {
-			if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-				window.removeEventListener("keydown", onKeyDown);
-			}
+			if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("keydown", onKey);
 		};
 	}, []);
 
-	const handleToggleDemo = useCallback((next) => {
-		const on = !!next;
-		setDemoMode(on);
-		if (on) flash("已进入体验演示态（纯内存预览）", false, true);
-		else setNotice(null);
-	}, [flash]);
+	// ── 命令舱 ──
+	const cmd = (id, group, title, run, extra) => Object.assign({ id: id, group: group, title: title, run: run }, extra || {});
+	const commands = [
+		cmd("pet", "互动", "摸摸头", () => doInteract("pet", { combo: 1 }), { shortcut: "1", keywords: ["pet", "摸头"] }),
+		cmd("feed", "互动", "喂鱼干", () => doInteract("feed"), { shortcut: "2", keywords: ["feed", "喂食"] }),
+		cmd("poke", "互动", "戳一戳", () => doInteract("poke", { combo: 1 }), { shortcut: "3", keywords: ["poke"] }),
+		cmd("praise", "互动", "夸夸她", () => doInteract("praise", { combo: 1 }), { shortcut: "4", keywords: ["praise", "夸"] }),
+		cmd("goodnight", "互动", "哄她睡觉", () => doInteract("goodnight"), { shortcut: "5", keywords: ["goodnight", "晚安"] }),
+		cmd("wardrobe", "视图", emotionOpen ? "收起表情衣橱" : "打开 21 表情衣橱", () => { setWorkOpen(false); setEmotionOpen(!emotionOpen); }, { shortcut: "E", keywords: ["emotion", "表情"] }),
+		cmd("zen", "视图", zen ? "退出禅模式" : "进入禅模式", () => toggleZen(), { shortcut: "F", keywords: ["zen", "禅", "沉浸"] }),
+		cmd("demo", "视图", data.demo ? "退出演示" : "进入演示（只读）", () => toggleDemo(!data.demo), { badge: data.demo ? "演示中" : "只读", keywords: ["demo", "演示"] }),
+		cmd("reader", "视图", "打开手账", () => openReader("self"), { keywords: ["diary", "手账", "日记"] }),
+		cmd("galaxy", "跳转", "进入记忆星海", () => { if (!navigateToPanel("feiyu-memory")) flash("当前宿主不支持页面跳转", true); }, { keywords: ["memory", "记忆", "星海"] }),
+		cmd("gate", "安全", model.stats.dryRun ? "切换为真发模式" : "切回演练模式", () => act("dryrun", { dryRun: !model.stats.dryRun }), { danger: !!model.stats.dryRun, badge: model.stats.dryRun ? "高危" : "安全", keywords: ["dryrun", "演练", "真发"] }),
+		cmd("doctor", "安全", "打开诊断与快修", () => setDrawer({ type: "channel", id: "doctor" }), { badge: model.doctor.alerts > 0 ? model.doctor.alerts + " 项" : "正常", keywords: ["doctor", "诊断", "修复"] }),
+		cmd("w-bili", "派活", "B站静默刷一轮", () => act("bili-watch"), { keywords: ["bili", "b站"] }),
+		cmd("w-douyin", "派活", "抖音开始看 10m", () => act("douyin-watch", { duration: 10 }), { keywords: ["douyin", "抖音"] }),
+		cmd("w-sing", "派活", "唱一首", () => act("sing"), { disabled: !model.stats.singEnabled, keywords: ["sing", "唱歌"] }),
+		cmd("w-voice", "派活", "试听音色", () => act("voice-test"), { keywords: ["voice", "音色"] }),
+	].concat(model.channels.map((ch) => cmd("ch-" + ch.id, "通道", "打开 " + ch.label + " 控制台", () => openChannel(ch.id, null), { keywords: [ch.id, ch.label], badge: ch.state === "ok" ? "在线" : ch.state === "warn" ? "注意" : ch.state === "off" ? "离线" : "待测" })));
 
-	const onToggleDryRun = useCallback(async (v) => {
-		if (guardDemo()) return;
-		const nextDry = !!v;
-		setBusy("dryrun");
-		try {
-			await api("/config", { method: "POST", body: JSON.stringify({ guard: { dryRun: nextDry } }) });
-			data.applyLocalPatch((prev) => {
-				const base = prev && typeof prev === "object" ? prev : {};
-				const cfgWrap = base.config && typeof base.config === "object" ? base.config : {};
-				const nextCfg = "config" in cfgWrap
-					? section(cfgWrap, { config: { guard: { dryRun: nextDry } } })
-					: section(cfgWrap, { guard: { dryRun: nextDry } });
-				const nextStatus = Object.assign({}, base.status && typeof base.status === "object" ? base.status : {}, {
-					dryRun: nextDry,
-				});
-				return Object.assign({}, base, { config: nextCfg, status: nextStatus });
-			});
-			flash(nextDry ? "已切回演练模式（不向外发消息）" : "已切至真发模式（平台与硬件真实生效）");
-		} catch (e) {
-			flash("切换演练/真发失败：" + ((e && e.message) || e), true);
-		} finally {
-			if (aliveRef.current) setBusy("");
-		}
-	}, [guardDemo, data.applyLocalPatch, flash]);
-
-	const onTogglePlatform = useCallback(async (key, on) => {
-		if (guardDemo()) return;
-		const label = STAGE_CHANNEL_LABELS[key] || key;
-		const nextOn = !!on;
-		setBusy("plat:" + key);
-		try {
-			const r = await api("/platforms", { method: "POST", body: JSON.stringify({ key: key, on: nextOn }) });
-			data.applyLocalPatch((prev) => {
-				const base = prev && typeof prev === "object" ? prev : {};
-				const platPatch = r && r.platforms && typeof r.platforms === "object"
-					? r.platforms
-					: { [key]: nextOn };
-				const cfgWrap = base.config && typeof base.config === "object" ? base.config : {};
-				const nextCfg = "config" in cfgWrap
-					? section(cfgWrap, { config: { platforms: platPatch } })
-					: section(cfgWrap, { platforms: platPatch });
-				const next = Object.assign({}, base, {
-					config: nextCfg,
-					platforms: Object.assign({}, base.platforms && typeof base.platforms === "object" ? base.platforms : {}, platPatch),
-				});
-				if (r && r.services && typeof r.services === "object") {
-					next.services = { ok: true, services: r.services };
-				}
-				if (key === "esp32" && base.esp32 && typeof base.esp32 === "object") {
-					next.esp32 = Object.assign({}, base.esp32, { enabled: nextOn });
-				}
-				return next;
-			});
-			const errs = r && Array.isArray(r.errors) ? r.errors.filter(Boolean) : [];
-			flash((nextOn ? "已开启：" : "已关闭：") + label + (errs.length ? "（" + errs.join("；") + "）" : ""), errs.length > 0);
-		} catch (e) {
-			flash((nextOn ? "开启失败：" : "关闭失败：") + label + "：" + ((e && e.message) || e), true);
-		} finally {
-			if (aliveRef.current) setBusy("");
-		}
-	}, [guardDemo, data.applyLocalPatch, flash]);
-
-	const onChannelAction = useCallback(async (kind, target) => {
-		if (guardDemo()) return;
-		if (kind === "bili-watch") {
-			setBusy("bili-watch");
-			try {
-				const r = await api("/bili-watch", { method: "POST", body: JSON.stringify({ max: 2 }) });
-				flash(r && r.ok !== false ? (r.note || "B站静默刷已开始") : ((r && r.errors) || []).join("；") || "启动失败", !(r && r.ok !== false));
-			} catch (e) {
-				flash("启动 B站静默刷失败：" + ((e && e.message) || e), true);
-			} finally {
-				if (aliveRef.current) setBusy("");
-			}
-			return;
-		}
-		if (kind === "douyin-watch") {
-			setBusy("douyin-watch");
-			try {
-				const r = await api("/watch", { method: "POST", body: JSON.stringify({ duration: 10, max: 3 }) });
-				flash(r && r.ok !== false ? (r.note || "抖音自主观看已开始") : ((r && r.errors) || []).join("；") || "启动失败", !(r && r.ok !== false));
-			} catch (e) {
-				flash("启动抖音自主观看失败：" + ((e && e.message) || e), true);
-			} finally {
-				if (aliveRef.current) setBusy("");
-			}
-			return;
-		}
-		if (kind === "check") {
-			const t = String(target || "");
-			setBusy("check:" + t);
-			try {
-				await api("/connections/check", { method: "POST", body: JSON.stringify({ target: t }) });
-				await data.reload();
-				flash((STAGE_CHANNEL_LABELS[t] || t || "通道") + " 已重新检测");
-			} catch (e) {
-				flash((STAGE_CHANNEL_LABELS[t] || t || "通道") + " 检测失败：" + ((e && e.message) || e), true);
-			} finally {
-				if (aliveRef.current) setBusy("");
-			}
-			return;
-		}
-		if (kind === "restart-qq" || kind === "restart-wechat") {
-			const svcTarget = kind === "restart-qq" ? "qq" : "wechat";
-			setBusy(kind);
-			try {
-				const r = await api("/services", { method: "POST", body: JSON.stringify({ target: svcTarget, action: "restart" }) });
-				await data.reload();
-				flash(r && r.ok !== false
-					? (svcTarget === "qq" ? "QQ 服务已重启" : "微信服务已重启")
-					: (((r && r.errors) || []).join("；") || "重启失败"), !(r && r.ok !== false));
-			} catch (e) {
-				flash((svcTarget === "qq" ? "QQ" : "微信") + " 重启失败：" + ((e && e.message) || e), true);
-			} finally {
-				if (aliveRef.current) setBusy("");
-			}
-			return;
-		}
-		if (kind === "esp32-selfcheck") {
-			setBusy("esp32-selfcheck");
-			try {
-				const r = await api("/esp32/selfcheck", { method: "POST" }, { allowNotOk: true });
-				const ok = !!(r && r.ok === true && (!Array.isArray(r.checks) || r.checks.every((c) => c && c.ok)));
-				await data.reload();
-				flash(ok ? "小智 ESP32 自检通过 ✓" : ("小智自检异常：" + ((r && r.error) || "请查看通道状态")), !ok);
-			} catch (e) {
-				flash("小智自检失败：" + ((e && e.message) || e), true);
-			} finally {
-				if (aliveRef.current) setBusy("");
-			}
-		}
-	}, [guardDemo, data.reload, flash]);
-
-	const onPushAvatar = useCallback(async (packId, deviceId) => {
-		if (guardDemo()) return;
-		if (!packId) return;
-		setBusy("push-avatar");
-		try {
-			const body = { packId: packId };
-			if (deviceId) body.deviceId = deviceId;
-			const r = await api("/esp32/avatar/push", { method: "POST", body: JSON.stringify(body) }, { allowNotOk: true });
-			const ok = !!(r && r.ok !== false);
-			flash(ok ? "形象包已推送，设备重启中" : ("推送失败：" + ((r && r.error) || "未知错误")), !ok);
-		} catch (e) {
-			flash("推送形象失败：" + ((e && e.message) || e), true);
-		} finally {
-			if (aliveRef.current) setBusy("");
-		}
-	}, [guardDemo, flash]);
-
-	const onDoctorFix = useCallback(async (id) => {
-		if (guardDemo()) return;
-		if (!id) return;
-		setBusy("fix:" + id);
-		try {
-			const r = await api("/doctor/fix", { method: "POST", body: JSON.stringify({ id: id }) }, { allowNotOk: true });
-			await data.reloadDoctor();
-			await data.reload();
-			if (r && (r.verified === true || r.ok === true)) {
-				flash("已修复，重新探测通过");
-			} else if (r && r.pending === true) {
-				flash(String(r.error || "已请求提权，请在系统弹窗确认后刷新"));
-			} else if (r && (r.manual === true || r.code === "E_MANUAL_FIX")) {
-				const why = (r.fix && (r.fix.why || r.fix.label)) || r.error || "需手动处理";
-				flash("需手动处理：" + String(why), true);
-			} else {
-				flash(String((r && r.error) || "已尝试修复，请查看诊断结果"), true);
-			}
-		} catch (e) {
-			flash("修复失败：" + ((e && e.message) || e), true);
-		} finally {
-			if (aliveRef.current) setBusy("");
-		}
-	}, [guardDemo, data.reloadDoctor, data.reload, flash]);
-
-	const onQuickAction = useCallback(async (kind) => {
-		if (guardDemo()) return;
-		if (kind === "bili-watch" || kind === "douyin-watch") {
-			return onChannelAction(kind);
-		}
-		if (kind === "report") {
-			setBusy("report");
-			try {
-				const r = await api("/report", { method: "POST", body: JSON.stringify({ days: 1 }) });
-				flash(r && r.ok !== false ? ("日报已生成" + (r.path ? "：" + r.path : "")) : (((r && r.errors) || []).join("；") || "生成失败"), !(r && r.ok !== false));
-			} catch (e) {
-				flash("生成日报失败：" + ((e && e.message) || e), true);
-			} finally {
-				if (aliveRef.current) setBusy("");
-			}
-			return;
-		}
-		if (kind === "review") {
-			setBusy("review");
-			try {
-				const r = await api("/review", { method: "POST", body: JSON.stringify({ days: 1 }) });
-				flash(r && r.ok !== false ? "复盘已写进私人日记" : (((r && r.errors) || []).join("；") || "复盘失败"), !(r && r.ok !== false));
-			} catch (e) {
-				flash("复盘失败：" + ((e && e.message) || e), true);
-			} finally {
-				if (aliveRef.current) setBusy("");
-			}
-			return;
-		}
-		if (kind === "voice-test") {
-			setBusy("voice-test");
-			try {
-				await api("/voice-test", { method: "POST", body: JSON.stringify({}) });
-				flash("音色试听已发送");
-			} catch (e) {
-				flash("试听失败：" + ((e && e.message) || e), true);
-			} finally {
-				if (aliveRef.current) setBusy("");
-			}
-		}
-	}, [guardDemo, onChannelAction, flash]);
-
-	const onSelftest = useCallback(async () => {
-		if (guardDemo()) return;
-		setBusy("selftest");
-		try {
-			const r = await api("/selftest", { method: "POST" }, { allowNotOk: true });
-			const ok = !!(r && r.ok);
-			flash(ok ? "体检通过 ✓" : "体检存在异常项，可在设置页查看明细", !ok);
-		} catch (e) {
-			flash("体检失败：" + ((e && e.message) || e), true);
-		} finally {
-			if (aliveRef.current) setBusy("");
-		}
-	}, [guardDemo, flash]);
-
-	const onRefresh = useCallback(async () => {
-		if (demoRef.current) {
-			flash("演示态：当前展示内置快照", false, true);
-			return;
-		}
-		setBusy("refresh");
-		try {
-			await data.reload();
-			flash("生命中枢状态已刷新");
-		} finally {
-			if (aliveRef.current) setBusy("");
-		}
-	}, [data.reload, flash]);
-
-	const docAlerts = (Number(model.doctor && model.doctor.blocker) || 0) + (Number(model.doctor && model.doctor.warn) || 0);
-	const stageCommands = model.channels.map((ch) => ({
-		id: "stage-ch-" + ch.id,
-		group: "五感通道",
-		title: "检视 " + ch.label + " 通道",
-		keywords: STAGE_CMD_KEYWORDS[ch.id] || [ch.id, ch.label],
-		badge: ch.state === "ok" ? "在线" : ch.state === "warn" ? "注意" : ch.state === "off" ? "离线" : "待测",
-		run: () => {
-			setSelectedId(ch.id);
-			setDoctorOpen(false);
-		},
-	})).concat([
-		{
-			id: "stage-fullscreen",
-			group: "舞台视图",
-			title: fullscreen ? "退出沉浸全屏" : "进入沉浸全屏",
-			keywords: ["fullscreen", "全屏", "沉浸", "f"],
-			shortcut: "F",
-			run: () => setFullscreen((v) => !v),
-		},
-		{
-			id: "stage-demo",
-			group: "舞台视图",
-			title: demoMode ? "退出体验演示态" : "切入体验演示态（只读）",
-			keywords: ["demo", "演示", "预览", "沙盒"],
-			badge: demoMode ? "演示中" : "只读",
-			run: () => handleToggleDemo(!demoMode),
-		},
-		{
-			id: "stage-doctor",
-			group: "舞台视图",
-			title: "打开诊断与快修",
-			keywords: ["doctor", "诊断", "修复", "待处理", "告警"],
-			badge: docAlerts > 0 ? (docAlerts + " 项") : "正常",
-			run: () => setDoctorOpen(true),
-		},
-		{
-			id: "stage-refresh",
-			group: "舞台视图",
-			title: "刷新生命中枢状态",
-			keywords: ["refresh", "刷新", "同步", "重试"],
-			run: () => onRefresh(),
-		},
-		{
-			id: "stage-dryrun",
-			group: "安全与体检",
-			title: model.dryRun ? "切换为真发模式" : "切回演练模式",
-			keywords: ["dryrun", "演练", "真发", "安全"],
-			danger: !!model.dryRun,
-			badge: model.dryRun ? "高危" : "安全",
-			run: () => onToggleDryRun(!model.dryRun),
-		},
-		{
-			id: "stage-selftest",
-			group: "安全与体检",
-			title: "执行全链路体检",
-			keywords: ["selftest", "体检", "自检"],
-			run: () => onSelftest(),
-		},
-		{
-			id: "stage-act-bili",
-			group: "快捷行动",
-			title: "刷 B站（静默一轮）",
-			keywords: ["bili", "b站", "刷"],
-			run: () => onQuickAction("bili-watch"),
-		},
-		{
-			id: "stage-act-douyin",
-			group: "快捷行动",
-			title: "看抖音（开始一轮）",
-			keywords: ["douyin", "抖音", "看"],
-			run: () => onQuickAction("douyin-watch"),
-		},
-		{
-			id: "stage-act-report",
-			group: "快捷行动",
-			title: "生成今日日报",
-			keywords: ["report", "日报"],
-			run: () => onQuickAction("report"),
-		},
-		{
-			id: "stage-act-review",
-			group: "快捷行动",
-			title: "写今日复盘",
-			keywords: ["review", "复盘", "日记"],
-			run: () => onQuickAction("review"),
-		},
-		{
-			id: "stage-act-voice",
-			group: "快捷行动",
-			title: "试听音色",
-			keywords: ["voice", "音色", "试听"],
-			run: () => onQuickAction("voice-test"),
-		},
-	]);
+	const channelDrawerOpen = !!(drawer && drawer.type === "channel");
+	const readerOpen = !!(drawer && drawer.type === "reader");
+	const caption = stageEmotionLabel(shownEmotion) + " · " + (model.focus.activity ? model.focus.label : "自由时间");
 
 	return h("div", {
-		className: "fy-stage" + (fullscreen ? " fy-stage-fullscreen" : "") + (demoMode ? " is-demo" : ""),
-		"data-demo": demoMode ? "true" : "false",
-		"data-fullscreen": fullscreen ? "true" : "false",
-		"data-pulse": String(pulseCount),
+		className: "fy-stage fy-world" + (zen ? " is-zen" : "") + (data.demo ? " is-demo" : ""),
+		ref: rootRef,
+		"data-demo": data.demo ? "true" : "false", "data-zen": zen ? "true" : "false", "data-wtab": wtab, "data-link": data.link, "data-emotion": shownEmotion,
+		style: { "--world-accent": pal.accent, "--world-glow": pal.glow, "--world-soft": pal.soft, "--world-hue": String(pal.h) },
 	},
-		h("div", { className: "fy-stage-shell" },
-			h(VitalHeader, {
-				model: model,
-				errs: demoMode ? null : data.errs,
-				fullscreen: fullscreen,
-				demoMode: demoMode,
-				onOpenDoctor: () => setDoctorOpen(true),
-				onOpenCommand: () => setCmdOpen(true),
-				onToggleFullscreen: (v) => setFullscreen(!!v),
-				onToggleDemo: handleToggleDemo,
-			}),
-			notice
-				? h("div", {
-					className: "fy-stage-notice fy-notice"
-						+ (notice.err ? " err" : "")
-						+ (notice.demo ? " is-demo" : ""),
-					role: notice.err ? "alert" : "status",
-					"aria-live": "polite",
-				},
-					h("span", null, notice.msg),
-					h("button", {
-						type: "button",
-						className: "fy-btn",
-						"aria-label": "关闭提示",
-						style: { padding: "2px 8px", fontSize: 11.5 },
-						onClick: () => setNotice(null),
-					}, "×"))
-				: null,
-			h("div", { className: "fy-stage-main" },
-				h("div", { className: "fy-stage-hero-col" },
-					h(BioCoreCanvas, {
-						mood: model.mood,
-						schedulerOk: model.schedulerOk,
-						dryRun: model.dryRun,
-						demoMode: demoMode,
-						activeChannel: selectedId,
-						onPulse: () => setPulseCount((c) => c + 1),
+		h(SanctuaryCanvas, { emotion: shownEmotion, apiRef: canvasApi }),
+		data.loading ? h("div", { className: "fy-world-loading", "aria-hidden": "true" }) : null,
+		h(TopRibbon, {
+			model: model, link: data.link, demo: data.demo, nowMs: nowMs, audioOn: audioOn, audioSupported: synth().supported(), zen: zen,
+			error: data.error, onDryRun: (v) => act("dryrun", { dryRun: v }),
+			onOpenDoctor: () => setDrawer({ type: "channel", id: "doctor" }), onAudio: toggleAudio, onZen: toggleZen, onDemo: toggleDemo, onCommand: () => setCmdOpen(true),
+		}),
+		notice
+			? h("div", { className: "fy-stage-notice fy-notice" + (notice.err ? " err" : "") + (notice.demo ? " is-demo" : ""), role: notice.err ? "alert" : "status", "aria-live": "polite" },
+				h("span", null, notice.msg),
+				h("button", { type: "button", className: "fy-btn fy-icon-btn", "aria-label": "关闭提示", onClick: () => setNotice(null) }, "×"))
+			: null,
+		data.error && !data.demo && !data.loading
+			? h("div", { className: "fy-world-error fy-notice err", role: "alert" },
+				h("span", null, "无法读取栖境：" + short(data.error, 80)),
+				h("button", { type: "button", className: "fy-btn", onClick: () => data.reload() }, "重试"))
+			: null,
+		h("div", { className: "fy-world-scroll", "data-water": "1", onPointerMove: onWaterMove, onPointerLeave: onWaterLeave, onPointerDown: onWaterDown },
+			h("div", { className: "fy-wtabs", role: "tablist", "aria-label": "侧翼切换" },
+				[["a", "作息"], ["b", "动态"]].map((t) => h("button", {
+					key: t[0], type: "button", role: "tab", className: "fy-wtab" + (wtab === t[0] ? " on" : ""), "aria-selected": wtab === t[0] ? "true" : "false", "data-wtab": t[0], onClick: () => setWtab(t[0]),
+				}, t[1]))),
+			h("div", { className: "fy-world-grid", "data-water": "1" },
+				h(StageWingLeft, { model: model, nowMs: nowMs, onSwitchFocus: switchFocus, onOpenReader: openReader }),
+				h("main", { className: "fy-world-center", "data-water": "1" },
+					h(SpeechBubble, { speech: speech }),
+					h(CrystalVessel, {
+						vesselRef: vesselRef, emotion: data.activeEmotion, previewEmotion: preview, available: model.emotions, phaseKey: model.clock.phaseKey,
+						feeding: feeding, feedHot: feedHot, zoom: zoom, onZoom: setZoom, onPet: handlePet, onPoke: handlePoke,
 					}),
-					h(OrbitTopology, {
-						channels: model.channels,
-						selectedId: selectedId,
-						dryRun: model.dryRun,
-						onSelect: (id) => {
-							setSelectedId(id);
-							setDoctorOpen(false);
-						},
-					})),
-				h("div", { className: "fy-stage-side-col" },
-					h(ChannelInspector, {
-						model: model,
-						selectedId: selectedId,
-						busy: busy,
-						doctorOpen: doctorOpen,
-						onTogglePlatform: onTogglePlatform,
-						onChannelAction: onChannelAction,
-						onPushAvatar: onPushAvatar,
-						onDoctorFix: onDoctorFix,
-						onToggleDoctor: (open) => setDoctorOpen(!!open),
-					}),
-					h(MemoryNebula, {
-						memory: model.memory,
-						selectedTopicId: selectedTopicId,
-						onPickTopic: (node) => setSelectedTopicId((cur) => (node && node.id ? (cur === node.id ? "" : node.id) : "")),
-					}))),
-			h(CommandDock, {
-				model: model,
-				busy: busy,
-				onToggleDryRun: onToggleDryRun,
-				onSelftest: onSelftest,
-				onQuickAction: onQuickAction,
-				onRefresh: onRefresh,
-				onOpenCommand: () => setCmdOpen(true),
+					h("div", { className: "fy-world-caption" }, caption),
+					h(ChannelArc, { channels: model.channels, activeId: channelDrawerOpen ? drawer.id : "", onOpen: openChannel })),
+				h(StageWingRight, { model: model, nowMs: nowMs, onNavFail: () => flash("当前宿主不支持页面跳转", true) }))),
+		h("div", { className: "fy-dock-wrap" },
+			h(EmotionWardrobePopover, { open: emotionOpen, current: data.activeEmotion, preview: preview, available: model.emotions, onPreview: setPreview, onPick: pickEmotion }),
+			h(WorkPopover, { open: workOpen, busy: busy, singEnabled: model.stats.singEnabled, freedomOn: freedomOn, onAction: (kind, opts) => act(kind, opts), onFreedom: async (v) => {
+				const r = await act("freedom", { on: v });
+				if (r && r.ok) setFreedomOn(v);
+			} }),
+			h(CompanionDock, {
+				busy: busy, emotionOpen: emotionOpen, workOpen: workOpen, readerOpen: readerOpen, whisperRef: whisperRef,
+				onInteract: (kind) => doInteract(kind, kind === "pet" || kind === "poke" || kind === "praise" ? { combo: 1 } : undefined),
+				onFeedDrag: handleFeedDrag, onWhisper: (text) => doInteract("whisper", { text: text }),
+				onToggleEmotion: () => { setWorkOpen(false); setEmotionOpen(!emotionOpen); }, onToggleWork: () => { setEmotionOpen(false); setWorkOpen(!workOpen); },
+				onOpenReader: () => openReader("self"),
 			})),
-		h(CommandPalette, {
-			open: cmdOpen,
-			onClose: () => setCmdOpen(false),
-			title: "生命中枢 · 快捷命令舱",
-			placeholder: "搜索通道、全屏、演示态或快捷指令…",
-			commands: stageCommands,
-		}));
+		h("div", { className: "fy-feed-token", ref: tokenRef, "aria-hidden": "true" }, h(StageIcon, { name: "cracker" })),
+		h(ChannelConsoleDrawer, {
+			key: channelDrawerOpen ? drawer.id : "none", open: channelDrawerOpen, channelId: channelDrawerOpen ? drawer.id : "", model: model, onClose: () => setDrawer(null),
+			onAction: (kind, opts) => act(kind, opts), loadQqQr: data.loadQqQr,
+		}),
+		h(SanctuaryReaderDrawer, {
+			open: readerOpen, tab: readerOpen ? drawer.tab : "self", model: model, reports: reports, onClose: () => setDrawer(null),
+			onTab: (tab) => setDrawer({ type: "reader", tab: tab }), onGenerate: generate,
+		}),
+		h(CommandPalette, { open: cmdOpen, onClose: () => setCmdOpen(false), title: "大肥鱼 · 世界", placeholder: "搜索互动、通道、视图或派活…", commands: commands }));
 }
 
 function StageSection() {
@@ -541,5 +391,8 @@ function StageSection() {
 	return h(LivingStagePage);
 }
 
+const WorldSection = StageSection;
+
 __test.LivingStagePage = LivingStagePage;
 __test.StageSection = StageSection;
+__test.WorldSection = WorldSection;

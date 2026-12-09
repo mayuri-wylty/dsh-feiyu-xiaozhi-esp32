@@ -2,7 +2,7 @@
  * client.js 冒烟测试 —— 不需要 DSH 起前端，也能验证：
  *   1. 文件能被 __ModuleLoader__ 正常装载；
  *   2. 导出了 name / inject / apply；
- *   3. apply 注册的槽位是 settings.section（id、label、组件都对）；
+ *   3. apply 注册的槽位正确：settings.section 一页配置 + 会话页侧栏 sidebar.panellist/main 两页（id、label、组件都对）；
  *   4. 组件第一次渲染（loading 态）不抛错。
  *
  * 跑法：node test/client-smoke.mjs
@@ -73,7 +73,7 @@ globalThis.document = {
   getElementById: () => null,
   createElement: () => ({ dataset: {}, remove() {} }),
 }
-// 假后端：只给 ESP32 状态/日志，其余 404（冒烟测试不关心）
+// 假后端：只给 ESP32 状态，其余 404（冒烟测试不关心）；记下全部请求，用来断言设置页不再拉 /esp32/log
 const ESP32_STATUS = {
   ok: true, enabled: true, running: true,
   address: { address: '192.168.1.20', port: 8765 }, publicHost: '192.168.1.20',
@@ -81,10 +81,11 @@ const ESP32_STATUS = {
   devices: [{ deviceId: 'aa:bb:cc', sessionId: 's1', state: 'listening', lastSeenAt: Date.now() }],
   lastError: null,
 }
+const fetchedUrls = []
 globalThis.fetch = async (url) => {
+  fetchedUrls.push(String(url))
   if (url === '/dsh-feiyu/api/config') return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, config: {}, voices: [], configPath: 'x' }) }
   if (url === '/dsh-feiyu/api/esp32/status') return { ok: true, status: 200, text: async () => JSON.stringify(ESP32_STATUS) }
-  if (url.startsWith('/dsh-feiyu/api/esp32/log')) return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, rows: [] }) }
   return { ok: false, status: 404, text: async () => JSON.stringify({ ok: false, error: 'no fixture: ' + url }) }
 }
 
@@ -99,15 +100,17 @@ const mod = loaded.factory((name) => {
 })
 
 assert.equal(mod.name, 'dsh-feiyu')
-assert.deepEqual(mod.inject, ['slots'], 'inject 只要 slots（不要再加不存在的服务）')
+assert.deepEqual(mod.inject, ['slots', 'layout'], 'inject = slots + layout（layout 供侧栏页面间跳转；均为宿主真实服务）')
 assert.equal(typeof mod.apply, 'function')
 
-// —— 模拟 ctx.slots ——
+// —— 模拟 ctx.slots / ctx.layout ——
 const registered = []
+const SLOTS = ['settings.section', 'main', 'sidebar.panellist']
+const selected = []
 const ctx = {
   slots: {
     inject(slotName, fn) {
-      assert.equal(slotName, 'settings.section')
+      assert.ok(SLOTS.includes(slotName), '未预期的槽位：' + slotName)
       return fn()
     },
     register(spec, Component) {
@@ -115,27 +118,36 @@ const ctx = {
       return () => {}
     },
   },
+  layout: { selectPanel: (id) => selected.push(id) },
+  get(name) { return this[name] },
 }
 
 mod.apply(ctx)
-assert.equal(registered.length, 3, '应注册「大肥鱼 · 生命中枢」「大肥鱼」「大肥鱼 · 记忆」三个槽位')
+assert.equal(registered.length, 5, '应注册 1 个设置页 + 2 个会话页侧栏入口(panellist) + 2 个主区页面(main)')
 
-const stageEntry = registered.find((r) => r.spec.id === 'dsh-feiyu-stage')
-const settingsEntry = registered.find((r) => r.spec.id === 'dsh-feiyu')
-const memoryEntry = registered.find((r) => r.spec.id === 'dsh-feiyu-memory')
-assert.ok(stageEntry && settingsEntry && memoryEntry, '三个槽位 id 必须都在')
-for (const { spec } of registered) {
-  assert.equal(spec.name, 'settings.section')
-  assert.equal(typeof spec.label, 'function')
-  assert.equal(typeof spec.order, 'number')
-}
-assert.equal(stageEntry.spec.order, 459, '生命中枢 order 必须为 459')
+const bySlot = (name) => registered.filter((r) => r.spec.name === name)
+const settingsEntries = bySlot('settings.section')
+assert.deepEqual(settingsEntries.map((r) => r.spec.id), ['dsh-feiyu'], '设置页只剩一个「大肥鱼」（纯配置）')
+const settingsEntry = settingsEntries[0]
 assert.equal(settingsEntry.spec.order, 460, '设置页 order 必须为 460')
-assert.equal(memoryEntry.spec.order, 461, '记忆页 order 必须为 461')
-assert.equal(stageEntry.spec.label(), '大肥鱼 · 生命中枢')
+assert.equal(typeof settingsEntry.spec.label, 'function')
 assert.equal(settingsEntry.spec.label(), '大肥鱼')
-assert.equal(memoryEntry.spec.label(), '大肥鱼 · 记忆')
-assert.ok(stageEntry.spec.order < settingsEntry.spec.order && settingsEntry.spec.order < memoryEntry.spec.order, '槽位顺序：生命中枢 < 设置页 < 记忆页')
+
+const panels = bySlot('sidebar.panellist')
+const mains = bySlot('main')
+assert.deepEqual(panels.map((r) => r.spec.id), ['feiyu-world', 'feiyu-memory'], '会话页侧栏入口：世界、记忆')
+assert.deepEqual(mains.map((r) => r.spec.key), ['feiyu-world', 'feiyu-memory'], '主区页面 key 与侧栏入口 id 一一对应')
+assert.deepEqual(panels.map((r) => r.spec.label()), ['大肥鱼 · 世界', '大肥鱼 · 记忆'])
+for (const r of panels) {
+  assert.equal(typeof r.spec.order, 'number')
+  assert.equal(typeof r.Component, 'function', '侧栏入口图标应是组件')
+}
+for (const r of mains) assert.equal(typeof r.Component, 'function', '主区页面应是组件')
+assert.ok(panels[0].spec.order < panels[1].spec.order, '侧栏顺序：世界 < 记忆')
+
+// 页面间跳转走宿主 layout.selectPanel
+assert.equal(mod.__test.navigateToPanel('feiyu-memory'), true, 'navigateToPanel 应调用 layout.selectPanel')
+assert.deepEqual(selected, ['feiyu-memory'])
 
 const { spec, Component } = settingsEntry
 
@@ -168,9 +180,12 @@ const cards = collect(tree, (n) => /^fy-card( |$)/.test(String(n.props.className
 const esp32Card = cards.find((c) => JSON.stringify(c).includes('小智 ESP32 通道'))
 assert.ok(esp32Card, 'ESP32 卡片应渲染出来')
 const esp32Text = JSON.stringify(esp32Card)
-for (const must of ['小智 ESP32 通道', 'OTA URL', '在线设备', '最近对话', 'Token', 'ASR', '已配置']) {
+for (const must of ['小智 ESP32 通道', 'OTA URL', '在线设备', 'Token', 'ASR', '已配置']) {
   assert.ok(esp32Text.includes(must), 'ESP32 卡片缺少关键字段：' + must)
 }
+// 对话记录 / 耗时指标已迁到「大肥鱼 · 世界」：设置页的 ESP32 卡不渲染、也不请求 /esp32/log
+assert.ok(!esp32Text.includes('最近对话'), 'ESP32 卡不应再渲染「最近对话」')
+assert.ok(!fetchedUrls.some((u) => u.includes('/esp32/log')), '设置页不得请求 /esp32/log')
 // 设备列表容器 + 设备行
 assert.equal(collect(esp32Card, (n) => n.props.className === 'fy-dev-list').length, 1, '设备列表容器应存在')
 assert.ok(esp32Text.includes('aa:bb:cc'), '设备列表应渲染 deviceId')
@@ -194,7 +209,7 @@ assert.deepEqual(channels.map(headSw), [['B站'], ['抖音'], ['QQ'], ['微信']
 assert.equal(collect(tree, (n) => cls(n, 'fy-group') && !cls(n, 'sub')).length, 0, '不应有顶层折叠分组')
 assert.ok(!/fy-hint|fy-sw-desc|fy-sub/.test(JSON.stringify(tree)), '整页无灰字说明类')
 
-// —— 生命中枢（T08）首屏冒烟渲染：重置钩子槽，确保 StageSection 返回 .fy-stage div 且不抛错 ——
+// —— 大肥鱼 · 世界（会话页侧栏）首屏冒烟渲染：重置钩子槽，确保 StageSection 返回 .fy-stage div 且不抛错 ——
 for (const ef of effects) {
   if (ef && typeof ef.cleanup === 'function') ef.cleanup()
 }
@@ -202,7 +217,8 @@ state.length = 0
 effects.length = 0
 hookIndex = 0
 dirty = false
-const stageTree = stageEntry.Component({ close: () => {} })
+const worldWrap = mains.find((r) => r.spec.key === 'feiyu-world').Component({})
+const stageTree = typeof worldWrap.type === 'function' ? worldWrap.type({}) : worldWrap
 assert.ok(stageTree && stageTree.type === 'div', 'StageSection 首渲染应返回一个 div')
 assert.ok(cls(stageTree, 'fy-stage'), 'StageSection 根节点应带有 .fy-stage')
 for (const ef of effects) {
@@ -220,5 +236,5 @@ assert.equal(clientOnDisk, repoClientPath, 'exports["./client"] 应指向仓库�
 assert.equal(pkg.dsh.client.platform, 'web')
 assert.ok(Array.isArray(pkg.dsh.client.inject), 'dsh.client.inject 必须是数组')
 
-console.log('client-smoke ✓  三槽位已注册：', registered.map((r) => `${r.spec.id}(${r.spec.order})`).join(' · '))
+console.log('client-smoke ✓  槽位已注册：', registered.map((r) => `${r.spec.name}:${r.spec.id || r.spec.key}`).join(' · '))
 

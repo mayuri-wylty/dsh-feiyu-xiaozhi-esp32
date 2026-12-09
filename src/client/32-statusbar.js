@@ -1,6 +1,8 @@
 // ===== StatusBar =====
 // 单行状态条（置顶）：5 个通道状态点（取自 deriveConnections，点击滚到对应通道卡）｜ 右端：干跑总闸 演练|真发 + 体检。
 // 体检明细（fy-check）紧贴状态条下方。原「运行状态」卡的其余统计压成状态条的 title 提示。
+// 点状态点优先走 props.onJump(anchorId)：由面板负责先把分类坞切回「全部」再滚动 + 脉冲高亮
+// （否则按分类过滤时目标卡是 display:none，点了没反应）；没传 onJump 才退回直接 scrollIntoView。
 const CHANNEL_ANCHORS = { bilibili: "fy-ch-bili", douyin: "fy-ch-douyin", qq: "fy-qq", wechat: "fy-wechat", esp32: "fy-esp32" };
 const BAR_LABELS = { esp32: "小智ESP32" };
 function StatusBar(props) {
@@ -17,7 +19,11 @@ function StatusBar(props) {
 			+ " · 唱歌音色 " + (status.rvcVoice || "未训（RVC）")
 		: undefined;
 	const jump = (id) => {
-		const el = document.getElementById(CHANNEL_ANCHORS[id]);
+		const anchor = CHANNEL_ANCHORS[id];
+		if (!anchor) return;
+		if (typeof props.onJump === "function") { props.onJump(anchor); return; }
+		if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+		const el = document.getElementById(anchor);
 		if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
 	};
 
@@ -48,3 +54,7 @@ function StatusBar(props) {
 				it.name,
 				it.detail ? h("span", { className: "fy-tag", style: { marginLeft: 6 } }, short(it.detail, 60)) : null))) : null);
 }
+
+// 测试注册表（见 00-shell.js）。
+__test.StatusBar = StatusBar;
+__test.CHANNEL_ANCHORS = CHANNEL_ANCHORS;

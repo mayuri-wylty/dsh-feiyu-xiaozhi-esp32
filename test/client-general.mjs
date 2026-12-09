@@ -52,7 +52,7 @@ globalThis.fetch = async (url) => { fetched.push(String(url)); return { ok: true
 const requireReact = (n) => { if (n === 'react') return reactStub; throw new Error('未预期的 require：' + n) }
 
 const loadNew = () => {
-  require(path.join(root, 'client.js'))
+  require(process.env.FEIYU_CLIENT_PATH || path.join(root, 'client.js'))
   return globalThis.__spec.factory(requireReact).__test
 }
 // 旧版只有 exports.__test 里那几件原语；这里补一行导出，把四个卡片放出来再求值。
@@ -166,7 +166,11 @@ for (const part of ['base', 'persona']) {
   assert.deepEqual(n.reads, o.reads, 'FreedomZone/schedule：渲染期读取的 draft 键集合变了')
   assert.deepEqual(n.setKeys, o.setKeys, 'FreedomZone/schedule：setDraft 写入键集合变了')
   assert.deepEqual(n.paths, o.paths, 'FreedomZone/schedule：save 路径集合变了')
-  assert.deepEqual(n.calls, o.calls, 'FreedomZone/schedule：回调集合变了')
+  // 观看日报 / 复盘日记属运行时阅读，已迁到「大肥鱼 · 世界」：作息卡只剩 commitNight
+  assert.ok(o.calls.includes('genReport') && o.calls.includes('genReview'), '旧版作息卡应带 genReport/genReview（否则这条对比失去意义）')
+  assert.deepEqual(n.calls, o.calls.filter((c) => c !== 'genReport' && c !== 'genReview'), 'FreedomZone/schedule：回调集合变了（扣除已迁走的日报/复盘）')
+  assert.deepEqual(n.calls, ['commitNight'], 'FreedomZone/schedule：只应触发 commitNight')
+  assert.equal(collect(n.tree, (x) => classes(x).includes('fy-report')).length, 0, '作息卡不再有 .fy-report 阅读器')
 }
 
 // 自由区（T10 拆分后）：只剩「完全自由」总开关；其余高风险项归 ExperimentalZone。
@@ -225,6 +229,62 @@ assert.equal(draft.nightWakes, 2)
 assert.equal(draft.ownerQQ, '1')
 assert.equal(draft.douyinOwner, 'd')
 assert.equal(draft.wxSkip, true, 'wechat.smart_skip 缺省应视为开')
+
+// ── Team 3 纯函数：生物钟时间轴 / 角色设定遥测 ─────────────────────────────────
+{
+  const { parseClockMin, formatClockMin, circadianSegments, circadianWakeNotches, circadianSpanMin, circadianDurationLabel, snapClockMin, clampWakes, personaStats } = N
+  for (const f of [parseClockMin, formatClockMin, circadianSegments, circadianWakeNotches, circadianSpanMin, circadianDurationLabel, snapClockMin, clampWakes, personaStats]) {
+    assert.equal(typeof f, 'function', '纯函数应挂在 __test 上')
+  }
+  // 解析：与后端 night-plan 同语义，24:00 合法、24:30 非法、全角冒号与空白可容忍
+  assert.equal(parseClockMin('20:00'), 1200)
+  assert.equal(parseClockMin('24:00'), 1440)
+  assert.equal(parseClockMin('0:05'), 5)
+  assert.equal(parseClockMin(' 08：30 '), 510)
+  for (const bad of ['24:30', '25:00', '12:60', '12:5', '', 'abc', null, undefined, '12']) assert.ok(Number.isNaN(parseClockMin(bad)), '应为 NaN：' + String(bad))
+  assert.equal(formatClockMin(1200), '20:00')
+  assert.equal(formatClockMin(1440), '24:00')
+  assert.equal(formatClockMin(5), '00:05')
+  assert.equal(formatClockMin(-30), '00:00')
+  assert.equal(formatClockMin(9999), '24:00')
+  assert.equal(formatClockMin('x'), '00:00')
+  // 区段：普通 1 段；跨零点 2 段；起止相同 = 整天
+  assert.deepEqual(circadianSegments(1200, 1440), [{ from: 1200, to: 1440 }])
+  assert.deepEqual(circadianSegments(1320, 150), [{ from: 1320, to: 1440 }, { from: 0, to: 150 }])
+  assert.deepEqual(circadianSegments(480, 480), [{ from: 480, to: 1440 }, { from: 0, to: 480 }], '起止相同 = 整天（跨零点语义）')
+  assert.deepEqual(circadianSegments(NaN, 100), [])
+  assert.equal(circadianSpanMin(1200, 1440), 240)
+  assert.equal(circadianSpanMin(1320, 150), 270)
+  assert.equal(circadianSpanMin(480, 480), 1440)
+  assert.equal(circadianSpanMin('a', 1), 0)
+  // 醒来刻度：n 等分居中；夹到 1–12；跨零点落回 24h 内
+  assert.deepEqual(circadianWakeNotches(1200, 1440, 2), [1260, 1380])
+  assert.deepEqual(circadianWakeNotches(1200, 1440, 1), [1320])
+  assert.equal(circadianWakeNotches(1200, 1440, 99).length, 12, '最多 12 枚')
+  assert.equal(circadianWakeNotches(1200, 1440, 0).length, 1, '最少 1 枚')
+  assert.deepEqual(circadianWakeNotches(1320, 150, 2), [1388, 83], '跨零点：22:00→02:30（270 分）两枚刻度 = 1387.5 与 1522.5(−1440)，一个在午夜前、一个在午夜后')
+  assert.ok(circadianWakeNotches(1320, 150, 12).every((m) => m >= 0 && m < 1440))
+  assert.deepEqual(circadianWakeNotches(NaN, 100, 3), [])
+  assert.equal(clampWakes(20), 12)
+  assert.equal(clampWakes(0), 1)
+  assert.equal(clampWakes('3'), 3)
+  assert.equal(clampWakes('x'), 1)
+  assert.equal(circadianDurationLabel(240), '4h')
+  assert.equal(circadianDurationLabel(270), '4h30m')
+  assert.equal(circadianDurationLabel(45), '45m')
+  assert.equal(snapClockMin(1291, 15), 1290)
+  assert.equal(snapClockMin(1299, 15), 1305)
+  assert.equal(snapClockMin(-50, 15), 0)
+  assert.equal(snapClockMin(5000, 15), 1440)
+  assert.ok(Number.isNaN(snapClockMin('x', 15)))
+  // 角色设定遥测：字数不计空白，行数不把末尾换行算一行
+  assert.deepEqual(personaStats(''), { chars: 0, lines: 0 })
+  assert.deepEqual(personaStats(null), { chars: 0, lines: 0 })
+  assert.deepEqual(personaStats('我是大肥鱼。'), { chars: 6, lines: 1 })
+  assert.deepEqual(personaStats('我是大肥鱼。\n第二 行'), { chars: 9, lines: 2 })
+  assert.deepEqual(personaStats('一\r\n二\r\n'), { chars: 2, lines: 2 })
+  assert.deepEqual(personaStats('😀 a'), { chars: 2, lines: 1 }, 'emoji 按码点计 1 个')
+}
 
 console.log('client-general ✓  GeneralCards/FreedomZone 读写键·save 路径·回调与 171d079 一致 · toDraft ' +
   expectedDraft.length + ' 键（集合）· 通用区不再拉 /memory · 无灰字说明')

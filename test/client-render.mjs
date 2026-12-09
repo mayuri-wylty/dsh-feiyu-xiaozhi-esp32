@@ -72,6 +72,7 @@ const RESPONSES = {
     ],
     ffmpeg: { found: false, path: '' },
   },
+  // 故意保留：若设置页回退到拉日志，下面「最近对话 / 耗时」的反向断言会立刻抓到
   '/dsh-feiyu/api/esp32/log?device=aa%3Abb%3Acc&limit=20': {
     ok: true, device: 'aa:bb:cc', limit: 20,
     rows: [
@@ -136,8 +137,14 @@ globalThis.document = {
 }
 let fetchCalls = []
 let fetchPosts = []
+// 设置页不再拉 /esp32/log（对话记录与耗时指标迁到「大肥鱼 · 世界」）：全程记账，文件末尾断言一次都没发生过。
+const esp32LogCalls = []
+// 设置弹窗的 close 回调：跳去「世界 / 记忆」成功后才会被调用
+const closeCalls = []
+const hostProps = { close: () => { closeCalls.push(1) } }
 globalThis.fetch = async (url, init) => {
   fetchCalls.push(url)
+  if (String(url).includes('/esp32/log')) esp32LogCalls.push(url)
   if (init && init.method === 'POST') {
     fetchPosts.push({ url, body: init.body })
     return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true }) }
@@ -149,7 +156,7 @@ globalThis.fetch = async (url, init) => {
 globalThis.setTimeout = ((orig) => (fn, ms) => (ms > 500 ? 0 : orig(fn, ms)))(globalThis.setTimeout)
 
 // ── 装载 client.js，取出注册的组件 ────────────────────────────────────────
-require(path.join(root, 'client.js'))
+require(process.env.FEIYU_CLIENT_PATH || path.join(root, 'client.js'))
 const spec = globalThis.__spec
 assert.ok(spec, 'client.js 没有调用 __ModuleLoader__.load')
 
@@ -172,7 +179,7 @@ let tree = null
 for (let pass = 0; pass < 12; pass++) {
   hookIndex = 0
   dirty = false
-  tree = Component({ close: () => {} })
+  tree = Component(hostProps)
   await flush()
   await flush()
   if (!dirty) break
@@ -308,24 +315,28 @@ assert.ok(fetchCalls.includes('/dsh-feiyu/api/config'), '没有请求 /config')
 assert.ok(styleTags.length >= 1, '样式没注入')
 
 // ── ESP32 卡片（T24）：有设备 + 有 lastError 的正常态 ────────────────────────
-for (const must of ['小智 ESP32 通道', 'OTA URL', '在线设备', '最近对话', '已配置']) {
+for (const must of ['小智 ESP32 通道', 'OTA URL', '在线设备', '已配置']) {
   assert.ok(text.includes(must), 'ESP32 卡片缺少：' + must)
 }
-for (const must of ['192.168.1.20:8765', 'http://192.168.1.20:8765/xiaozhi/ota/', 'aa:bb:cc', 'listening', '你好小智', '我在呢']) {
+for (const must of ['192.168.1.20:8765', 'http://192.168.1.20:8765/xiaozhi/ota/', 'aa:bb:cc', 'listening']) {
   assert.ok(text.includes(must), 'ESP32 卡片缺少数据：' + must)
 }
 assert.ok(text.includes('ECONNREFUSED'), 'lastError 应展示出来')
-assert.ok(text.includes('1400ms'), '耗时指标应展示 totalMs')
 assert.ok(!text.includes('secret-token-xyz'), '状态里即使混进 token 明文也不能渲染进 DOM')
 assert.ok(!/"token"\s*:/.test(JSON.stringify(tree)), '渲染树不得携带 token 字段')
-assert.ok(fetchCalls.some((u) => u.startsWith('/dsh-feiyu/api/esp32/log?device=')), '没有请求 esp32/log')
+// 运行时观察（最近对话 / 耗时芯片）已迁到「大肥鱼 · 世界」：设置页不渲染、也不请求 /esp32/log
+for (const gone of ['最近对话', '你好小智', '我在呢', '1400ms', 'LLM首字', 'TTS首帧', '总耗时']) {
+  assert.ok(!text.includes(gone), 'ESP32 卡不应再有：' + gone)
+}
+assert.equal(byCls(tree, 'fy-bubble').length + byCls(tree, 'fy-stats').length, 0, 'ESP32 卡不应再有对话气泡 / 耗时芯片')
+assert.equal(esp32LogCalls.length, 0, '设置页不得请求 /esp32/log：' + esp32LogCalls.join(','))
 
 // ── 大脑（LLM）卡片：DSH 面板内置（主人 ↔ 音色之间）──────────────────────────
 const rerender = async () => {
   for (let pass = 0; pass < 12; pass++) {
     hookIndex = 0
     dirty = false
-    tree = Component({ close: () => {} })
+    tree = Component(hostProps)
     await flush()
     await flush()
     if (!dirty) break
@@ -399,7 +410,7 @@ let emptyTree = null
 for (let pass = 0; pass < 12; pass++) {
   hookIndex = 0
   dirty = false
-  emptyTree = Component({ close: () => {} })
+  emptyTree = Component(hostProps)
   await flush()
   await flush()
   if (!dirty) break
@@ -430,7 +441,7 @@ assert.equal(headSwitch('fy-esp32').length, 1, 'ESP32 空状态也要有卡头�
   for (let pass = 0; pass < 12; pass++) {
     hookIndex = 0
     dirty = false
-    noPackTree = Component({ close: () => {} })
+    noPackTree = Component(hostProps)
     await flush()
     await flush()
     if (!dirty) break
@@ -466,7 +477,7 @@ let provTree = null
 for (let pass = 0; pass < 12; pass++) {
   hookIndex = 0
   dirty = false
-  provTree = Component({ close: () => {} })
+  provTree = Component(hostProps)
   await flush()
   await flush()
   if (!dirty) break
@@ -498,7 +509,7 @@ fetchCalls = []
 await rerender()
 const btnByText = (t) => collect2(tree, (n) => n.type === 'button' && (n.children || []).includes(t))[0]
 const titleDot = () => collect2(collect2(tree, (n) => n.props.id === 'fy-esp32')[0], (n) => n.props.className === 'fy-card-title' && (n.children || []).some((c) => c && c.props && /^fy-dot-/.test(c.props.className || '')))
-  .map((n) => n.children.find((c) => c.props && /^fy-dot-/.test(c.props.className || '')).props.className)[0]
+  .map((n) => n.children.find((c) => c && c.props && /^fy-dot-/.test(c.props.className || '')).props.className)[0]
 const chkItems = () => collect2(tree, (n) => n.props['data-chk'])
 assert.equal(titleDot(), 'fy-dot-ok', '运行中 + Token + ASR 可用 → 卡头状态点为 ok')
 assert.ok(!allText(tree).includes('通道 已启用'), '不应再有重复的状态 chip')
@@ -1000,6 +1011,327 @@ assert.equal(CT.deriveConnections(null).length, 5, '空输入不抛错')
   assert.ok(css.length > 1000, '注入的 CSS 不应为空')
   assert.ok(/select\.fy-input\{[^}]*min-width:0[^}]*max-width:100%/.test(css), '下拉框窄屏 min-width:0;max-width:100%')
   assert.ok(!/\.fy-field\{flex-wrap:nowrap\}/.test(css), '.fy-field 允许换行')
+}
+
+// ── 纯设置工作台（Team 3）：通道属性 · Hero 入口 · 分类坞滑块 · 状态点跳转 · 作息时间轴 · 角色设定遥测 · 危险区 ──
+{
+  const origFetch = globalThis.fetch
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+  const baseResp = RESPONSES['/dsh-feiyu/api/config']
+  const cloneCfg = () => JSON.parse(JSON.stringify(baseResp.config))
+  const remount = async (cfg) => {
+    RESPONSES['/dsh-feiyu/api/config'] = Object.assign({}, baseResp, { config: cfg || cloneCfg() })
+    state.length = 0; effects.length = 0; fetchCalls = []; fetchPosts = []
+    await rerender(); await settle(); await rerender()
+  }
+  const nightPosts = () => fetchPosts.filter((p) => p.url === '/dsh-feiyu/api/config' && String(p.body).includes('"night"')).map((p) => JSON.parse(p.body))
+  const zoneOf = (title) => byCls(tree, 'fy-zone').find((z) => allText(byCls(z, 'fy-zone-head')[0]).includes(title))
+  try {
+    await remount()
+
+    // ① 通道卡：data-channel / data-enabled + 通道字形；危险区默认不亮 active
+    {
+      const chs = byCls(tree, 'fy-channel')
+      assert.deepEqual(chs.map((n) => n.props['data-channel']), ['bilibili', 'douyin', 'qq', 'wechat', 'esp32'], '通道卡带 data-channel')
+      assert.deepEqual(chs.map((n) => n.props['data-enabled']), ['true', 'true', 'true', 'false', 'true'], 'data-enabled 跟平台开关（微信关着）')
+      assert.ok(chs.every((c) => byCls(c, 'fy-ch-glyph').length === 1), '每张通道卡头有一个通道字形')
+      for (const t of ['活人感', '风控风险', '完全自由', '实验功能']) assert.equal(zoneOf(t).props['data-active'], undefined, t + ' 默认不亮 active')
+      // 平台开关即时反映到 data-enabled
+      await headSwitch('fy-wechat')[0].props.onClick()
+      await rerender()
+      assert.equal(byId(tree, 'fy-wechat').props['data-enabled'], 'true', '开微信后 data-enabled 变 true')
+      await headSwitch('fy-wechat')[0].props.onClick()
+      await rerender()
+      assert.equal(byId(tree, 'fy-wechat').props['data-enabled'], 'false', '关微信后 data-enabled 变 false')
+    }
+
+    // ② Hero：锦鲤图标替代 emoji；「前往大肥鱼世界」入口（无宿主 layout → 温和提示；有 layout → 跳转并收起设置弹窗）
+    {
+      const hero = byCls(tree, 'fy-hero')[0]
+      const av = byCls(hero, 'fy-avatar')[0]
+      assert.ok(!allText(hero).includes('🐟'), 'Hero 不再用 emoji')
+      assert.ok(av.children[0] && av.children[0].type === 'svg' && hasCls(av.children[0], 'fy-koi-glyph'), '头像里是 KoiIcon')
+      assert.equal(av.children[0].props.width, 20)
+      assert.equal(byCls(hero, 'fy-tip').length, 0, '被动的生命中枢 Tip 已被入口按钮取代')
+      const portal = () => byCls(byCls(tree, 'fy-hero')[0], 'fy-portal-btn')[0]
+      assert.ok(portal() && portal().type === 'button' && hasCls(portal(), 'fy-btn'), '应有 .fy-btn.fy-portal-btn')
+      assert.ok(allText(portal()).includes('前往大肥鱼世界'))
+      assert.equal(byCls(portal(), 'fy-portal-dot').length, 1, '入口带状态点')
+      assert.equal(portal().props['data-state'], 'ok', '生物钟运行中 → 绿点')
+      assert.ok(portal().children.some((k) => k && k.type === 'svg'), '入口带 ArrowUpRightIcon')
+
+      closeCalls.length = 0
+      await portal().props.onClick()
+      await rerender()
+      assert.ok(allText(tree).includes('暂时跳不过去'), '没有宿主 layout 时给温和提示：' + allText(byCls(tree, 'fy-notice')[0] || {}))
+      assert.equal(closeCalls.length, 0, '没跳成就不收起设置弹窗')
+
+      const selected = []
+      mod.apply({
+        slots: { inject: (_s, fn) => fn(), register: () => () => {} },
+        layout: { selectPanel: (id) => selected.push(id) },
+        get(n) { return this[n] },
+      })
+      await portal().props.onClick()
+      await rerender()
+      assert.deepEqual(selected, ['feiyu-world'], '入口走 navigateToPanel("feiyu-world")')
+      assert.equal(closeCalls.length, 1, '跳成后收起设置弹窗（props.close）')
+
+      // 命令舱里的「前往世界」组：同样走 navigateToPanel + 收起弹窗
+      for (const [cmdId, panel] of [['nav-world', 'feiyu-world'], ['nav-memory', 'feiyu-memory']]) {
+        selected.length = 0; closeCalls.length = 0
+        byCls(tree, 'fy-wb-kbd-btn')[0].props.onClick()
+        await rerender()
+        const item = byCls(tree, 'fy-cmd-item').find((n) => n.props['data-cmd-id'] === cmdId)
+        assert.ok(item, '命令舱应有 ' + cmdId)
+        await item.props.onClick()
+        await rerender()
+        assert.deepEqual(selected, [panel], cmdId + ' → navigateToPanel(' + panel + ')')
+        assert.equal(closeCalls.length, 1, cmdId + ' 跳成后收起设置弹窗')
+        assert.equal(byCls(tree, 'fy-cmd-backdrop').length, 0, cmdId + ' 执行后命令舱关闭')
+      }
+      mod.apply({ slots: { inject: (_s, fn) => fn(), register: () => () => {} } })   // 还原成无 layout，别影响后面的块
+    }
+
+    // ③ 分类坞滑动光学胶囊：零 Hook ref 回调写 CSS 变量，无 DOM 度量时静默退化
+    {
+      const box = byCls(tree, 'fy-wb-pills')[0]
+      assert.ok(hasCls(box.children[0], 'fy-wb-slider') && box.children[0].props['aria-hidden'] === 'true', '滑块是 .fy-wb-pills 的首个子节点且 aria-hidden')
+      const on = byCls(tree, 'fy-wb-pill').filter((n) => hasCls(n, 'on'))
+      assert.equal(on.length, 1)
+      assert.equal(typeof on[0].props.ref, 'function', '选中的胶囊带 ref 回调')
+      assert.ok(byCls(tree, 'fy-wb-pill').filter((n) => !hasCls(n, 'on')).every((n) => n.props.ref === undefined), '未选中的胶囊不带 ref')
+      const calls = []
+      const holder = { style: { setProperty: (k, v) => calls.push([k, v]) }, classList: { add: (c) => calls.push(['class', c]) } }
+      on[0].props.ref({ parentNode: holder, offsetLeft: 12, offsetTop: 3, offsetWidth: 64, offsetHeight: 28 })
+      assert.deepEqual(Object.fromEntries(calls), { '--pill-x': '12px', '--pill-y': '3px', '--pill-w': '64px', '--pill-h': '28px', class: 'has-slider' })
+      calls.length = 0
+      on[0].props.ref(null)
+      on[0].props.ref({ parentNode: holder })
+      on[0].props.ref({ parentNode: null, offsetWidth: 10 })
+      assert.equal(calls.length, 0, '缺 DOM 度量 / 卸载时不写任何东西、不抛错')
+    }
+
+    // ④ 状态点跳转：分类过滤态下点通道点 → 先回到「全部」，再滚动并脉冲高亮
+    {
+      byCls(tree, 'fy-wb-pill').find((n) => n.props['data-wb-pill'] === 'core').props.onClick()
+      await rerender()
+      assert.equal(tree.props['data-wb-cat'], 'core')
+      const scrolled = []
+      const pulsed = []
+      const origGet = document.getElementById
+      document.getElementById = (id) => ({
+        offsetWidth: 10,
+        scrollIntoView: (o) => scrolled.push([id, o]),
+        classList: { add: (c) => pulsed.push([id, c]), remove() {} },
+      })
+      try {
+        byCls(byCls(tree, 'fy-statusbar')[0], 'fy-sb-dot').find((n) => n.props['data-conn'] === 'esp32').props.onClick()
+        await rerender()
+      } finally { document.getElementById = origGet }
+      assert.equal(tree.props['data-wb-cat'], 'all', '过滤态点状态点必须先把分类坞切回「全部」')
+      assert.deepEqual(scrolled, [['fy-esp32', { behavior: 'smooth', block: 'center' }]], '滚到目标通道卡（居中）')
+      assert.deepEqual(pulsed, [['fy-esp32', 'fy-card-locate']], '目标卡脉冲高亮')
+    }
+
+    // ⑤ 音色卡：概率滑条 + 「全部试听」并入当前音色行，音色工坊行已删
+    {
+      const vc = byId(tree, 'fy-card-voice')
+      assert.equal(byCls(vc, 'fy-prob').length, 2, '语音概率 / 表情包概率各一个 ProbabilitySlider')
+      assert.ok(!allText(vc).includes('音色工坊'), '音色工坊行已删')
+      const row = byCls(vc, 'fy-field').find((r) => allText(byCls(r, 'fy-label')[0] || {}).includes('当前音色'))
+      const btnLabels = collect(row, (n) => n.type === 'button').map((n) => (n.children || []).join(''))
+      assert.deepEqual(btnLabels, ['试听', '全部试听'], '「全部试听」紧挨「试听」放在当前音色行里')
+      assert.ok(inputsOf(vc).some((n) => n.props.id === 'fy-in-qq-voice-chance' && n.props.type === 'number'), '语音概率数值框 id 不变')
+      assert.ok(inputsOf(vc).some((n) => n.props.id === 'fy-in-qq-stickerChance' && n.props.type === 'number'), '表情包概率数值框 id 不变')
+    }
+
+    // ⑥ 作息：已迁走的运行时阅读区不在；24h 时间轴 + 预设 + 步进器 + 醒来次数上限 12
+    {
+      const sc = () => byId(tree, 'fy-card-schedule')
+      const field = (id) => inputsOf(sc()).find((n) => n.props.id === id)
+      for (const gone of ['观看日报', '复盘日记', '生成今日日报', '写今日复盘']) assert.ok(!allText(sc()).includes(gone), '作息卡不应再有：' + gone)
+      assert.equal(byCls(sc(), 'fy-report').length, 0, '日报阅读器 <pre> 已迁走')
+      assert.equal(field('fy-night-wakes').props.max, 12, '醒来次数上限是 12（旧版错夹到 5）')
+      assert.equal(field('fy-night-wakes').props.min, 1)
+
+      const circ = () => byCls(sc(), 'fy-circ')[0]
+      assert.ok(circ(), '作息卡里有 CircadianTimeline')
+      const kids = flatKids(sc().children || [])
+      assert.ok(kids.findIndex((n) => hasCls(n, 'fy-circ')) < kids.findIndex((n) => n.props && n.props.id === 'fy-night-start') || byCls(sc(), 'fy-circ').length === 1, '时间轴在输入框之前')
+      assert.ok(allText(circ()).includes('20:00 → 24:00') && allText(circ()).includes('4h · 醒 2 次'), '摘要：窗口 + 时长 + 醒来次数：' + allText(circ()))
+      const spans = byCls(circ(), 'fy-circ-span')
+      assert.deepEqual(spans.map((n) => [n.props.style.left, n.props.style.width]), [['83.333%', '16.667%']], '20:00→24:00 一段')
+      assert.deepEqual(byCls(circ(), 'fy-circ-pip').map((n) => n.props.style.left), ['87.500%', '95.833%'], '醒 2 次 = 两枚钻石刻度')
+      assert.deepEqual(byCls(circ(), 'fy-circ-tick').map((n) => (n.children || []).join('')), ['00', '06', '12', '18', '24'], '00 · 06 · 12 · 18 · 24 刻度')
+      const handles = collect(circ(), (n) => n.props.role === 'slider')
+      assert.deepEqual(handles.map((n) => n.props['data-handle']), ['start', 'end'])
+      assert.deepEqual(handles.map((n) => n.props['aria-valuenow']), [1200, 1440])
+      assert.deepEqual(handles.map((n) => n.props['aria-valuetext']), ['20:00', '24:00'])
+      assert.ok(handles.every((n) => n.props.tabIndex === 0 && n.props['aria-label']), '把手可聚焦且有名字')
+      const presets = byCls(circ(), 'fy-circ-preset')
+      assert.deepEqual(presets.map((n) => (n.children || []).join('')), ['晚间 20–24', '夜猫 22–02', '全天 08–24'])
+      assert.deepEqual(presets.map((n) => n.props['aria-pressed']), ['true', 'false', 'false'], '当前窗口对应的预设高亮')
+
+      // 键盘：→ 加 30 分钟，实时写草稿；抬键才落盘（只发一次）
+      const startH = () => collect(circ(), (n) => n.props['data-handle'] === 'start')[0]
+      const endH = () => collect(circ(), (n) => n.props['data-handle'] === 'end')[0]
+      fetchPosts.length = 0
+      let prevented = 0
+      startH().props.onKeyDown({ key: 'ArrowRight', preventDefault() { prevented++ } })
+      await rerender()
+      assert.equal(prevented, 1)
+      assert.equal(field('fy-night-start').props.value, '20:30', '按键实时写草稿')
+      assert.equal(nightPosts().length, 0, '按键过程中不落盘')
+      await startH().props.onKeyUp()
+      await settle(); await settle(); await rerender()
+      assert.deepEqual(nightPosts(), [{ night: { windows: [{ start: '20:30', end: '24:00', wakes: 2 }] } }], '抬键后落盘')
+      // 夹紧：结束把手已在 24:00，再按 → 不越界
+      endH().props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
+      await rerender()
+      assert.equal(field('fy-night-end').props.value, '24:00', '结束把手夹在 24:00')
+      await endH().props.onKeyUp()
+      await settle(); await rerender()
+
+      // 预设：一键写入并落盘；跨零点预设画成两段
+      fetchPosts.length = 0
+      await collect(circ(), (n) => n.props['data-preset'] === 'owl')[0].props.onClick()
+      await settle(); await settle(); await rerender()
+      assert.deepEqual(nightPosts(), [{ night: { windows: [{ start: '22:00', end: '02:00', wakes: 2 }] } }], '夜猫预设落盘')
+      assert.ok(allText(circ()).includes('22:00 → 02:00') && allText(circ()).includes('4h · 醒 2 次'))
+      assert.deepEqual(byCls(circ(), 'fy-circ-span').map((n) => [n.props.style.left, n.props.style.width]), [['91.667%', '8.333%'], ['0.000%', '8.333%']], '跨零点 = 两段')
+      assert.equal(collect(circ(), (n) => n.props['data-preset'] === 'owl')[0].props['aria-pressed'], 'true')
+
+      // 指针拖拽：15 分钟吸附，实时写草稿，松手才落盘；副键不响应
+      const rail = byCls(circ(), 'fy-circ-rail')[0]
+      rail.props.ref.current = { getBoundingClientRect: () => ({ left: 100, width: 1440 }) }
+      const cap = []
+      const target = { setPointerCapture: () => cap.push('set'), releasePointerCapture: () => cap.push('release') }
+      fetchPosts.length = 0
+      startH().props.onPointerDown({ button: 2, pointerId: 7, currentTarget: target })
+      startH().props.onPointerMove({ clientX: 100 + 1000 })
+      await rerender()
+      assert.equal(field('fy-night-start').props.value, '22:00', '副键按下不进入拖拽')
+      startH().props.onPointerDown({ button: 0, pointerId: 7, currentTarget: target })
+      assert.deepEqual(cap, ['set'], '主键按下捕获指针')
+      startH().props.onPointerMove({ clientX: 100 + 1291 })
+      await rerender()
+      assert.equal(field('fy-night-start').props.value, '21:30', '拖到 1291 分钟 → 吸附 21:30')
+      startH().props.onPointerMove({ clientX: 100 + 1350 })
+      await rerender()
+      assert.equal(field('fy-night-start').props.value, '22:30')
+      assert.equal(nightPosts().length, 0, '拖拽过程中不落盘')
+      await startH().props.onPointerUp({ pointerId: 7, currentTarget: target })
+      await settle(); await settle(); await rerender()
+      assert.deepEqual(cap, ['set', 'release'])
+      assert.deepEqual(nightPosts(), [{ night: { windows: [{ start: '22:30', end: '02:00', wakes: 2 }] } }], '松手落盘（只一次，取最后位置）')
+      // 没有位置度量（拿不到轨道矩形）时拖拽是空操作
+      rail.props.ref.current = null
+      startH().props.onPointerDown({ button: 0, pointerId: 8, currentTarget: target })
+      startH().props.onPointerMove({ clientX: 5 })
+      await startH().props.onPointerUp({ pointerId: 8, currentTarget: target })
+      await rerender()
+      assert.equal(field('fy-night-start').props.value, '22:30')
+
+      // 步进器：± 即时落盘；输入框失焦按 1–12 归一
+      const stepBtn = (label) => collect(sc(), (n) => n.type === 'button' && n.props['aria-label'] === label)[0]
+      fetchPosts.length = 0
+      await stepBtn('增加醒来次数').props.onClick()
+      await settle(); await settle(); await rerender()
+      assert.equal(nightPosts().at(-1).night.windows[0].wakes, 3, '+ → 3 次')
+      assert.equal(String(field('fy-night-wakes').props.value), '3')
+      assert.ok(allText(circ()).includes('醒 3 次'))
+      assert.equal(byCls(circ(), 'fy-circ-pip').length, 3, '3 次 = 3 枚刻度')
+      field('fy-night-wakes').props.onChange({ target: { value: '20' } })
+      await rerender()
+      fetchPosts.length = 0
+      await field('fy-night-wakes').props.onBlur()
+      await settle(); await settle(); await rerender()
+      assert.equal(nightPosts().at(-1).night.windows[0].wakes, 12, '输 20 → 夹到 12 落盘')
+      assert.equal(String(field('fy-night-wakes').props.value), '12', '落盘后输入框同步成 12')
+      assert.ok(stepBtn('增加醒来次数').props.disabled, '到 12 后 + 禁用')
+      assert.equal(byCls(circ(), 'fy-circ-pip').length, 12, '12 次 = 12 枚刻度')
+      field('fy-night-wakes').props.onChange({ target: { value: '0' } })
+      await rerender()
+      await field('fy-night-wakes').props.onBlur()
+      await settle(); await settle(); await rerender()
+      assert.equal(nightPosts().at(-1).night.windows[0].wakes, 1, '输 0 → 夹到 1')
+      assert.ok(stepBtn('减少醒来次数').props.disabled, '到 1 后 − 禁用')
+
+      // 非法时间：不落盘、如实提示、时间轴只剩提示不画窗口
+      fetchPosts.length = 0
+      field('fy-night-start').props.onChange({ target: { value: '25:99' } })
+      await rerender()
+      assert.equal(circ().props['data-valid'], 'false')
+      assert.ok(allText(circ()).includes('时间格式应为 HH:MM'))
+      assert.equal(byCls(circ(), 'fy-circ-span').length + byCls(circ(), 'fy-circ-pip').length + collect(circ(), (n) => n.props.role === 'slider').length, 0, '非法时间不画窗口 / 刻度 / 把手')
+      await field('fy-night-start').props.onBlur()
+      await settle(); await rerender()
+      assert.equal(nightPosts().length, 0, '非法时间不落盘')
+      assert.ok(allText(tree).includes('作息时间格式应为 HH:MM'), '如实提示')
+      // 写法归一：全角冒号 / 一位小时 → 规范 HH:MM
+      field('fy-night-start').props.onChange({ target: { value: '8：30' } })
+      await rerender()
+      await field('fy-night-start').props.onBlur()
+      await settle(); await settle(); await rerender()
+      assert.equal(nightPosts().at(-1).night.windows[0].start, '08:30')
+      assert.equal(field('fy-night-start').props.value, '08:30', '落盘后输入框同步成规范写法')
+    }
+
+    // ⑦ 角色设定：实时 字数·行数 遥测 + 未保存琥珀点；保存成功才清点（按钮始终可点）
+    {
+      await remount()
+      const pc = () => byId(tree, 'fy-card-persona')
+      const ta = () => collect(pc(), (n) => n.type === 'textarea')[0]
+      const counter = () => byCls(pc(), 'fy-persona-count')[0]
+      const dots = () => byCls(pc(), 'fy-persona-dirty').length
+      const saveBtn = () => collect(pc(), (n) => n.type === 'button' && (n.children || []).includes('保存角色设定'))[0]
+      assert.ok(allText(counter()).includes('6 字 · 1 行'), '初始遥测：' + allText(counter()))
+      assert.equal(dots(), 0, '刚读到的设定没有未保存点')
+      ta().props.onChange({ target: { value: '我是大肥鱼。\n第二 行' } })
+      await rerender()
+      assert.ok(allText(counter()).includes('9 字 · 2 行'), '空白不计字：' + allText(counter()))
+      assert.equal(dots(), 1, '改过 → 亮未保存点')
+      assert.ok(!saveBtn().props.disabled, '保存按钮始终可点')
+      fetchPosts.length = 0
+      await saveBtn().props.onClick()
+      await rerender()
+      assert.deepEqual(JSON.parse(fetchPosts.find((p) => p.url === '/dsh-feiyu/api/persona').body), { text: '我是大肥鱼。\n第二 行' })
+      assert.equal(dots(), 0, '保存成功后基线前移，未保存点熄灭')
+      ta().props.onChange({ target: { value: '我是大肥鱼。' } })
+      await rerender()
+      assert.equal(dots(), 1, '相对新基线又改动 → 再亮')
+      // 保存失败：基线不动，未保存点继续亮
+      const okFetch = globalThis.fetch
+      globalThis.fetch = async (url, init) => (url === '/dsh-feiyu/api/persona' && init && init.method === 'POST')
+        ? { ok: false, status: 500, text: async () => JSON.stringify({ ok: false, error: 'disk full' }) }
+        : okFetch(url, init)
+      try { await saveBtn().props.onClick(); await rerender() } finally { globalThis.fetch = okFetch }
+      assert.equal(dots(), 1, '保存失败时未保存点保持')
+      assert.ok(allText(tree).includes('保存失败'))
+    }
+
+    // ⑧ 危险区 active：只在对应开关为开时亮（不加 .fy-zone-summary）
+    {
+      const cfg = cloneCfg()
+      cfg.freedom = { enabled: true }
+      cfg.bilibili = { danmaku: { enabled: true } }
+      cfg.douyin = Object.assign({}, cfg.douyin, { atMention: true })
+      cfg.qq = Object.assign({}, cfg.qq, { sing: true })
+      await remount(cfg)
+      for (const t of ['活人感', '风控风险', '完全自由', '实验功能']) assert.equal(zoneOf(t).props['data-active'], 'true', t + ' 开着 → active')
+      assert.equal(byCls(tree, 'fy-zone-summary').length, 0, '不加 .fy-zone-summary')
+      const cfg2 = cloneCfg()
+      cfg2.web = { selfUpgrade: { enabled: true } }
+      await remount(cfg2)
+      assert.equal(zoneOf('实验功能').props['data-active'], 'true', '任一实验项开 → 实验功能亮')
+      assert.equal(zoneOf('活人感').props['data-active'], undefined)
+      assert.equal(zoneOf('完全自由').props['data-active'], undefined)
+    }
+  } finally {
+    RESPONSES['/dsh-feiyu/api/config'] = baseResp
+    globalThis.fetch = origFetch
+  }
 }
 
 // ── 坏配置（T04）：GET /config 回 200 {ok:false,code} 时渲染修复入口，而不是「载入失败」──
