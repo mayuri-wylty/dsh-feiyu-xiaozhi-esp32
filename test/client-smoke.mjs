@@ -105,7 +105,7 @@ assert.equal(typeof mod.apply, 'function')
 
 // —— 模拟 ctx.slots / ctx.layout ——
 const registered = []
-const SLOTS = ['settings.section', 'main', 'sidebar.panellist']
+const SLOTS = ['settings.section', 'settings.section.icon', 'main', 'sidebar.panellist']
 const selected = []
 const ctx = {
   slots: {
@@ -123,7 +123,7 @@ const ctx = {
 }
 
 mod.apply(ctx)
-assert.equal(registered.length, 5, '应注册 1 个设置页 + 2 个会话页侧栏入口(panellist) + 2 个主区页面(main)')
+assert.equal(registered.length, 6, '应注册 1 个设置页 + 1 个设置页图标 + 2 个会话页侧栏入口(panellist) + 2 个主区页面(main)')
 
 const bySlot = (name) => registered.filter((r) => r.spec.name === name)
 const settingsEntries = bySlot('settings.section')
@@ -132,6 +132,13 @@ const settingsEntry = settingsEntries[0]
 assert.equal(settingsEntry.spec.order, 460, '设置页 order 必须为 460')
 assert.equal(typeof settingsEntry.spec.label, 'function')
 assert.equal(settingsEntry.spec.label(), '大肥鱼')
+
+const settingsIcons = bySlot('settings.section.icon')
+assert.deepEqual(settingsIcons.map((r) => r.spec.id), ['dsh-feiyu'], '设置页图标按 id 对应「大肥鱼」，替换默认齿轮')
+assert.equal(typeof settingsIcons[0].Component, 'function', '设置页图标应是组件')
+const iconTree = settingsIcons[0].Component({ size: 16, active: false })
+assert.equal(iconTree.type, 'svg', '设置页图标渲染为 svg')
+assert.equal(iconTree.props.width, 16, '设置页图标按宿主传入的 size 渲染')
 
 const panels = bySlot('sidebar.panellist')
 const mains = bySlot('main')

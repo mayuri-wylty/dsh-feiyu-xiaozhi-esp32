@@ -75,6 +75,8 @@ html[data-theme=dark] .fy-mu-backdrop i,.dark .fy-mu-backdrop i{opacity:.62}
 .fy-mu-mode::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--mu-faint)}
 .fy-mu-mode[data-mode="live"]{border-color:color-mix(in srgb,var(--fy-ok) 42%,transparent);background:color-mix(in srgb,var(--fy-ok) 12%,transparent)}
 .fy-mu-mode[data-mode="live"]::before{background:var(--fy-ok);box-shadow:0 0 9px var(--fy-ok-glow);animation:fy-breathe 2.8s ease-in-out infinite}
+.fy-mu-mode[data-mode="demo"]{border-color:color-mix(in srgb,var(--fy-accent) 44%,transparent);background:color-mix(in srgb,var(--fy-accent) 12%,transparent)}
+.fy-mu-mode[data-mode="demo"]::before{background:var(--fy-accent)}
 .fy-mu-mode[data-mode="shadow"]{border-color:color-mix(in srgb,var(--fy-warn) 44%,transparent);background:color-mix(in srgb,var(--fy-warn) 12%,transparent)}
 .fy-mu-mode[data-mode="shadow"]::before{background:var(--fy-warn);box-shadow:0 0 9px var(--fy-warn-glow);animation:fy-breathe 3.4s ease-in-out infinite}
 .fy-mu-hud .fy-tip{gap:5px}

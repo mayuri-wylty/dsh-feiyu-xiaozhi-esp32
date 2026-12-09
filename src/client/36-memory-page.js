@@ -125,7 +125,10 @@ function MemoryPage() {
 	const total = counts.total != null ? counts.total : stats.episodes != null ? stats.episodes : null;
 	const due = counts.due != null ? counts.due : stats.due != null ? stats.due : null;
 	const alarmCount = counts.alarms != null ? counts.alarms : stats.alarms != null ? stats.alarms : null;
-	const badge = h("span", { className: "fy-mu-mode", "data-mode": mode || "none" }, MEM_MODE_LABEL[mode] || "—");
+	// 演示星海里的数据是假的：徽标改报「演示」，别再显示后端的真实模式
+	const badge = U.demo
+		? h("span", { className: "fy-mu-mode", "data-mode": "demo" }, "演示")
+		: h("span", { className: "fy-mu-mode", "data-mode": mode || "none" }, MEM_MODE_LABEL[mode] || "—");
 
 	// 星海画布区
 	const gal = U.galaxy;

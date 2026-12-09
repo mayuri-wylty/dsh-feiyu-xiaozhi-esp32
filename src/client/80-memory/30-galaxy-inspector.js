@@ -243,7 +243,18 @@ function GalaxyInspector(props) {
 			h("span", { className: "fy-chip" }, "情景 ", h("b", null, node.epCount || 0)),
 			(node.kw || []).map((kw) => h("span", { className: "fy-tag fy-gi-kw", key: kw }, kw))));
 		sections.push(h(MemNeighborList, { key: "eps", title: "星座成员", items: neighbors.filter((n) => n.kind !== "topic"), onFly: props.onFly, limit: 10 }));
-		sections.push(h(MemNeighborList, { key: "rel", title: "相邻话题", items: neighbors.filter((n) => n.kind === "topic"), onFly: props.onFly }));
+		// 话题的父子关系（原「联想」页）：边 kind="parent" 方向是 子 → 父
+		const upIds = new Set();
+		const downIds = new Set();
+		for (const e of props.edges || []) {
+			if (e.kind !== "parent") continue;
+			if (String(e.from) === String(node.id)) upIds.add(String(e.to));
+			else if (String(e.to) === String(node.id)) downIds.add(String(e.from));
+		}
+		const topicNeighbors = neighbors.filter((n) => n.kind === "topic");
+		sections.push(h(MemNeighborList, { key: "up", title: "上级话题", items: topicNeighbors.filter((n) => upIds.has(String(n.id))), onFly: props.onFly }));
+		sections.push(h(MemNeighborList, { key: "down", title: "下级话题", items: topicNeighbors.filter((n) => downIds.has(String(n.id))), onFly: props.onFly }));
+		sections.push(h(MemNeighborList, { key: "rel", title: "相邻话题", items: topicNeighbors.filter((n) => !upIds.has(String(n.id)) && !downIds.has(String(n.id))), onFly: props.onFly }));
 	} else if (node.kind === "episode") {
 		sections.push(h("p", { className: "fy-gi-text", key: "text" }, node.summary || node.label));
 		sections.push(h("div", { className: "fy-gi-chips", key: "who" },

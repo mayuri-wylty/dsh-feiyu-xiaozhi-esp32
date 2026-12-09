@@ -165,7 +165,7 @@ const mod = spec.factory((n) => {
 })
 const components = {}
 // 设置页 id=dsh-feiyu；会话页侧栏的主区页面用 key（feiyu-world / feiyu-memory）；侧栏图标项不收
-mod.apply({ slots: { inject: (_s, fn) => fn(), register: (o, C) => { if (o.name !== 'sidebar.panellist') components[o.id || o.key] = C; return () => {} } } })
+mod.apply({ slots: { inject: (_s, fn) => fn(), register: (o, C) => { if (o.name !== 'sidebar.panellist' && o.name !== 'settings.section.icon') components[o.id || o.key] = C; return () => {} } } })
 Component = view === 'stage' ? components['feiyu-world']
   : view === 'memory' ? components['feiyu-memory']
     : components['dsh-feiyu']

@@ -575,33 +575,58 @@ function galFrame(st, nowMs) {
 	ctx.lineJoin = "round";
 	ctx.lineWidth = 3;
 	ctx.strokeStyle = pal.halo;
+	// 先收集候选标签并按优先级排序，再逐个落位：与已落位标签相交的直接让位（避免簇中心一团叠字）
+	const cands = [];
 	for (const n of nodes) {
 		if (n.x < left || n.x > right || n.y < top || n.y > bottom) continue;
 		const forced = n.id === st.selected || n.id === st.hover || (hasQuery && st.matches.has(n.id));
 		let text = "";
 		let size = 11.5;
 		let weight = 500;
+		let prio = 4;
 		if (n.kind === "topic") {
 			text = galClip(n.label, tier === 0 ? 12 : 10);
 			size = tier === 0 ? 14 : 12.5;
 			weight = 700;
+			prio = 1;
 		} else if (forced) {
 			text = galClip(n.label, 16);
+			prio = 0;
 		} else if (tier >= 1 && (n.kind === "fact" || n.kind === "entity")) {
 			text = galClip(n.label, 9);
+			prio = 3;
 		} else if (tier >= 1 && n.kind === "episode" && st.topEpisodes.has(n.id)) {
 			text = galClip(n.label, 12);
+			prio = 2;
 		} else if (tier === 2 && (n.kind === "dream" || n.kind === "episode")) {
 			text = galClip(n.label, 14);
 		}
 		if (!text) continue;
+		cands.push({ n: n, forced: forced, text: text, size: size, weight: weight, prio: prio });
+	}
+	cands.sort((a, b) => a.prio - b.prio || b.n.r - a.n.r);
+	const placed = [];
+	const free = (x0, y0, x1, y1) => {
+		for (let i = 0; i < placed.length; i++) {
+			const r = placed[i];
+			if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return false;
+		}
+		placed.push([x0, y0, x1, y1]);
+		return true;
+	};
+	for (const c of cands) {
+		const n = c.n;
+		const text = c.text;
 		const a = Math.min(alphaOf(n), 1);
 		const p = galToScreen(cam, w, h, n.x, n.y);
 		const re = Math.max(n.r, 3.6 / z) * z;
 		ctx.globalAlpha = a;
-		ctx.font = weight + " " + size + "px system-ui, -apple-system, 'Segoe UI', sans-serif";
-		const below = p.y + re + size + 3;
-		if (tier === 2 && n.kind === "episode" && !forced) {
+		ctx.font = c.weight + " " + c.size + "px system-ui, -apple-system, 'Segoe UI', sans-serif";
+		const below = p.y + re + c.size + 3;
+		if (tier === 2 && n.kind === "episode" && !c.forced) {
+			const body = galClip(n.summary || n.label, 14);
+			const bw = ctx.measureText(body).width;
+			if (!free(p.x + re + 5, p.y - 14, p.x + re + 9 + bw, p.y + 16)) continue;
 			ctx.textAlign = "left";
 			const stamp = (n.day ? String(n.day).slice(5) + " " : "") + clockOf(n.at);
 			ctx.font = "500 10.5px ui-monospace, Consolas, monospace";
@@ -609,11 +634,13 @@ function galFrame(st, nowMs) {
 			ctx.fillStyle = pal.textDim;
 			ctx.fillText(stamp, p.x + re + 7, p.y - 2);
 			ctx.font = "500 11.5px system-ui, -apple-system, 'Segoe UI', sans-serif";
-			ctx.strokeText(galClip(n.summary || n.label, 14), p.x + re + 7, p.y + 12);
+			ctx.strokeText(body, p.x + re + 7, p.y + 12);
 			ctx.fillStyle = pal.text;
-			ctx.fillText(galClip(n.summary || n.label, 14), p.x + re + 7, p.y + 12);
+			ctx.fillText(body, p.x + re + 7, p.y + 12);
 			ctx.textAlign = "center";
 		} else {
+			const tw = ctx.measureText(text).width;
+			if (!c.forced && !free(p.x - tw / 2 - 2, below - c.size, p.x + tw / 2 + 2, below + 3)) continue;
 			ctx.strokeText(text, p.x, below);
 			ctx.fillStyle = pal.text;
 			ctx.fillText(text, p.x, below);

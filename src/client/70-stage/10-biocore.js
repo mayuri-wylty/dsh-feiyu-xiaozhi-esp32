@@ -416,8 +416,12 @@ function createSanctuaryEngine(canvas, opts) {
 			k.scatter = Math.max(0, k.scatter - dt * 0.7);
 			if (k.wander <= 0) {
 				k.wander = 2.2 + rng() * 3.2;
-				k.tx = S.w * (0.08 + rng() * 0.84);
-				k.ty = S.h * (0.1 + rng() * 0.8);
+				// 游点避开中央容器区（最多重抽 4 次），免得锦鲤老在说明文字和通道弧线上巡游
+				for (let tries = 0; tries < 4; tries++) {
+					k.tx = S.w * (0.08 + rng() * 0.84);
+					k.ty = S.h * (0.1 + rng() * 0.8);
+					if (koiShield(k.tx, k.ty) >= 1) break;
+				}
 			}
 			let tx = k.tx;
 			let ty = k.ty;
@@ -684,9 +688,18 @@ function createSanctuaryEngine(canvas, opts) {
 		ctx.closePath();
 	};
 
+	// 中央容器 / 通道弧线所在的椭圆：>=1 表示在区外；区内越靠中心越小（0.25 起），用来淡化经过的锦鲤
+	const koiShield = (x, y) => {
+		const dx = (x - S.w * 0.5) / Math.max(1, S.w * 0.22);
+		const dy = (y - S.h * 0.5) / Math.max(1, S.h * 0.34);
+		const d2 = dx * dx + dy * dy;
+		return d2 >= 1 ? 1 : 0.25 + 0.75 * d2;
+	};
+
 	const drawKoi = (k, idx) => {
 		const sp = k.spine;
-		const alpha = 0.55 + k.depth * 0.4;
+		const mid = sp[Math.min(3, SANC_JOINTS - 1)];
+		const alpha = (0.55 + k.depth * 0.4) * (S.dark ? 1 : 0.8) * koiShield(mid.x, mid.y);
 		const last = sp[SANC_JOINTS - 1];
 		const tailAng = k.ang[SANC_JOINTS - 1] + Math.PI;
 		const fl = k.seg * (2.4 + k.depth * 0.5);
@@ -695,7 +708,7 @@ function createSanctuaryEngine(canvas, opts) {
 
 		// 柔影（仅浅色 / 高质量档）
 		if (!S.dark && S.quality >= 1) {
-			ctx.globalAlpha = 0.1 * k.depth;
+			ctx.globalAlpha = 0.1 * k.depth * koiShield(mid.x, mid.y);
 			ctx.fillStyle = "#2a6a82";
 			traceBody(k, 7 * k.depth, 11 * k.depth);
 			ctx.fill();

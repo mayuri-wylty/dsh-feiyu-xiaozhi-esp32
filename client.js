@@ -1618,6 +1618,8 @@ html[data-theme=dark] .fy-mu-backdrop i,.dark .fy-mu-backdrop i{opacity:.62}
 .fy-mu-mode::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--mu-faint)}
 .fy-mu-mode[data-mode="live"]{border-color:color-mix(in srgb,var(--fy-ok) 42%,transparent);background:color-mix(in srgb,var(--fy-ok) 12%,transparent)}
 .fy-mu-mode[data-mode="live"]::before{background:var(--fy-ok);box-shadow:0 0 9px var(--fy-ok-glow);animation:fy-breathe 2.8s ease-in-out infinite}
+.fy-mu-mode[data-mode="demo"]{border-color:color-mix(in srgb,var(--fy-accent) 44%,transparent);background:color-mix(in srgb,var(--fy-accent) 12%,transparent)}
+.fy-mu-mode[data-mode="demo"]::before{background:var(--fy-accent)}
 .fy-mu-mode[data-mode="shadow"]{border-color:color-mix(in srgb,var(--fy-warn) 44%,transparent);background:color-mix(in srgb,var(--fy-warn) 12%,transparent)}
 .fy-mu-mode[data-mode="shadow"]::before{background:var(--fy-warn);box-shadow:0 0 9px var(--fy-warn-glow);animation:fy-breathe 3.4s ease-in-out infinite}
 .fy-mu-hud .fy-tip{gap:5px}
@@ -4165,7 +4167,10 @@ span.fy-mp-id{cursor:default}
 			const total = counts.total != null ? counts.total : stats.episodes != null ? stats.episodes : null;
 			const due = counts.due != null ? counts.due : stats.due != null ? stats.due : null;
 			const alarmCount = counts.alarms != null ? counts.alarms : stats.alarms != null ? stats.alarms : null;
-			const badge = h("span", { className: "fy-mu-mode", "data-mode": mode || "none" }, MEM_MODE_LABEL[mode] || "—");
+			// 演示星海里的数据是假的：徽标改报「演示」，别再显示后端的真实模式
+			const badge = U.demo
+				? h("span", { className: "fy-mu-mode", "data-mode": "demo" }, "演示")
+				: h("span", { className: "fy-mu-mode", "data-mode": mode || "none" }, MEM_MODE_LABEL[mode] || "—");
 
 			// 星海画布区
 			const gal = U.galaxy;
@@ -5834,8 +5839,8 @@ span.fy-mp-id{cursor:default}
 		__test.WB_CATS = WB_CATS;
 
 		// ── 客户端插件入口 ────────────────────────────────────────────────────
-		// 三个槽位，职责互不重叠：
-		//   · 设置页侧栏「大肥鱼」        = 纯配置（FeiyuSection）
+		// 三个入口，职责互不重叠：
+		//   · 设置页侧栏「大肥鱼」        = 纯配置（FeiyuSection，图标走 settings.section.icon）
 		//   · 会话页侧栏「大肥鱼 · 世界」 = 活体栖境：陪伴互动 / 通道实况 / 手账（StageSection）
 		//   · 会话页侧栏「大肥鱼 · 记忆」 = 记忆星海 / 时光胶片 / 自我与提醒（MemoryPage）
 		const FEIYU_PANEL_WORLD = "feiyu-world";
@@ -5861,6 +5866,22 @@ span.fy-mp-id{cursor:default}
 			return h(GalaxyIcon, { size: (props && props.size) || 18 });
 		}
 
+		// 设置页侧栏入口图标（settings.section.icon，宿主按 { size, active } 传参）：圆滚滚的「大肥鱼」，
+		// 和世界页的锦鲤、记忆页的星海区分开，不再沿用宿主默认齿轮
+		function SettingsPanelIcon(props) {
+			const size = (props && props.size) || 16;
+			return h("svg", {
+				width: size, height: size, viewBox: "0 0 24 24", fill: "none",
+				stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round",
+				"aria-hidden": "true",
+			},
+				h("circle", { cx: 11, cy: 12, r: 6.6 }),
+				h("path", { d: "M 17.4 10.2 L 21.6 7.6 L 21.6 16.4 L 17.4 13.8" }),
+				h("path", { d: "M 10.6 18.4 Q 12.2 20.8 14.6 19.6" }),
+				h("path", { d: "M 5.4 13.2 Q 6.4 14.2 7.6 13.8" }),
+				h("circle", { cx: 8.6, cy: 10.4, r: 1, fill: "currentColor", stroke: "none" }));
+		}
+
 		function apply(ctx) {
 			setHostCtx(ctx);
 			ctx.slots.inject("settings.section", () => ctx.slots.register({
@@ -5869,6 +5890,11 @@ span.fy-mp-id{cursor:default}
 				order: 460,
 				label: () => "大肥鱼",
 			}, FeiyuSection));
+			// 图标按 id 与上面的 settings.section 对应，替换宿主默认齿轮
+			ctx.slots.inject("settings.section.icon", () => ctx.slots.register({
+				name: "settings.section.icon",
+				id: "dsh-feiyu",
+			}, SettingsPanelIcon));
 			ctx.slots.inject("main", () => ctx.slots.register({
 				name: "main",
 				key: FEIYU_PANEL_WORLD,
@@ -7986,8 +8012,12 @@ span.fy-mp-id{cursor:default}
 					k.scatter = Math.max(0, k.scatter - dt * 0.7);
 					if (k.wander <= 0) {
 						k.wander = 2.2 + rng() * 3.2;
-						k.tx = S.w * (0.08 + rng() * 0.84);
-						k.ty = S.h * (0.1 + rng() * 0.8);
+						// 游点避开中央容器区（最多重抽 4 次），免得锦鲤老在说明文字和通道弧线上巡游
+						for (let tries = 0; tries < 4; tries++) {
+							k.tx = S.w * (0.08 + rng() * 0.84);
+							k.ty = S.h * (0.1 + rng() * 0.8);
+							if (koiShield(k.tx, k.ty) >= 1) break;
+						}
 					}
 					let tx = k.tx;
 					let ty = k.ty;
@@ -8254,9 +8284,18 @@ span.fy-mp-id{cursor:default}
 				ctx.closePath();
 			};
 
+			// 中央容器 / 通道弧线所在的椭圆：>=1 表示在区外；区内越靠中心越小（0.25 起），用来淡化经过的锦鲤
+			const koiShield = (x, y) => {
+				const dx = (x - S.w * 0.5) / Math.max(1, S.w * 0.22);
+				const dy = (y - S.h * 0.5) / Math.max(1, S.h * 0.34);
+				const d2 = dx * dx + dy * dy;
+				return d2 >= 1 ? 1 : 0.25 + 0.75 * d2;
+			};
+
 			const drawKoi = (k, idx) => {
 				const sp = k.spine;
-				const alpha = 0.55 + k.depth * 0.4;
+				const mid = sp[Math.min(3, SANC_JOINTS - 1)];
+				const alpha = (0.55 + k.depth * 0.4) * (S.dark ? 1 : 0.8) * koiShield(mid.x, mid.y);
 				const last = sp[SANC_JOINTS - 1];
 				const tailAng = k.ang[SANC_JOINTS - 1] + Math.PI;
 				const fl = k.seg * (2.4 + k.depth * 0.5);
@@ -8265,7 +8304,7 @@ span.fy-mp-id{cursor:default}
 
 				// 柔影（仅浅色 / 高质量档）
 				if (!S.dark && S.quality >= 1) {
-					ctx.globalAlpha = 0.1 * k.depth;
+					ctx.globalAlpha = 0.1 * k.depth * koiShield(mid.x, mid.y);
 					ctx.fillStyle = "#2a6a82";
 					traceBody(k, 7 * k.depth, 11 * k.depth);
 					ctx.fill();
@@ -12130,33 +12169,58 @@ span.fy-mp-id{cursor:default}
 			ctx.lineJoin = "round";
 			ctx.lineWidth = 3;
 			ctx.strokeStyle = pal.halo;
+			// 先收集候选标签并按优先级排序，再逐个落位：与已落位标签相交的直接让位（避免簇中心一团叠字）
+			const cands = [];
 			for (const n of nodes) {
 				if (n.x < left || n.x > right || n.y < top || n.y > bottom) continue;
 				const forced = n.id === st.selected || n.id === st.hover || (hasQuery && st.matches.has(n.id));
 				let text = "";
 				let size = 11.5;
 				let weight = 500;
+				let prio = 4;
 				if (n.kind === "topic") {
 					text = galClip(n.label, tier === 0 ? 12 : 10);
 					size = tier === 0 ? 14 : 12.5;
 					weight = 700;
+					prio = 1;
 				} else if (forced) {
 					text = galClip(n.label, 16);
+					prio = 0;
 				} else if (tier >= 1 && (n.kind === "fact" || n.kind === "entity")) {
 					text = galClip(n.label, 9);
+					prio = 3;
 				} else if (tier >= 1 && n.kind === "episode" && st.topEpisodes.has(n.id)) {
 					text = galClip(n.label, 12);
+					prio = 2;
 				} else if (tier === 2 && (n.kind === "dream" || n.kind === "episode")) {
 					text = galClip(n.label, 14);
 				}
 				if (!text) continue;
+				cands.push({ n: n, forced: forced, text: text, size: size, weight: weight, prio: prio });
+			}
+			cands.sort((a, b) => a.prio - b.prio || b.n.r - a.n.r);
+			const placed = [];
+			const free = (x0, y0, x1, y1) => {
+				for (let i = 0; i < placed.length; i++) {
+					const r = placed[i];
+					if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return false;
+				}
+				placed.push([x0, y0, x1, y1]);
+				return true;
+			};
+			for (const c of cands) {
+				const n = c.n;
+				const text = c.text;
 				const a = Math.min(alphaOf(n), 1);
 				const p = galToScreen(cam, w, h, n.x, n.y);
 				const re = Math.max(n.r, 3.6 / z) * z;
 				ctx.globalAlpha = a;
-				ctx.font = weight + " " + size + "px system-ui, -apple-system, 'Segoe UI', sans-serif";
-				const below = p.y + re + size + 3;
-				if (tier === 2 && n.kind === "episode" && !forced) {
+				ctx.font = c.weight + " " + c.size + "px system-ui, -apple-system, 'Segoe UI', sans-serif";
+				const below = p.y + re + c.size + 3;
+				if (tier === 2 && n.kind === "episode" && !c.forced) {
+					const body = galClip(n.summary || n.label, 14);
+					const bw = ctx.measureText(body).width;
+					if (!free(p.x + re + 5, p.y - 14, p.x + re + 9 + bw, p.y + 16)) continue;
 					ctx.textAlign = "left";
 					const stamp = (n.day ? String(n.day).slice(5) + " " : "") + clockOf(n.at);
 					ctx.font = "500 10.5px ui-monospace, Consolas, monospace";
@@ -12164,11 +12228,13 @@ span.fy-mp-id{cursor:default}
 					ctx.fillStyle = pal.textDim;
 					ctx.fillText(stamp, p.x + re + 7, p.y - 2);
 					ctx.font = "500 11.5px system-ui, -apple-system, 'Segoe UI', sans-serif";
-					ctx.strokeText(galClip(n.summary || n.label, 14), p.x + re + 7, p.y + 12);
+					ctx.strokeText(body, p.x + re + 7, p.y + 12);
 					ctx.fillStyle = pal.text;
-					ctx.fillText(galClip(n.summary || n.label, 14), p.x + re + 7, p.y + 12);
+					ctx.fillText(body, p.x + re + 7, p.y + 12);
 					ctx.textAlign = "center";
 				} else {
+					const tw = ctx.measureText(text).width;
+					if (!c.forced && !free(p.x - tw / 2 - 2, below - c.size, p.x + tw / 2 + 2, below + 3)) continue;
 					ctx.strokeText(text, p.x, below);
 					ctx.fillStyle = pal.text;
 					ctx.fillText(text, p.x, below);
@@ -12961,7 +13027,18 @@ span.fy-mp-id{cursor:default}
 					h("span", { className: "fy-chip" }, "情景 ", h("b", null, node.epCount || 0)),
 					(node.kw || []).map((kw) => h("span", { className: "fy-tag fy-gi-kw", key: kw }, kw))));
 				sections.push(h(MemNeighborList, { key: "eps", title: "星座成员", items: neighbors.filter((n) => n.kind !== "topic"), onFly: props.onFly, limit: 10 }));
-				sections.push(h(MemNeighborList, { key: "rel", title: "相邻话题", items: neighbors.filter((n) => n.kind === "topic"), onFly: props.onFly }));
+				// 话题的父子关系（原「联想」页）：边 kind="parent" 方向是 子 → 父
+				const upIds = new Set();
+				const downIds = new Set();
+				for (const e of props.edges || []) {
+					if (e.kind !== "parent") continue;
+					if (String(e.from) === String(node.id)) upIds.add(String(e.to));
+					else if (String(e.to) === String(node.id)) downIds.add(String(e.from));
+				}
+				const topicNeighbors = neighbors.filter((n) => n.kind === "topic");
+				sections.push(h(MemNeighborList, { key: "up", title: "上级话题", items: topicNeighbors.filter((n) => upIds.has(String(n.id))), onFly: props.onFly }));
+				sections.push(h(MemNeighborList, { key: "down", title: "下级话题", items: topicNeighbors.filter((n) => downIds.has(String(n.id))), onFly: props.onFly }));
+				sections.push(h(MemNeighborList, { key: "rel", title: "相邻话题", items: topicNeighbors.filter((n) => !upIds.has(String(n.id)) && !downIds.has(String(n.id))), onFly: props.onFly }));
 			} else if (node.kind === "episode") {
 				sections.push(h("p", { className: "fy-gi-text", key: "text" }, node.summary || node.label));
 				sections.push(h("div", { className: "fy-gi-chips", key: "who" },

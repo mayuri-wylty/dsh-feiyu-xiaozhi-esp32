@@ -185,7 +185,7 @@ const mod = loadedSpec.factory((name) => {
 mod.apply({
   slots: {
     inject: (_slot, fn) => fn(),
-    register: (opts, C) => { if (opts && opts.id === 'dsh-feiyu') Component = C; return () => {} },
+    register: (opts, C) => { if (opts && opts.name === 'settings.section' && opts.id === 'dsh-feiyu') Component = C; return () => {} },
   },
 })
 assert.equal(typeof Component, 'function', '没拿到设置页组件 FeiyuSection')
