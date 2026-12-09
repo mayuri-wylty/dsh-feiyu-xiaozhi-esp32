@@ -214,7 +214,7 @@ html[data-theme=dark],.dark{
 }
 
 /* ── 全局关键帧动效库 ── */
-@keyframes fy-enter{from{opacity:0;transform:translateY(8px) scale(.992)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes fy-enter{from{opacity:.94;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 @keyframes fy-pulse-ring{0%{box-shadow:0 0 0 0 var(--fy-ok-glow)}70%{box-shadow:0 0 0 6px transparent}100%{box-shadow:0 0 0 0 transparent}}
 @keyframes fy-pulse-danger{0%{box-shadow:0 0 0 0 var(--fy-danger-glow)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
 @keyframes fy-pulse-warn{0%{box-shadow:0 0 0 0 var(--fy-warn-glow)}70%{box-shadow:0 0 0 6px transparent}100%{box-shadow:0 0 0 0 transparent}}
@@ -550,12 +550,9 @@ html[data-theme=dark],.dark{
 .fy-panel > *{grid-column:1 / -1;min-width:0;max-width:100%}
 .fy-panel > [id]{scroll-margin-top:68px}
 .fy-panel input.fy-input,.fy-panel select.fy-input,.fy-panel textarea.fy-input{max-width:100%}
-.fy-panel > .fy-card:nth-of-type(2){animation-delay:.03s}
-.fy-panel > .fy-card:nth-of-type(3){animation-delay:.06s}
-.fy-panel > .fy-card:nth-of-type(4){animation-delay:.09s}
-.fy-panel > .fy-card:nth-of-type(5){animation-delay:.12s}
-.fy-panel > .fy-card:nth-of-type(6){animation-delay:.15s}
-.fy-panel > .fy-card:nth-of-type(n+7){animation-delay:.18s}
+/* 轻量首屏渐入：零空白首帧，长页不隐藏视口外卡片 */
+.fy-panel > .fy-card:nth-of-type(2){animation-delay:.02s}
+.fy-panel > .fy-card:nth-of-type(3){animation-delay:.04s}
 
 /* 桌面端非对称双列 Bento（768px 仍单列防挤压，820px+ 成对并排） */
 @media (min-width:820px){
@@ -1189,6 +1186,16 @@ html[data-theme=dark] .fy-stage,.dark .fy-stage{
 .fy-orbit-nodes,.fy-orbit-dock,.fy-orbit-list,.fy-orbit-bar{
   position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
   gap:8px;margin-top:8px;min-width:0;
+}
+@media (min-width:560px){
+  .fy-orbit-nodes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;align-items:stretch}
+  .fy-orbit-nodes > .fy-tip{display:flex;min-width:0}
+  .fy-orbit-nodes .fy-orbit-node{width:100%;flex-direction:column;justify-content:center;text-align:center;
+    gap:3px;padding:8px 5px;border-radius:12px}
+  .fy-orbit-nodes .fy-orbit-node .fy-dot-ok,
+  .fy-orbit-nodes .fy-orbit-node .fy-dot-warn,
+  .fy-orbit-nodes .fy-orbit-node .fy-dot-off,
+  .fy-orbit-nodes .fy-orbit-node .fy-dot-idle{margin-right:0}
 }
 .fy-orbit-node{
   display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;
@@ -6952,7 +6959,8 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				const enabled = typeof platforms[id] === "boolean"
 					? platforms[id]
 					: (id === "esp32" && typeof espStatus.enabled === "boolean" ? espStatus.enabled : false);
-				const normState = r.state === "ok" || r.state === "warn" || r.state === "off" ? r.state : "idle";
+				const rawStateNorm = r.state === "ok" || r.state === "warn" || r.state === "off" ? r.state : "idle";
+				const normState = !enabled && rawStateNorm === "ok" ? "idle" : rawStateNorm;
 				const parts = [r.summary || "未检测"];
 				if (id === "qq" && services.qq && services.qq.running) parts.push("服务运行中");
 				if (id === "douyin" && services.douyin && services.douyin.running) parts.push("私信服务运行中");
@@ -8063,10 +8071,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 					segs.map((s) => h("span", { className: "fy-wf-item", key: s.key },
 						h("i", { className: "fy-wf-swatch " + s.cls, "aria-hidden": "true" }),
 						s.label + " ",
-						h("b", null, s.ms != null ? s.ms + "ms" : "—"))),
-					h("span", { className: "fy-wf-item is-total" },
-						"总计 ",
-						h("b", null, totalMs + "ms"))));
+						h("b", null, s.ms != null ? s.ms + "ms" : "—")))));
 		}
 
 		// ===== ChannelInspector =====

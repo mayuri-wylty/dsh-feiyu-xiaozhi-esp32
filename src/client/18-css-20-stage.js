@@ -249,6 +249,16 @@ html[data-theme=dark] .fy-stage,.dark .fy-stage{
   position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
   gap:8px;margin-top:8px;min-width:0;
 }
+@media (min-width:560px){
+  .fy-orbit-nodes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;align-items:stretch}
+  .fy-orbit-nodes > .fy-tip{display:flex;min-width:0}
+  .fy-orbit-nodes .fy-orbit-node{width:100%;flex-direction:column;justify-content:center;text-align:center;
+    gap:3px;padding:8px 5px;border-radius:12px}
+  .fy-orbit-nodes .fy-orbit-node .fy-dot-ok,
+  .fy-orbit-nodes .fy-orbit-node .fy-dot-warn,
+  .fy-orbit-nodes .fy-orbit-node .fy-dot-off,
+  .fy-orbit-nodes .fy-orbit-node .fy-dot-idle{margin-right:0}
+}
 .fy-orbit-node{
   display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;
   border:1px solid var(--fy-border-subtle);background:var(--fy-surface-elevated);

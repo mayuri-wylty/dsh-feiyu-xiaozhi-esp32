@@ -294,7 +294,8 @@ function deriveStageModel(rawState, demoMode) {
 		const enabled = typeof platforms[id] === "boolean"
 			? platforms[id]
 			: (id === "esp32" && typeof espStatus.enabled === "boolean" ? espStatus.enabled : false);
-		const normState = r.state === "ok" || r.state === "warn" || r.state === "off" ? r.state : "idle";
+		const rawStateNorm = r.state === "ok" || r.state === "warn" || r.state === "off" ? r.state : "idle";
+		const normState = !enabled && rawStateNorm === "ok" ? "idle" : rawStateNorm;
 		const parts = [r.summary || "未检测"];
 		if (id === "qq" && services.qq && services.qq.running) parts.push("服务运行中");
 		if (id === "douyin" && services.douyin && services.douyin.running) parts.push("私信服务运行中");

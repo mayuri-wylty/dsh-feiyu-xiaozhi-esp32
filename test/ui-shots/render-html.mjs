@@ -7,10 +7,10 @@
  * 每轮 SSR 之后手动跑 effect、等假 fetch 落地，再重渲染，直到稳定；最后一轮的静态 HTML 就是产物。
  * 这样：输出是真 React 的序列化结果（不是自写的树转字符串）、卡片内容完整、无需 jsdom、纯 Node 可复现。
  *
- * 用法：node test/ui-shots/render-html.mjs [--out <name>] [--dir <outDir>] [--conn loggedIn|loggedOut|probeFailed|douyinWaiting] [--view settings|memory] [--expand]
+ * 用法：node test/ui-shots/render-html.mjs [--out <name>] [--dir <outDir>] [--conn loggedIn|loggedOut|probeFailed|douyinWaiting] [--view stage|settings|memory] [--expand]
  *   --out     输出文件名（不含 .html），默认 current
  *   --dir     输出目录，默认 test/ui-shots/out
- *   --view    渲染哪个设置页：settings（默认）| memory（记忆页）
+ *   --view    渲染哪个设置页：stage（生命中枢）| settings（默认）| memory（记忆页）
  *   --expand  额外塞一段 CSS 展开所有折叠分组（只影响截图观感，不改 DOM 结构）
  *   React 位置：优先用仓库自己的 node_modules（`npm i -D react@18 react-dom@18`）；
  *   其次环境变量 UI_SHOTS_REACT_DIR（含 node_modules/react 的目录，或 node_modules 本身）；
@@ -38,7 +38,7 @@ const view = opt('view', 'settings')
 const expand = args.includes('--expand')
 if (!/^[\w.-]+$/.test(outName)) throw new Error('--out 只能是简单文件名：' + outName)
 if (!CONN_VARIANTS.includes(conn)) throw new Error(`--conn 可选：${CONN_VARIANTS.join(' / ')}`)
-if (!['settings', 'memory'].includes(view)) throw new Error('--view 可选：settings / memory')
+if (!['stage', 'settings', 'memory'].includes(view)) throw new Error('--view 可选：stage / settings / memory')
 
 // ── 找 React ──────────────────────────────────────────────────────────────
 function findReactBase() {
@@ -165,7 +165,9 @@ const mod = spec.factory((n) => {
 })
 const components = {}
 mod.apply({ slots: { inject: (_s, fn) => fn(), register: (o, C) => { components[o.id] = C; return () => {} } } })
-Component = view === 'memory' ? components['dsh-feiyu-memory'] : components['dsh-feiyu']
+Component = view === 'stage' ? components['dsh-feiyu-stage']
+  : view === 'memory' ? components['dsh-feiyu-memory']
+    : components['dsh-feiyu']
 if (typeof Component !== 'function') throw new Error('没拿到注册的组件：' + view)
 
 // ── 渲染到稳定 ────────────────────────────────────────────────────────────
@@ -192,6 +194,7 @@ if (!styleTags.length) throw new Error('没捕获到 client.js 注入的样式')
 const css = String(styleTags[0].textContent)
 
 // ── 页面外壳 ──────────────────────────────────────────────────────────────
+const shellMaxW = view === 'stage' ? 1060 : 920
 const THEME_CSS = `
 :root{color-scheme:light;
   --dsw-alias-bg-l1:#f7f8fa;--dsw-alias-bg-l2:#eef0f4;--dsw-alias-border-l2:#dcdfe6;
@@ -207,7 +210,7 @@ html[data-theme=dark]{color-scheme:dark;
   --dsw-alias-brand-primary:#5b8cff;--page-bg:#17191d}
 html,body{margin:0;background:var(--page-bg);color:var(--dsw-alias-label-primary);
   font:13px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
-.ui-shot-shell{max-width:760px;margin:0 auto;padding:20px 16px}
+.ui-shot-shell{max-width:${shellMaxW}px;margin:0 auto;padding:20px 16px;box-sizing:border-box}
 `
 const EXPAND_CSS = expand ? '\n.fy-group-body{display:flex !important}\n' : ''
 

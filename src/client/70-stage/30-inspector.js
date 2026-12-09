@@ -78,10 +78,7 @@ function LatencyWaterfall(props) {
 			segs.map((s) => h("span", { className: "fy-wf-item", key: s.key },
 				h("i", { className: "fy-wf-swatch " + s.cls, "aria-hidden": "true" }),
 				s.label + " ",
-				h("b", null, s.ms != null ? s.ms + "ms" : "—"))),
-			h("span", { className: "fy-wf-item is-total" },
-				"总计 ",
-				h("b", null, totalMs + "ms"))));
+				h("b", null, s.ms != null ? s.ms + "ms" : "—")))));
 }
 
 // ===== ChannelInspector =====

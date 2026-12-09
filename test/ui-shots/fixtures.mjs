@@ -165,9 +165,24 @@ export function buildResponses({ conn = 'loggedIn' } = {}) {
       errors: [],
     },
     [memUrl('topics', { limit: 50 })]: [
-      { id: 'tp-shot-1', name: '看海', parent: null, kw: ['海', '周末'], weight: 2.5, first: NOW - 86400_000, last: NOW, epCount: 2 },
-      { id: 'tp-shot-2', name: '记忆测试', parent: null, kw: ['记忆'], weight: 1.2, first: NOW - 7200_000, last: NOW, epCount: 1 },
+      { id: 'tp-shot-1', name: '看海', parent: null, kw: ['海', '周末', '天气'], weight: 2.5, first: NOW - 86400_000, last: NOW, epCount: 9 },
+      { id: 'tp-shot-2', name: '记忆测试', parent: null, kw: ['记忆', '复习'], weight: 1.8, first: NOW - 7200_000, last: NOW, epCount: 6 },
+      { id: 'tp-shot-3', name: '小智语音', parent: null, kw: ['ESP32', '唤醒', '音色'], weight: 2.1, first: NOW - 172800_000, last: NOW - 1800_000, epCount: 7 },
+      { id: 'tp-shot-4', name: '夜宵烤鱼', parent: null, kw: ['烤鱼', '夜宵'], weight: 1.4, first: NOW - 259200_000, last: NOW - 86400_000, epCount: 4 },
+      { id: 'tp-shot-5', name: 'B站追番', parent: null, kw: ['弹幕', '番剧', '评论'], weight: 1.6, first: NOW - 345600_000, last: NOW - 14400_000, epCount: 5 },
+      { id: 'tp-shot-6', name: '唱歌练习', parent: null, kw: ['翻唱', '音色', 'RVC'], weight: 1.1, first: NOW - 432000_000, last: NOW - 28800_000, epCount: 3 },
     ],
+    '/dsh-feiyu/api/brain': {
+      ok: true,
+      mode: 'shadow',
+      episodes: 128,
+      facts: { total: 21, active: 19, noProv: 0 },
+      intents: { total: 4, byState: { pending: 2, done: 2 } },
+      consolidation: { lastRunAt: NOW - 7200_000, processed: 42 },
+      derived: { schemata: 3, competence: 5 },
+      tasks: { queued: 1, leased: 0 },
+      today: { events: 18, recalls: 7 },
+    },
     [memUrl('topics', { depth: 3, limit: 200 })]: [
       {
         id: 'tp-shot-1', name: '看海', parent: null, kw: ['海'], weight: 2.5, first: 0, last: 0, epCount: 2,

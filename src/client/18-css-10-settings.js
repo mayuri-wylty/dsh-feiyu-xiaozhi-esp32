@@ -9,12 +9,9 @@
 .fy-panel > *{grid-column:1 / -1;min-width:0;max-width:100%}
 .fy-panel > [id]{scroll-margin-top:68px}
 .fy-panel input.fy-input,.fy-panel select.fy-input,.fy-panel textarea.fy-input{max-width:100%}
-.fy-panel > .fy-card:nth-of-type(2){animation-delay:.03s}
-.fy-panel > .fy-card:nth-of-type(3){animation-delay:.06s}
-.fy-panel > .fy-card:nth-of-type(4){animation-delay:.09s}
-.fy-panel > .fy-card:nth-of-type(5){animation-delay:.12s}
-.fy-panel > .fy-card:nth-of-type(6){animation-delay:.15s}
-.fy-panel > .fy-card:nth-of-type(n+7){animation-delay:.18s}
+/* 轻量首屏渐入：零空白首帧，长页不隐藏视口外卡片 */
+.fy-panel > .fy-card:nth-of-type(2){animation-delay:.02s}
+.fy-panel > .fy-card:nth-of-type(3){animation-delay:.04s}
 
 /* 桌面端非对称双列 Bento（768px 仍单列防挤压，820px+ 成对并排） */
 @media (min-width:820px){
