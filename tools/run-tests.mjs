@@ -137,6 +137,8 @@ const TESTS = [
   'esp32-token-test.mjs',
   // 实验区 + 自我升级权限统一（T10）：单一 selfUpgradeAllowed()、默认关闭、开启需确认。
   'experimental-zone-test.mjs',
+  // 光学 Token、动效物理工具与原子卡片契约（T01）
+  'client-motion.mjs',
 ]
 
 const filter = process.argv[2] || ''

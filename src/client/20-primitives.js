@@ -29,7 +29,11 @@ function Tip(props) {
 
 // ── 原子组件 ──────────────────────────────────────────────────────────
 function Card(props) {
-	return h("section", { className: "fy-card" },
+	const attrs = Object.assign({ className: "fy-card" }, spotlightProps());
+	if (props.id) attrs.id = props.id;
+	if (props.wbGroup) attrs["data-wb-group"] = props.wbGroup;
+	if (props.bento) attrs["data-bento"] = props.bento;
+	return h("section", attrs,
 		h("div", { className: "fy-card-head" },
 			h("div", { className: "fy-card-title" }, props.title),
 			props.extra || null),
@@ -154,7 +158,13 @@ function StatusDot(props) {
 // 卡头 = 名称 + StatusDot ｜ 右侧：启用开关槽(toggle) + 主动作槽(action)；root 带 id 供状态条锚点滚动；无 hint/footer 槽
 // stateTitle（可选）= 状态点的具体原因（如「未运行」）：只进可聚焦气泡，不额外显示文字
 function ChannelCard(props) {
-	return h("section", { className: "fy-card fy-channel", id: props.id },
+	const attrs = Object.assign({
+		className: "fy-card fy-channel",
+		id: props.id,
+		"data-wb-group": props.wbGroup || "channels",
+		"data-bento": props.bento || "half",
+	}, spotlightProps());
+	return h("section", attrs,
 		h("div", { className: "fy-card-head" },
 			h("div", { className: "fy-card-title" }, props.title,
 				props.state ? h(StatusDot, { state: props.state, tip: props.stateTitle, tipId: props.id ? props.id + "-state-tip" : undefined }) : null),
@@ -262,6 +272,7 @@ function FreeBrowse(props) {
 }
 
 // 测试注册表（见 00-shell.js）：本文件对外暴露的原语。
+__test.Card = Card;
 __test.normNum = normNum;
 __test.Field = Field;
 __test.NumberField = NumberField;
