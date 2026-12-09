@@ -20,7 +20,7 @@ function BiliCard(props) {
 	const set = (o) => setDraft(Object.assign({}, draft, o));
 
 	// B站
-	return h(ChannelCard, { id: "fy-ch-bili", title: "B站", state: props.state || "off", toggle: props.toggle, action: props.action },
+	return h(ChannelCard, { id: "fy-ch-bili", title: "B站", wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
 		props.top || null,
 		h(Field, { label: "分享（@ 你）" },
 			h(Toggle, {

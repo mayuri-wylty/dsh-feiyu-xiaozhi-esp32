@@ -7,7 +7,7 @@ function FreedomZone(props) {
 
 	if (props.part === "schedule") {
 		// 作息（B站和抖音共用的生物钟窗口）
-		return h(Card, { title: "作息" },
+		return h(Card, { id: "fy-card-schedule", title: "作息", wbGroup: "freedom", bento: "full" },
 			h(Field, { label: "醒来窗口", htmlFor: "fy-night-start" },
 				h("input", {
 					id: "fy-night-start", className: "fy-input fy-w-sm", value: draft.nightStart, placeholder: "20:00",
@@ -36,7 +36,12 @@ function FreedomZone(props) {
 			report ? h("pre", { className: "fy-report" }, report) : null);
 	}
 
-	return h("section", { className: "fy-card" },
+	return h("section", Object.assign({
+		className: "fy-card",
+		id: "fy-card-freedom",
+		"data-wb-group": "freedom",
+		"data-bento": "half",
+	}, spotlightProps()),
 		h(DangerZone, { title: "完全自由" },
 			// 完全自由（总开关）：自由上网进程 + B站自由刷自动拉起
 			h(Field, { label: "完全自由" },

@@ -70,6 +70,10 @@ function WizardPanel(props) {
 		return () => { alive.current = false; };
 	}, [open, props.refreshKey, loadDoctor]);
 
+	useEffect(() => {
+		if (props.openSeq > 0) setOpen(true);
+	}, [props.openSeq]);
+
 	const resetRun = () => {
 		setStep(0);
 		setTest(null);
@@ -294,7 +298,13 @@ function WizardPanel(props) {
 		"data-step": i,
 	}, (i + 1) + ". " + label));
 
-	return h("section", { className: "fy-wizard", "data-wizard": open ? "open" : "closed", "data-step": open ? step : undefined },
+	return h("section", Object.assign({
+		className: "fy-wizard",
+		"data-wizard": open ? "open" : "closed",
+		"data-step": open ? step : undefined,
+		"data-wb-group": "always",
+		"data-bento": "full",
+	}, spotlightProps()),
 		h("div", { className: "fy-wizard-head" },
 			h("div", { className: "fy-wizard-title" }, "配置向导",
 				open && platform ? h("span", { className: "fy-wizard-sub" }, " · " + wizardLabelOf(platform)) : null),

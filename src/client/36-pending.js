@@ -151,7 +151,12 @@ function PendingPanel(props) {
 	const loading = !snap && !err;
 	const state = err ? "error" : loading ? "loading" : entries.length ? "issues" : "clear";
 
-	return h("section", { className: "fy-pending", "data-doctor": state },
+	return h("section", Object.assign({
+		className: "fy-pending" + (state === "clear" ? " fy-pending-calm" : ""),
+		"data-doctor": state,
+		"data-wb-group": "always",
+		"data-bento": "full",
+	}, spotlightProps()),
 		h("div", { className: "fy-pending-head" },
 			h("div", { className: "fy-pending-title" }, "待处理",
 				entries.length

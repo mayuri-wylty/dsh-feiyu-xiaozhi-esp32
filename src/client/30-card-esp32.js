@@ -414,6 +414,8 @@ function Esp32Card(props) {
 	return h(ChannelCard, {
 		id: "fy-esp32",
 		title: "小智 ESP32 通道",
+		wbGroup: "channels",
+		bento: "full",
 		state: state || undefined,
 		stateTitle: stateTitle,
 		toggle: props.toggle,

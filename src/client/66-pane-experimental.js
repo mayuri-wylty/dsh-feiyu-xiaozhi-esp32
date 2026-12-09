@@ -91,7 +91,12 @@ function ExperimentalZone(props) {
 
 	const pendingItem = pending ? itemOf(pending) : null;
 
-	return h("section", { className: "fy-card" },
+	return h("section", Object.assign({
+		className: "fy-card",
+		id: "fy-card-experimental",
+		"data-wb-group": "freedom",
+		"data-bento": "half",
+	}, spotlightProps()),
 		h(DangerZone, { title: "实验功能" },
 			EXP_ITEMS.map((it) => h(Field, { key: it.key, label: it.label },
 				h(Tip, { label: it.label + " 风险说明", text: it.risk }),

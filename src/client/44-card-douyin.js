@@ -4,7 +4,7 @@ function DouyinCard(props) {
 	const set = (o) => setDraft(Object.assign({}, draft, o));
 
 	// 抖音
-	return h(ChannelCard, { id: "fy-ch-douyin", title: "抖音", state: props.state || "off", toggle: props.toggle, action: props.action },
+	return h(ChannelCard, { id: "fy-ch-douyin", title: "抖音", wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
 		props.top || null,
 		h(Field, { label: "自主观看" },
 			h("button", { className: "fy-btn primary", disabled: busy === "watch", onClick: startWatch },

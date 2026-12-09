@@ -1,6 +1,6 @@
 // ===== MemoryPage =====
-// 八层记忆只读页：页内顶部 tab（设置 / 记忆）。数据每个 tab 首次进入才拉；
-// 空态说「还没有记录」，加载是骨架行，失败留在行内并可重试。
+// 八层记忆只读页：页内顶部 tab（时间线 / 日故事 / 月记 / 话题 / 联想 / 复习 / 梦 / 闹钟）。
+// 数据每个 tab 首次进入才拉；空态说「还没有记录」，加载是骨架行，失败留在行内并可重试。
 const MEM_TABS = [
 	{ id: "timeline", label: "时间线" },
 	{ id: "story", label: "日故事" },
@@ -32,9 +32,12 @@ const MEM_ALARM_STATE = {
 };
 const MEM_DREAM_KIND = { replay: "重放", extract: "提炼", reorganize: "整理", forget: "遗忘", narrate: "自述" };
 const MEM_TRACE = { raw: "原文", ep: "情景", story: "故事", topic: "话题", fact: "事实", alarm: "闹钟" };
+const MEM_ATLAS_TONES = ["cyan", "blue", "emerald", "indigo"];
 const memTraceLevel = (kind) => kind === "raw" ? ""
 	: kind === "ep" ? " fy-mp-trace-ep"
 		: kind === "story" ? " fy-mp-trace-story" : " fy-mp-trace-topic";
+
+const memTopicKey = (node, idx) => String((node && (node.id || node.name)) || ("t-" + idx));
 
 const memThreadTitle = (thread, i) => {
 	for (const key of ["title", "name", "topic", "label"]) {
@@ -48,6 +51,105 @@ const memEpIds = (value) => {
 	if (value === undefined || value === null || value === "") return [];
 	return [String(value)];
 };
+
+// 艾宾浩斯记忆强度映射（0~100% 与高/中/低语义分级）
+function memStrengthTier(strength) {
+	const pct = Math.round(clampNum(Number(strength || 0) * 100, 0, 100));
+	const tier = pct >= 75 ? "high" : pct >= 40 ? "mid" : "low";
+	return { pct: pct, tier: tier };
+}
+
+// 确定性径向话题星图排布（零随机，保证截图与测试逐字节可复现）
+function memAtlasLayout(topics, width, height) {
+	const w = Number(width) > 0 ? Number(width) : 460;
+	const h = Number(height) > 0 ? Number(height) : 176;
+	const src = Array.isArray(topics) ? topics : [];
+	const cx = Math.round(w / 2);
+	const cy = Math.round(h / 2);
+	if (!src.length) return { width: w, height: h, cx: cx, cy: cy, nodes: [], edges: [] };
+
+	const ranked = src
+		.map((item, idx) => ({
+			idx: idx,
+			id: memTopicKey(item, idx),
+			name: String((item && (item.name || item.id)) || "?"),
+			epCount: Math.max(0, Number(item && item.epCount) || 0),
+			weight: Math.max(0, Number(item && item.weight) || 0),
+			kw: Array.isArray(item && item.kw) ? item.kw.map(String).filter(Boolean) : [],
+		}))
+		.sort((a, b) => (b.epCount - a.epCount) || (b.weight - a.weight) || (a.idx - b.idx))
+		.slice(0, 14);
+
+	let maxEp = 1;
+	for (const item of ranked) {
+		if (item.epCount > maxEp) maxEp = item.epCount;
+	}
+
+	const n = ranked.length;
+	const nodes = [];
+	for (let i = 0; i < n; i++) {
+		const item = ranked[i];
+		const ratio = maxEp > 0 ? clampNum(item.epCount / maxEp, 0, 1) : 0.5;
+		const r = Math.round((n === 1 ? 13 : lerpNum(6.5, 14.5, Math.sqrt(ratio))) * 10) / 10;
+		let x = cx;
+		let y = cy;
+		if (n === 1) {
+			x = cx;
+			y = cy - 6;
+		} else if (n === 2) {
+			const dx = Math.round(w * 0.215);
+			const dy = Math.round(h * 0.09);
+			x = i === 0 ? cx - dx : cx + dx;
+			y = i === 0 ? cy - dy : cy + dy;
+		} else {
+			const innerCount = Math.min(5, Math.ceil(n * 0.44));
+			const isInner = i < innerCount;
+			const ringCount = isInner ? innerCount : (n - innerCount);
+			const pos = isInner ? i : (i - innerCount);
+			const phase = isInner ? -0.45 : (-0.45 + Math.PI / Math.max(1, ringCount));
+			const angle = phase + (Math.PI * 2 * pos) / Math.max(1, ringCount);
+			const rx = isInner ? w * 0.205 : w * 0.39;
+			const ry = isInner ? h * 0.24 : h * 0.365;
+			x = Math.round(clampNum(cx + Math.cos(angle) * rx, 44, w - 44));
+			y = Math.round(clampNum(cy + Math.sin(angle) * ry, 28, h - 30));
+		}
+		nodes.push({
+			id: item.id,
+			name: item.name,
+			label: short(item.name, 7),
+			epCount: item.epCount,
+			weight: item.weight,
+			kw: item.kw,
+			x: x,
+			y: y,
+			r: r,
+			tone: MEM_ATLAS_TONES[i % MEM_ATLAS_TONES.length],
+		});
+	}
+
+	const edges = [];
+	const seen = new Set();
+	const addEdge = (a, b, shared) => {
+		const k = a.id < b.id ? a.id + "::" + b.id : b.id + "::" + a.id;
+		if (seen.has(k)) return;
+		seen.add(k);
+		edges.push({ key: k, from: a.id, to: b.id, x1: a.x, y1: a.y, x2: b.x, y2: b.y, shared: !!shared });
+	};
+	for (let i = 0; i < nodes.length; i++) {
+		if (!nodes[i].kw.length) continue;
+		const kwSet = new Set(nodes[i].kw);
+		for (let j = i + 1; j < nodes.length; j++) {
+			if (nodes[j].kw.some((k) => kwSet.has(k))) addEdge(nodes[i], nodes[j], true);
+		}
+	}
+	for (let i = 0; i < nodes.length; i++) {
+		if (nodes.length === 2 && i === 0) addEdge(nodes[0], nodes[1], false);
+		else if (nodes.length >= 3) addEdge(nodes[i], nodes[(i + 1) % nodes.length], false);
+	}
+
+	return { width: w, height: h, cx: cx, cy: cy, nodes: nodes, edges: edges };
+}
+
 // 找到故事里引用该情景的 bullet（用于 drawer 里「故事」这一跳）
 function storyBulletsFor(story, epId) {
 	const out = [];
@@ -100,7 +202,7 @@ function MemDay(props) {
 		if (!(name in index)) { index[name] = groups.length; groups.push({ name: name, items: [] }); }
 		groups[index[name]].items.push(item);
 	}
-	return h("div", { className: "fy-mp-day" },
+	return h("div", Object.assign({ className: "fy-mp-day", "data-open": open ? "1" : "0" }, spotlightProps()),
 		h("button", {
 			type: "button", className: "fy-mp-day-head", "aria-expanded": open ? "true" : "false",
 			onClick: () => setOpen(!open),
@@ -114,7 +216,7 @@ function MemDay(props) {
 			groups.map((group) => h("div", { className: "fy-mp-thread", key: group.name },
 				h("div", { className: "fy-mp-thread-title" }, group.name),
 				group.items.map((item, i) => h("button", {
-					type: "button", className: "fy-mp-item", key: item.id || i,
+					type: "button", className: "fy-mp-item", "data-scope": item.scope || "private", key: item.id || i,
 					onClick: () => props.onOpen(item.id),
 				},
 					h("span", { className: "fy-mp-time" }, clockOf(item.at)),
@@ -161,21 +263,23 @@ function MemTimeline(props) {
 function MemStoryDoc(props) {
 	const doc = props.doc || {};
 	const opens = Array.isArray(doc.open) ? doc.open : [];
-	return h("div", null,
+	return h("div", { className: "fy-mp-story" },
 		doc.title || doc.journalLine
-			? h("div", { className: "fy-mp-legacy-title" }, short(doc.title || doc.journalLine, 160))
+			? h("div", Object.assign({ className: "fy-mp-story-banner" }, spotlightProps()),
+				h("div", { className: "fy-mp-legacy-title" }, short(doc.title || doc.journalLine, 160)))
 			: null,
-		(doc.threads || []).map((thread, i) => {
-			const bullets = Array.isArray(thread && thread.bullets) ? thread.bullets : [];
-			return h("div", { className: "fy-mp-thread", key: (thread && thread.id) || i },
-				h("div", { className: "fy-mp-thread-title" }, memThreadTitle(thread, i)),
-				bullets.map((bullet, bi) => h("div", { className: "fy-mp-row", key: bi },
-					h("span", { className: "fy-mp-text fy-mp-wrap" }, short(bullet && bullet.text, 240)),
-					h("span", { className: "fy-mp-kw" }, memEpIds(bullet && bullet.epIds).map((id) =>
-						h("button", { type: "button", className: "fy-mp-id", key: id, onClick: () => props.onOpen(id) }, id))))));
-		}),
-		doc.owner && doc.owner.digest ? h("div", { className: "fy-mp-sub" }, short(doc.owner.digest, 240)) : null,
-		opens.length ? h("div", { className: "fy-mp-thread" },
+		h("div", { className: "fy-mp-story-strip" },
+			(doc.threads || []).map((thread, i) => {
+				const bullets = Array.isArray(thread && thread.bullets) ? thread.bullets : [];
+				return h("div", Object.assign({ className: "fy-mp-thread fy-mp-story-card", key: (thread && thread.id) || i }, spotlightProps()),
+					h("div", { className: "fy-mp-thread-title" }, memThreadTitle(thread, i)),
+					bullets.map((bullet, bi) => h("div", { className: "fy-mp-row", key: bi },
+						h("span", { className: "fy-mp-text fy-mp-wrap" }, short(bullet && bullet.text, 240)),
+						h("span", { className: "fy-mp-kw" }, memEpIds(bullet && bullet.epIds).map((id) =>
+							h("button", { type: "button", className: "fy-mp-id", key: id, onClick: () => props.onOpen(id) }, id))))));
+			})),
+		doc.owner && doc.owner.digest ? h("div", { className: "fy-mp-sub fy-mp-story-digest" }, short(doc.owner.digest, 240)) : null,
+		opens.length ? h("div", { className: "fy-mp-thread fy-mp-story-open" },
 			opens.map((item, i) => h("div", { className: "fy-mp-row", key: i },
 				h("span", { className: "fy-mp-text fy-mp-wrap" },
 					short(typeof item === "string" ? item : (item && (item.text || item.title)) || "", 200))))) : null);
@@ -185,8 +289,8 @@ function MemJournal(props) {
 	return h(MemState, {
 		entry: props.entry, onRetry: props.onRetry,
 		empty: (data) => !data || !Array.isArray(data.lines) || data.lines.length === 0,
-		render: (data) => h("div", null, (data.lines || []).map((line, i) => h("button", {
-			type: "button", className: "fy-mp-rowbtn", key: i, onClick: () => props.onDay(line.day),
+		render: (data) => h("div", { className: "fy-ma-list fy-ma-journal" }, (data.lines || []).map((line, i) => h("button", {
+			type: "button", className: "fy-mp-rowbtn fy-ma-journal-row", key: i, onClick: () => props.onDay(line.day),
 		},
 			h("span", { className: "fy-mp-time" }, String(line.day || "")),
 			h("span", { className: "fy-mp-text" }, short(line.text, 240)),
@@ -194,23 +298,152 @@ function MemJournal(props) {
 	});
 }
 
+function MemTopicAtlas(props) {
+	const atlas = memAtlasLayout(props.topics, 460, 176);
+	if (!atlas.nodes.length) return null;
+	const activeId = props.activeId || "";
+	const pinnedId = props.pinnedId || "";
+	const focusNode = activeId ? atlas.nodes.find((n) => n.id === activeId) : null;
+	let totalEp = 0;
+	for (const node of atlas.nodes) totalEp += node.epCount;
+
+	return h("div", Object.assign({ className: "fy-ma-atlas-wrap" }, spotlightProps()),
+		h("svg", {
+			className: "fy-ma-atlas",
+			viewBox: "0 0 460 176",
+			role: "img",
+			"aria-label": "话题星图",
+		},
+			h("defs", null,
+				h("radialGradient", { id: "fy-ma-aura", cx: "50%", cy: "50%", r: "50%" },
+					h("stop", { offset: "0%", stopColor: "var(--fy-accent-2)", stopOpacity: "0.24" }),
+					h("stop", { offset: "58%", stopColor: "var(--fy-accent)", stopOpacity: "0.08" }),
+					h("stop", { offset: "100%", stopColor: "var(--fy-accent)", stopOpacity: "0" })),
+				h("radialGradient", { id: "fy-ma-star-cyan", cx: "35%", cy: "30%", r: "70%" },
+					h("stop", { offset: "0%", stopColor: "#e0f7ff" }),
+					h("stop", { offset: "52%", stopColor: "var(--fy-accent-2)" }),
+					h("stop", { offset: "100%", stopColor: "var(--fy-accent)" })),
+				h("radialGradient", { id: "fy-ma-star-blue", cx: "35%", cy: "30%", r: "70%" },
+					h("stop", { offset: "0%", stopColor: "#dbeafe" }),
+					h("stop", { offset: "54%", stopColor: "var(--fy-accent)" }),
+					h("stop", { offset: "100%", stopColor: "#4f46e5" })),
+				h("radialGradient", { id: "fy-ma-star-emerald", cx: "35%", cy: "30%", r: "70%" },
+					h("stop", { offset: "0%", stopColor: "#d1fae5" }),
+					h("stop", { offset: "55%", stopColor: "var(--fy-ok)" }),
+					h("stop", { offset: "100%", stopColor: "var(--fy-accent-2)" })),
+				h("radialGradient", { id: "fy-ma-star-indigo", cx: "35%", cy: "30%", r: "70%" },
+					h("stop", { offset: "0%", stopColor: "#e0e7ff" }),
+					h("stop", { offset: "55%", stopColor: "#6366f1" }),
+					h("stop", { offset: "100%", stopColor: "var(--fy-accent)" }))),
+			h("ellipse", { className: "fy-ma-aura-bg", cx: atlas.cx, cy: atlas.cy, rx: 196, ry: 74, fill: "url(#fy-ma-aura)" }),
+			h("ellipse", { className: "fy-ma-orbit", cx: atlas.cx, cy: atlas.cy, rx: 178, ry: 66 }),
+			h("ellipse", { className: "fy-ma-orbit fy-ma-orbit-in", cx: atlas.cx, cy: atlas.cy, rx: 96, ry: 42 }),
+			h("line", { className: "fy-ma-axis", x1: 24, y1: atlas.cy, x2: 436, y2: atlas.cy }),
+			h("line", { className: "fy-ma-axis", x1: atlas.cx, y1: 14, x2: atlas.cx, y2: 162 }),
+			h("circle", { className: "fy-ma-hub", cx: atlas.cx, cy: atlas.cy, r: 3.5 }),
+			atlas.nodes.map((node) => h("line", {
+				key: "ray-" + node.id,
+				className: "fy-ma-ray",
+				"data-lit": activeId === node.id ? "1" : undefined,
+				x1: atlas.cx, y1: atlas.cy, x2: node.x, y2: node.y,
+			})),
+			atlas.edges.map((edge) => {
+				const lit = !!(activeId && (edge.from === activeId || edge.to === activeId));
+				return h("line", {
+					key: edge.key,
+					className: "fy-ma-edge",
+					"data-shared": edge.shared ? "1" : undefined,
+					"data-lit": lit ? "1" : undefined,
+					x1: edge.x1, y1: edge.y1, x2: edge.x2, y2: edge.y2,
+				});
+			}),
+			atlas.nodes.map((node) => {
+				const isLit = activeId === node.id;
+				const isPinned = pinnedId === node.id;
+				const dim = !!(activeId && !isLit);
+				const labelY = node.y > 142 ? node.y - node.r - 6 : node.y + node.r + 13;
+				return h("g", {
+					key: node.id,
+					className: "fy-ma-star",
+					role: "button",
+					tabIndex: 0,
+					"aria-label": node.name + " " + node.epCount + " 条情景",
+					"aria-pressed": isPinned ? "true" : "false",
+					"data-tone": node.tone,
+					"data-lit": isLit ? "1" : undefined,
+					"data-dim": dim ? "1" : undefined,
+					onMouseEnter: () => props.onHover && props.onHover(node.id),
+					onMouseLeave: () => props.onHover && props.onHover(""),
+					onFocus: () => props.onHover && props.onHover(node.id),
+					onBlur: () => props.onHover && props.onHover(""),
+					onClick: () => props.onToggle && props.onToggle(node.id),
+					onKeyDown: (e) => {
+						if (e && (e.key === "Enter" || e.key === " ")) {
+							if (typeof e.preventDefault === "function") e.preventDefault();
+							if (props.onToggle) props.onToggle(node.id);
+						}
+					},
+				},
+					h("circle", { className: "fy-ma-star-halo", cx: node.x, cy: node.y, r: Math.round((node.r + 7) * 10) / 10 }),
+					h("circle", { className: "fy-ma-star-ring", cx: node.x, cy: node.y, r: Math.round((node.r + 3) * 10) / 10 }),
+					h("circle", { className: "fy-ma-star-core", cx: node.x, cy: node.y, r: node.r, fill: "url(#fy-ma-star-" + node.tone + ")" }),
+					h("text", { className: "fy-ma-star-label", x: node.x, y: labelY, textAnchor: "middle" }, node.label));
+			})),
+		h("div", { className: "fy-ma-atlas-bar" },
+			focusNode
+				? [
+					h("b", { className: "fy-ma-atlas-name", key: "n" }, focusNode.name),
+					h("span", { className: "fy-tag", key: "c" }, focusNode.epCount + " 情景"),
+					focusNode.kw.slice(0, 5).map((kw, ki) => h("span", { className: "fy-tag fy-ma-kw-lit", key: "k-" + ki + "-" + kw }, kw)),
+				]
+				: [
+					h("span", { className: "fy-tag", key: "tc" }, atlas.nodes.length + " 话题"),
+					h("span", { className: "fy-tag", key: "ec" }, totalEp + " 情景"),
+				]));
+}
+
 function MemTopics(props) {
+	const [hoverId, setHoverId] = useState("");
+	const [pinnedId, setPinnedId] = useState("");
+	const activeId = hoverId || pinnedId;
+	const togglePin = useCallback((id) => {
+		setPinnedId((prev) => (prev === id ? "" : id));
+	}, []);
 	return h(MemState, {
 		entry: props.entry, onRetry: props.onRetry,
 		empty: (data) => !Array.isArray(data) || data.length === 0,
-		render: (data) => h("div", null, data.map((node) => h("div", { className: "fy-mp-row", key: node.id || node.name },
-			h("b", null, node.name || node.id),
-			Array.isArray(node.kw) && node.kw.length
-				? h("span", { className: "fy-mp-kw" }, node.kw.map((kw) => h("span", { className: "fy-tag", key: kw }, kw))) : null,
-			h("span", { className: "fy-mp-meta" },
-				h("span", { className: "fy-chip" }, "情景 ", h("b", null, node.epCount || 0)),
-				node.weight ? h("span", { className: "fy-chip" }, "权重 ", h("b", null, node.weight)) : null)))),
+		render: (data) => h("div", { className: "fy-ma-topics" },
+			h(MemTopicAtlas, {
+				topics: data,
+				activeId: activeId,
+				pinnedId: pinnedId,
+				onHover: setHoverId,
+				onToggle: togglePin,
+			}),
+			h("div", { className: "fy-ma-list" }, data.map((node, idx) => {
+				const nid = memTopicKey(node, idx);
+				const isOn = activeId === nid;
+				return h("div", {
+					className: "fy-mp-row fy-ma-topic-row",
+					key: nid,
+					"data-active": isOn ? "1" : undefined,
+					onMouseEnter: () => setHoverId(nid),
+					onMouseLeave: () => setHoverId(""),
+					onClick: () => togglePin(nid),
+				},
+					h("b", null, node.name || node.id),
+					Array.isArray(node.kw) && node.kw.length
+						? h("span", { className: "fy-mp-kw" }, node.kw.map((kw) => h("span", { className: "fy-tag", key: kw }, kw))) : null,
+					h("span", { className: "fy-mp-meta" },
+						h("span", { className: "fy-chip" }, "情景 ", h("b", null, node.epCount || 0)),
+						node.weight ? h("span", { className: "fy-chip" }, "权重 ", h("b", null, node.weight)) : null));
+			}))),
 	});
 }
 
 function MemTree(props) {
-	return h("div", null, (props.nodes || []).map((node) => h("div", { key: node.id || node.name },
-		h("div", { className: "fy-mp-row" },
+	return h("div", { className: "fy-ma-tree" }, (props.nodes || []).map((node) => h("div", { className: "fy-ma-tree-node", key: node.id || node.name },
+		h("div", { className: "fy-mp-row fy-ma-tree-row" },
 			h("b", null, node.name || node.id),
 			h("span", { className: "fy-mp-meta" }, h("span", { className: "fy-chip" }, "情景 ", h("b", null, node.epCount || 0)))),
 		Array.isArray(node.children) && node.children.length
@@ -221,7 +454,7 @@ function MemLinks(props) {
 	return h(MemState, {
 		entry: props.entry, onRetry: props.onRetry,
 		empty: (data) => !Array.isArray(data) || data.length === 0,
-		render: (data) => h(MemTree, { nodes: data }),
+		render: (data) => h("div", { className: "fy-ma-list fy-ma-links" }, h(MemTree, { nodes: data })),
 	});
 }
 
@@ -229,18 +462,29 @@ function MemReview(props) {
 	return h(MemState, {
 		entry: props.entry, onRetry: props.onRetry,
 		empty: (data) => !Array.isArray(data) || data.length === 0,
-		render: (data) => h("div", null, data.map((row) => h("button", {
-			type: "button", className: "fy-mp-rowbtn", key: row.id, onClick: () => props.onOpen(row.id),
-		},
-			h("span", { className: "fy-mp-text" }, short(row.text, 200)),
-			h("span", { className: "fy-mp-meta" },
-				row.due ? h("span", { className: "fy-tag" }, "到期") : null,
-				row.decayed ? h("span", { className: "fy-tag" }, "衰退") : null,
-				h("span", { className: "fy-chip" }, "强度 ", h("b", null, Math.round(Number(row.strength || 0) * 100) + "%")),
-				h("span", { className: "fy-chip", title: "复习间隔：按艾宾浩斯节奏安排下次复习" },
-					"间隔 ", h("b", null, (row.stabilityDays || 0) + " 天")),
-				row.nextAt ? h("span", { className: "fy-chip" }, "下次 ", h("b", null, whenText(row.nextAt))) : null,
-				row.lapses ? h("span", { className: "fy-tag" }, "忘 " + row.lapses + " 次") : null)))),
+		render: (data) => h("div", { className: "fy-ma-list fy-ma-reviews" }, data.map((row) => {
+			const st = memStrengthTier(row.strength);
+			return h("button", {
+				type: "button",
+				className: "fy-mp-rowbtn fy-ma-review",
+				key: row.id,
+				"data-tier": st.tier,
+				"data-due": row.due ? "1" : undefined,
+				onClick: () => props.onOpen(row.id),
+			},
+				h("span", { className: "fy-ma-review-head" },
+					h("span", { className: "fy-mp-text" }, short(row.text, 200)),
+					h("span", { className: "fy-mp-meta" },
+						row.due ? h("span", { className: "fy-tag fy-ma-tag-due" }, "到期") : null,
+						row.decayed ? h("span", { className: "fy-tag fy-ma-tag-decay" }, "衰退") : null,
+						h("span", { className: "fy-chip" }, "强度 ", h("b", null, st.pct + "%")),
+						h("span", { className: "fy-chip", title: "复习间隔：按艾宾浩斯节奏安排下次复习" },
+							"间隔 ", h("b", null, (row.stabilityDays || 0) + " 天")),
+						row.nextAt ? h("span", { className: "fy-chip" }, "下次 ", h("b", null, whenText(row.nextAt))) : null,
+						row.lapses ? h("span", { className: "fy-tag fy-ma-tag-warn" }, "忘 " + row.lapses + " 次") : null)),
+				h("span", { className: "fy-ma-strength", "data-tier": st.tier, "aria-hidden": "true" },
+					h("span", { className: "fy-ma-strength-fill", "data-tier": st.tier, style: { width: st.pct + "%" } })));
+		})),
 	});
 }
 
@@ -248,9 +492,11 @@ function MemDream(props) {
 	return h(MemState, {
 		entry: props.entry, onRetry: props.onRetry,
 		empty: (data) => !Array.isArray(data) || data.length === 0,
-		render: (data) => h("div", null, data.map((row, i) => h("div", { className: "fy-mp-row", key: row.id || i },
+		render: (data) => h("div", { className: "fy-ma-list fy-ma-dreams" }, data.map((row, i) => h("div", {
+			className: "fy-mp-row fy-ma-dream-row", "data-kind": row.kind || "dream", key: row.id || i,
+		},
 			h("span", { className: "fy-mp-time" }, String(row.day || "")),
-			h("span", { className: "fy-tag" }, MEM_DREAM_KIND[row.kind] || row.kind || "梦"),
+			h("span", { className: "fy-tag fy-ma-dream-tag" }, MEM_DREAM_KIND[row.kind] || row.kind || "梦"),
 			h("span", { className: "fy-mp-text fy-mp-wrap" }, short(row.text, 300)),
 			h("span", { className: "fy-mp-meta" },
 				memEpIds(row.prov).map((id) => h("button", { type: "button", className: "fy-mp-id", key: id, onClick: () => props.onOpen(id) }, id)),
@@ -263,8 +509,10 @@ function MemAlarms(props) {
 	return h(MemState, {
 		entry: props.entry, onRetry: props.onRetry,
 		empty: (data) => !Array.isArray(data) || data.length === 0,
-		render: (data) => h("div", null, data.map((row) => h("div", { className: "fy-mp-row", key: row.id },
-			h("span", { className: "fy-tag" }, MEM_ALARM_STATE[row.state] || row.state || ""),
+		render: (data) => h("div", { className: "fy-ma-list fy-ma-alarms" }, data.map((row) => h("div", {
+			className: "fy-mp-row fy-ma-alarm-row", "data-state": row.state || "pending", key: row.id,
+		},
+			h("span", { className: "fy-tag fy-ma-alarm-tag" }, MEM_ALARM_STATE[row.state] || row.state || ""),
 			h("b", null, short(row.text, 200)),
 			h("span", { className: "fy-mp-meta" },
 				row.dueAt ? h("span", { className: "fy-chip" }, "到点 ", h("b", null, whenText(row.dueAt))) : null,
@@ -341,21 +589,35 @@ function MemTraceRow(props) {
 			: h("span", { className: "fy-mp-id" }, id))
 		: null;
 
-	return h("div", { className: "fy-mp-trace-row" + memTraceLevel(kind) },
+	return h("div", {
+		className: "fy-mp-trace-row" + memTraceLevel(kind),
+		"data-kind": kind || "raw",
+		"data-missing": missing ? "1" : undefined,
+	},
 		h("div", { className: "fy-mp-trace-head" },
-			h("span", { className: "fy-tag" }, MEM_TRACE[kind] || kind || "?"),
+			h("span", { className: "fy-tag fy-ma-kind" }, MEM_TRACE[kind] || kind || "?"),
 			idNode,
-			missing ? h("span", { className: "fy-tag" }, "缺失") : null,
+			missing ? h("span", { className: "fy-tag fy-ma-tag-warn" }, "缺失") : null,
 			extra),
 		body ? h("div", { className: "fy-mp-trace-bullet" }, body) : null);
 }
 
 function MemDrawer(props) {
 	const trace = props.trace;
+	const onClose = props.onClose;
+	useEffect(() => {
+		if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
+		const onKey = (e) => { if (e && e.key === "Escape" && onClose) onClose(); };
+		window.addEventListener("keydown", onKey);
+		return () => {
+			if (typeof window.removeEventListener === "function") window.removeEventListener("keydown", onKey);
+		};
+	}, [onClose]);
+
 	return h("aside", { className: "fy-mp-drawer", role: "dialog", "aria-label": "溯源" },
 		h("div", { className: "fy-mp-drawer-head" },
 			h("div", { className: "fy-card-title" }, "溯源"),
-			h("button", { type: "button", className: "fy-btn fy-icon-btn", onClick: props.onClose, "aria-label": "关闭溯源" }, "×")),
+			h("button", { type: "button", className: "fy-btn fy-icon-btn", onClick: onClose, "aria-label": "关闭溯源" }, "×")),
 		!trace || trace.status === "loading"
 			? h(MemSkeleton)
 			: trace.status === "error"
@@ -380,6 +642,8 @@ function MemoryPage() {
 	const [legacy, setLegacy] = useState(null);
 	const [legacyErr, setLegacyErr] = useState("");
 	const [trace, setTrace] = useState(null);
+
+	const closeTrace = useCallback(() => setTrace(null), []);
 
 	const put = useCallback((key, entry) => {
 		const next = Object.assign({}, cacheRef.current);
@@ -459,7 +723,11 @@ function MemoryPage() {
 	const mode = (overview && overview.mode) || "";
 	const modeLabel = mode === "live" ? "实时" : mode === "shadow" ? "影子模式" : mode === "off" ? "关闭" : "—";
 	const modeTip = mode === "shadow" ? "影子模式：记忆照常写入，但还不参与对话；切到实时后才用于回忆" : undefined;
-	const countChip = (label, value) => h("span", { className: "fy-chip" }, label + " ", h("b", null, value == null ? "—" : value));
+	const countChip = (label, value, metric, alert) => h("span", {
+		className: "fy-chip",
+		"data-metric": metric,
+		"data-alert": alert ? "1" : undefined,
+	}, label + " ", h("b", null, value == null ? "—" : value));
 
 	const legacyTags = [];
 	if (legacy && legacy.stats) {
@@ -518,18 +786,18 @@ function MemoryPage() {
 	}
 
 	return h("div", { className: "fy-mp" },
-		h("div", { className: "fy-mp-head" },
+		h("div", Object.assign({ className: "fy-mp-head" }, spotlightProps()),
 			h("div", { className: "fy-mp-title" }, "记忆"),
 			h("div", { className: "fy-mp-chips" },
-				h("span", { className: "fy-chip", title: modeTip }, modeLabel),
-				countChip("今天", overview ? counts.today : null),
-				countChip("全部", overview ? counts.total : null),
-				countChip("待复习", overview ? counts.due : null),
-				countChip("闹钟", overview ? counts.alarms : null)),
+				h("span", { className: "fy-chip", "data-mode": mode || "none", title: modeTip }, modeLabel),
+				countChip("今天", overview ? counts.today : null, "today", false),
+				countChip("全部", overview ? counts.total : null, "total", false),
+				countChip("待复习", overview ? counts.due : null, "due", !!(overview && counts.due > 0)),
+				countChip("闹钟", overview ? counts.alarms : null, "alarms", false)),
 			h("button", { type: "button", className: "fy-btn fy-icon-btn", onClick: refresh, "aria-label": "刷新记忆" }, "↻")),
 		overviewErr ? h("div", { className: "fy-notice err" }, "概览读取失败：" + overviewErr + " ",
 			h("button", { type: "button", className: "fy-btn", onClick: loadOverview }, "重试")) : null,
-		legacyTags.length ? h("div", { className: "fy-mp-chips" },
+		legacyTags.length ? h("div", { className: "fy-mp-chips fy-ma-legacy-bar" },
 			legacyTags.map((pair) => h("span", { className: "fy-tag", key: pair[0] }, pair[0] + " " + pair[1]))) : null,
 		h("div", { className: "fy-mp-tabs", role: "tablist" },
 			MEM_TABS.map((item) => h("button", {
@@ -541,10 +809,13 @@ function MemoryPage() {
 			}, item.label))),
 		h("div", { className: "fy-mp-body", role: "tabpanel" }, body),
 		trace ? h(MemDrawer, {
-			trace: trace, onClose: () => setTrace(null), onRetry: openTrace,
+			trace: trace, onClose: closeTrace, onRetry: openTrace,
 			onOpen: openTrace, onJump: jump,
 		}) : null);
 }
 
 // 测试注册表（见 00-shell.js）。
 __test.MemoryPage = MemoryPage;
+__test.memAtlasLayout = memAtlasLayout;
+__test.memStrengthTier = memStrengthTier;
+__test.MemTopicAtlas = MemTopicAtlas;

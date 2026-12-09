@@ -4,7 +4,7 @@ function QqCard(props) {
 	const { draft, setDraft, saveProactive } = props;
 	const maxUnlimited = Number(draft.qqProactiveMax) === 0;
 
-	return h(ChannelCard, { id: "fy-qq", title: "QQ", state: props.state || "off", toggle: props.toggle, action: props.action },
+	return h(ChannelCard, { id: "fy-qq", title: "QQ", wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
 		props.top || null,
 		h(Field, { label: "主动搭话" },
 			h(Toggle, {
@@ -41,7 +41,7 @@ function QqCard(props) {
 function WechatCard(props) {
 	const { draft, setDraft, save } = props;
 
-	return h(ChannelCard, { id: "fy-wechat", title: "微信", state: props.state || "off", toggle: props.toggle, action: props.action },
+	return h(ChannelCard, { id: "fy-wechat", title: "微信", wbGroup: "channels", bento: "half", state: props.state || "off", toggle: props.toggle, action: props.action },
 		props.top || null,
 		h(Field, { label: "节奏档位" },
 			h(Segmented, {

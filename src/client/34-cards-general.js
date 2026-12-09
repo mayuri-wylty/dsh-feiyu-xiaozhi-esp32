@@ -20,7 +20,10 @@ function GeneralCards(props) {
 
 	if (props.part === "persona") {
 		return h(Card, {
+			id: "fy-card-persona",
 			title: "角色设定",
+			wbGroup: "core",
+			bento: "full",
 			extra: h("button", { className: "fy-btn primary", disabled: busy === "persona", onClick: savePersona },
 				busy === "persona" ? "保存中…" : "保存角色设定"),
 		},
@@ -36,7 +39,7 @@ function GeneralCards(props) {
 
 	return h(react.Fragment, null,
 		// 主人
-		h(Card, { title: "主人" },
+		h(Card, { id: "fy-card-owner", title: "主人", wbGroup: "core", bento: "half" },
 			h(Field, { label: "QQ 号", htmlFor: fieldId("owner.qq") },
 				h("input", textProps("ownerQQ", draft.ownerQQ, "owner.qq", "主人 QQ 已保存", "fy-input fy-w-md", "3082864371"))),
 			h(Field, { label: "称呼", htmlFor: fieldId("owner.name") },
@@ -49,7 +52,7 @@ function GeneralCards(props) {
 				h("input", textProps("douyinOwner", draft.douyinOwner, "douyin.owner.name", "主人抖音昵称已保存", "fy-input fy-w-md", "私信分享目标")))),
 
 		// 大脑（LLM）
-		h(Card, { title: "大脑（LLM）" },
+		h(Card, { id: "fy-card-llm", title: "大脑（LLM）", wbGroup: "core", bento: "half" },
 			h(Field, { label: "API Key", htmlFor: fieldId("llm.api_key") },
 				h("input", {
 					id: fieldId("llm.api_key"),
@@ -69,7 +72,7 @@ function GeneralCards(props) {
 				h("input", textProps("llmModel", draft.llmModel, "llm.model", "模型已保存", "fy-input fy-w-lg", "deepseek-chat", true)))),
 
 		// 音色：语音 / 表情包 两个行组
-		h(Card, { title: "音色" },
+		h(Card, { id: "fy-card-voice", title: "音色", wbGroup: "core", bento: "full" },
 			h("div", { className: "fy-general-group" }, "语音"),
 			h(Field, { label: "当前音色", htmlFor: fieldId("voice.ref_audio_path") },
 				h("select", {

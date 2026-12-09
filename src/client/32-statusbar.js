@@ -22,7 +22,7 @@ function StatusBar(props) {
 	};
 
 	return h(react.Fragment, null,
-		h("div", { className: "fy-statusbar", title: info },
+		h("div", Object.assign({ className: "fy-statusbar", title: info, "data-wb-group": "always", "data-bento": "full" }, spotlightProps()),
 			h("div", { className: "fy-sb-dots" },
 				rows.map((r) => h("button", {
 					type: "button", className: "fy-sb-dot", key: r.id, "data-conn": r.id, title: r.summary,
@@ -40,9 +40,9 @@ function StatusBar(props) {
 				}),
 				errs && errs.length ? h(StatusDot, { state: "off", title: errs.join("；") }) : null,
 				h("button", { type: "button", className: "fy-btn fy-icon-btn", title: "刷新", "aria-label": "刷新", onClick: refresh }, "↻"),
-				h("button", { className: "fy-btn", onClick: runSelftest, disabled: busy === "selftest" },
+				h("button", { className: "fy-btn" + (busy === "selftest" ? " fy-selftest-busy" : ""), onClick: runSelftest, disabled: busy === "selftest" },
 					busy === "selftest" ? "体检中…" : "体检"))),
-		selftest ? h("div", { className: "fy-check" },
+		selftest ? h("div", { className: "fy-check", "data-wb-group": "always", "data-bento": "full" },
 			(selftest.items || []).map((it, i) => h("div", { key: i },
 				h("span", { className: it.ok ? "ok" : "no" }, it.ok ? "✓ " : "✗ "),
 				it.name,
