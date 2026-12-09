@@ -68,6 +68,15 @@ const toDraft = (c) => {
 	};
 };
 
+// 工作台分类坞元数据（顺序固定：全部 / 通道 / 核心 / 自由与作息）
+const WB_CATS = [
+	{ id: "all", label: "全部" },
+	{ id: "channels", label: "通道", count: 5 },
+	{ id: "core", label: "核心", count: 4 },
+	{ id: "freedom", label: "自由与作息", count: 3 },
+];
+const WB_CH_STATE_LABEL = { ok: "正常", warn: "注意", off: "异常", unknown: "未检测" };
+
 function FeiyuSection() {
 	useStyles();
 
@@ -90,7 +99,13 @@ function FeiyuSection() {
 	const [corrupt, setCorrupt] = useState(null);
 	const [notice, setNotice] = useState(null);
 	const [report, setReport] = useState("");
+	const [wbCat, setWbCat] = useState("all");
+	const [cmdOpen, setCmdOpen] = useState(false);
+	const [wizardOpenSeq, setWizardOpenSeq] = useState(0);
 	const timer = useRef(0);
+	const locateTimer = useRef(0);
+	const locateRaf = useRef(0);
+	const locateEl = useRef(null);
 	const cfgRef = useRef(null);   // 最近一次成功落盘的配置（保存失败时草稿回滚到它）
 	const cx = useConnections();
 
@@ -167,6 +182,79 @@ function FeiyuSection() {
 	}, []);
 
 	useEffect(() => { load(); }, [load]);
+
+	// 全局 Ctrl+K / ⌘K 快捷键与卸载清理（宿主最小桩下安全守卫 window.addEventListener）
+	useEffect(() => {
+		const onKeyDown = (e) => {
+			if (!e || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+			if (!cfgRef.current) return;
+			if ((e.ctrlKey || e.metaKey) && !e.altKey && String(e.key || "").toLowerCase() === "k") {
+				if (typeof e.preventDefault === "function") e.preventDefault();
+				setCmdOpen((v) => !v);
+			}
+		};
+		if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+			window.addEventListener("keydown", onKeyDown);
+		}
+		return () => {
+			if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+				window.removeEventListener("keydown", onKeyDown);
+			}
+			clearTimeout(locateTimer.current);
+			locateTimer.current = 0;
+			if (locateRaf.current && typeof cancelAnimationFrame === "function") {
+				try { cancelAnimationFrame(locateRaf.current); } catch {}
+				locateRaf.current = 0;
+			}
+			if (locateEl.current && locateEl.current.classList && typeof locateEl.current.classList.remove === "function") {
+				locateEl.current.classList.remove("fy-card-locate");
+			}
+			locateEl.current = null;
+		};
+	}, []);
+
+	const closeCmd = useCallback(() => setCmdOpen(false), []);
+
+	// 命令舱卡片定位：始终先切回「全部」视图（防止目标卡被分类过滤隐藏），再平滑滚入并脉冲高亮 1.4s
+	const jumpToCard = useCallback((id) => {
+		setWbCat("all");
+		const focusEl = () => {
+			if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+			const el = document.getElementById(id);
+			if (!el) return;
+			if (typeof el.scrollIntoView === "function") {
+				try { el.scrollIntoView({ behavior: "smooth", block: "center" }); }
+				catch { try { el.scrollIntoView(); } catch {} }
+			}
+			if (locateEl.current && locateEl.current !== el && locateEl.current.classList && typeof locateEl.current.classList.remove === "function") {
+				locateEl.current.classList.remove("fy-card-locate");
+			}
+			clearTimeout(locateTimer.current);
+			if (el.classList && typeof el.classList.add === "function") {
+				if (typeof el.classList.remove === "function") el.classList.remove("fy-card-locate");
+				if (typeof el.offsetWidth === "number") void el.offsetWidth;
+				el.classList.add("fy-card-locate");
+				locateEl.current = el;
+				locateTimer.current = setTimeout(() => {
+					if (el.classList && typeof el.classList.remove === "function") el.classList.remove("fy-card-locate");
+					if (locateEl.current === el) locateEl.current = null;
+					locateTimer.current = 0;
+				}, 1400);
+			}
+		};
+		if (locateRaf.current && typeof cancelAnimationFrame === "function") {
+			try { cancelAnimationFrame(locateRaf.current); } catch {}
+			locateRaf.current = 0;
+		}
+		if (typeof requestAnimationFrame === "function") {
+			locateRaf.current = requestAnimationFrame(() => {
+				locateRaf.current = 0;
+				focusEl();
+			});
+		} else {
+			focusEl();
+		}
+	}, []);
 
 	// 一键修复：从 .bak 恢复 → 重新载入。失败（没有备份 / 备份也坏）如实显示，不假装成功。
 	const repairConfig = useCallback(async () => {
@@ -469,15 +557,129 @@ function FeiyuSection() {
 	const chAction = (id) => h(ChannelAction, { id: id, cx: cx, busy: busy, status: status, startNapcat: startNapcat, restartService: restartService });
 	const chTop = (id) => h(ConnTop, { id: id, cx: cx, svc: svc });
 
+	const connRows = deriveConnections(cx.raw || {}, platforms);
+	const channelAlerts = connRows.filter((r) => r.state === "off" || r.state === "warn").length;
+	const chBadge = (id) => {
+		const row = connRows.find((x) => x.id === id);
+		return row ? (WB_CH_STATE_LABEL[row.state] || "未检测") : "未检测";
+	};
+	const curDry = status ? !!status.dryRun : null;
+	const nextDry = curDry === true ? false : true;
+
+	const workbenchCommands = [
+		// 通道卡片跳转
+		{ id: "jump-bili", title: "前往 B站 通道", group: "通道", keywords: ["b站", "bilibili", "bili", "弹幕", "动态", "cookie", "自由刷"], badge: chBadge("bilibili"), run: () => jumpToCard("fy-ch-bili") },
+		{ id: "jump-douyin", title: "前往 抖音 通道", group: "通道", keywords: ["抖音", "douyin", "dy", "扫码", "私信", "观看", "自由刷"], badge: chBadge("douyin"), run: () => jumpToCard("fy-ch-douyin") },
+		{ id: "jump-qq", title: "前往 QQ 通道", group: "通道", keywords: ["qq", "napcat", "网关", "主动搭话", "二维码"], badge: chBadge("qq"), run: () => jumpToCard("fy-qq") },
+		{ id: "jump-wechat", title: "前往 微信 通道", group: "通道", keywords: ["微信", "wechat", "wx", "节奏", "合并窗口"], badge: chBadge("wechat"), run: () => jumpToCard("fy-wechat") },
+		{ id: "jump-esp32", title: "前往 小智 ESP32 通道", group: "通道", keywords: ["esp32", "小智", "硬件", "ota", "白名单", "形象包", "asr", "tts"], badge: chBadge("esp32"), run: () => jumpToCard("fy-esp32") },
+		// 核心卡片跳转
+		{ id: "jump-owner", title: "前往 主人 资料", group: "核心", keywords: ["主人", "owner", "qq号", "称呼", "mid", "wxid", "抖音昵称"], run: () => jumpToCard("fy-card-owner") },
+		{ id: "jump-llm", title: "前往 大脑（LLM）", group: "核心", keywords: ["大脑", "llm", "api", "key", "deepseek", "模型", "接口地址"], run: () => jumpToCard("fy-card-llm") },
+		{ id: "jump-voice", title: "前往 音色与表情包", group: "核心", keywords: ["音色", "语音", "voice", "sovits", "表情包", "贴纸", "试听"], run: () => jumpToCard("fy-card-voice") },
+		{ id: "jump-persona", title: "前往 角色设定", group: "核心", keywords: ["角色设定", "persona", "人设", "性格"], run: () => jumpToCard("fy-card-persona") },
+		// 自由与作息跳转
+		{ id: "jump-freedom", title: "前往 完全自由", group: "自由与作息", keywords: ["完全自由", "freedom", "危险区", "放飞"], danger: true, run: () => jumpToCard("fy-card-freedom") },
+		{ id: "jump-experimental", title: "前往 实验功能", group: "自由与作息", keywords: ["实验功能", "实验", "唱歌", "rvc", "自我升级", "自由上网", "人格进化"], danger: true, run: () => jumpToCard("fy-card-experimental") },
+		{ id: "jump-schedule", title: "前往 作息与日报", group: "自由与作息", keywords: ["作息", "schedule", "醒来窗口", "生物钟", "日报", "复盘"], run: () => jumpToCard("fy-card-schedule") },
+		// 快捷操作
+		{ id: "act-wizard", title: "展开配置向导", group: "快捷操作", keywords: ["向导", "wizard", "引导", "配置", "初始化"], run: () => setWizardOpenSeq((n) => n + 1) },
+		{ id: "act-refresh", title: "刷新全部状态", group: "快捷操作", keywords: ["刷新", "refresh", "同步", "重检", "状态"], run: () => refreshAll() },
+		{ id: "act-selftest", title: "立即体检", group: "快捷操作", keywords: ["体检", "selftest", "诊断", "自检"], disabled: busy === "selftest", run: () => runSelftest() },
+		{
+			id: "act-dryrun",
+			title: curDry === true ? "切换为真发模式" : "切换为演练模式",
+			group: "快捷操作",
+			keywords: ["演练", "真发", "干跑", "dryrun", "切换", "guard"],
+			badge: curDry === true ? "当前演练" : (curDry === false ? "当前真发" : "演练"),
+			danger: curDry === true,
+			run: async () => {
+				const ok = await save({ guard: { dryRun: nextDry } }, nextDry ? "已切干跑：所有对外动作只演练不发送" : "已切真发：弹幕/动态/点赞/评论/群聊/说说/音频都会真的发出去");
+				if (ok) setStatus((prev) => Object.assign({}, prev || {}, { dryRun: nextDry }));
+			},
+		},
+		{ id: "act-bili-watch", title: "B站静默刷一轮", group: "快捷操作", keywords: ["b站", "bilibili", "静默刷", "刷视频"], disabled: busy === "biliwatch", run: () => startBiliWatch() },
+		{ id: "act-douyin-watch", title: "抖音开始看（10 分钟）", group: "快捷操作", keywords: ["抖音", "douyin", "自主观看", "开始看"], disabled: busy === "watch", run: () => startWatch() },
+		{ id: "act-report", title: "生成今日日报", group: "快捷操作", keywords: ["日报", "report", "观看日报"], disabled: busy === "report", run: () => genReport() },
+		{ id: "act-review", title: "写今日复盘", group: "快捷操作", keywords: ["复盘", "review", "日记"], disabled: busy === "review", run: () => genReview() },
+		{ id: "act-voice-test", title: "试听当前音色", group: "快捷操作", keywords: ["音色", "试听", "语音", "voice"], disabled: busy === "voice", run: () => testVoice() },
+	];
+
+	const onWbNavKeyDown = (e) => {
+		if (!e) return;
+		const idx = WB_CATS.findIndex((c) => c.id === wbCat);
+		if (idx < 0) return;
+		let nextIdx = -1;
+		if (e.key === "ArrowRight") nextIdx = (idx + 1) % WB_CATS.length;
+		else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + WB_CATS.length) % WB_CATS.length;
+		else if (e.key === "Home") nextIdx = 0;
+		else if (e.key === "End") nextIdx = WB_CATS.length - 1;
+		if (nextIdx >= 0) {
+			if (typeof e.preventDefault === "function") e.preventDefault();
+			setWbCat(WB_CATS[nextIdx].id);
+		}
+	};
+
 	// 设置有独立左栏入口，这里只挂设置卡片（记忆页是另一个 section，不在后台预拉数据）。
 	const S = (node) => node;
 
-	return h("div", { className: "fy-panel" },
+	return h("div", { className: "fy-panel", "data-wb-cat": wbCat },
 
-		// 抬头（配置文件路径放 title，不占版面）
-		h("div", { className: "fy-hero", title: "配置文件：" + (cfgPath || "~/.dsh/feiyu.config.json") + "（面板改动即时写入，下次唤醒/重启生效）" },
-			h("div", { className: "fy-avatar" }, "🐟"),
-			h("div", { className: "fy-h1" }, "大肥鱼 · 私享版")),
+		// 抬头（配置文件路径放 title，不占版面；右侧提供命令舱入口与生命中枢提示）
+		h("div", {
+			className: "fy-hero",
+			"data-wb-group": "always",
+			"data-bento": "full",
+			title: "配置文件：" + (cfgPath || "~/.dsh/feiyu.config.json") + "（面板改动即时写入，下次唤醒/重启生效）",
+		},
+			h("div", { className: "fy-hero-meta" },
+				h("div", { className: "fy-avatar" }, "🐟"),
+				h("div", { className: "fy-h1" }, "大肥鱼 · 私享版")),
+			h("div", { className: "fy-hero-act" },
+				h("button", {
+					type: "button",
+					className: "fy-btn fy-wb-kbd-btn",
+					"aria-label": "打开快捷命令舱",
+					onClick: () => setCmdOpen(true),
+				}, "指令", h("kbd", { className: "fy-cmd-kbd" }, "Ctrl K")),
+				h(Tip, {
+					id: "fy-tip-stage-entry",
+					label: "生命中枢",
+					text: "点击左侧栏「大肥鱼 · 生命中枢」可进入实时动态舞台与窗口内全屏展示。",
+				}))),
+
+		// 黏性工作台分类坞（仅 CSS data-wb-cat 过滤，零卸载，未保存草稿完整保留）
+		h("div", {
+			className: "fy-wb-nav",
+			role: "tablist",
+			"aria-label": "设置分组",
+			"data-wb-group": "always",
+			"data-bento": "full",
+			onKeyDown: onWbNavKeyDown,
+		},
+			h("div", { className: "fy-wb-pills", role: "presentation" },
+				WB_CATS.map((cat) => {
+					const active = wbCat === cat.id;
+					const isCh = cat.id === "channels";
+					const badgeVal = isCh ? (channelAlerts > 0 ? channelAlerts : cat.count) : cat.count;
+					const isWarn = isCh && channelAlerts > 0;
+					return h("button", {
+						key: cat.id,
+						type: "button",
+						role: "tab",
+						className: "fy-wb-pill" + (active ? " on" : ""),
+						"aria-selected": active ? "true" : "false",
+						"data-wb-pill": cat.id,
+						onClick: () => setWbCat(cat.id),
+					},
+						cat.label,
+						badgeVal != null
+							? h("span", {
+								className: "fy-wb-badge" + (isWarn ? " warn" : ""),
+								title: isWarn ? (channelAlerts + " 个通道待关注") : undefined,
+							}, String(badgeVal))
+							: null);
+				}))),
 
 		// 首屏「待处理」：唯一数据源 /api/doctor；无待处理时显示「一切正常」
 		S(h(PendingPanel, { refreshKey: doctorKey, onFixed: loadLive })),
@@ -485,7 +687,7 @@ function FeiyuSection() {
 		// 配置向导：挂在待处理清单下方，不替换清单；收起时只有一行入口。
 		// 第 4 步复用 togglePlatform 的启用开关；修复结果只认向导自己的重新检查。
 		S(h(WizardPanel, {
-			config: cfg, platforms: platforms, refreshKey: doctorKey,
+			config: cfg, platforms: platforms, refreshKey: doctorKey, openSeq: wizardOpenSeq,
 			enablePlatform: (key) => togglePlatform(key, true),
 			onConfigSaved: wizardSaved, onFixed: wizardFixed, onChanged: refreshAll,
 			onReloadConnections: cx.load,
@@ -500,10 +702,10 @@ function FeiyuSection() {
 			refresh: refreshAll, errs: Object.keys(softErr).map((k) => softErr[k]).concat(cx.err ? ["连接状态读取失败：" + cx.err] : []),
 		})),
 
-		S(notice ? h("div", { className: "fy-notice" + (notice.err ? " err" : ""), role: notice.err ? "alert" : "status" }, notice.msg) : null),
-		S(cx.unavailable ? h("div", { className: "fy-notice err", role: "alert" }, "后端未提供，请重启 DSH") : null),
-		S(cx.err ? h("div", { className: "fy-notice err", role: "alert" }, "连接状态读取失败：" + cx.err) : null),
-		S(cx.msg ? h("div", { className: "fy-notice" + (cx.msg.err ? " err" : ""), role: cx.msg.err ? "alert" : "status" }, cx.msg.text) : null),
+		S(notice ? h("div", { className: "fy-notice" + (notice.err ? " err" : ""), role: notice.err ? "alert" : "status", "data-wb-group": "always", "data-bento": "full" }, notice.msg) : null),
+		S(cx.unavailable ? h("div", { className: "fy-notice err", role: "alert", "data-wb-group": "always", "data-bento": "full" }, "后端未提供，请重启 DSH") : null),
+		S(cx.err ? h("div", { className: "fy-notice err", role: "alert", "data-wb-group": "always", "data-bento": "full" }, "连接状态读取失败：" + cx.err) : null),
+		S(cx.msg ? h("div", { className: "fy-notice" + (cx.msg.err ? " err" : ""), role: cx.msg.err ? "alert" : "status", "data-wb-group": "always", "data-bento": "full" }, cx.msg.text) : null),
 
 		// 通道卡：B站、抖音、QQ、微信、小智ESP32
 		S(h(BiliCard, {
@@ -548,8 +750,18 @@ function FeiyuSection() {
 		S(h(FreedomZone, {
 			part: "schedule", draft: draft, setDraft: setDraft, busy: busy, commitNight: commitNight,
 			genReport: genReport, genReview: genReview, report: report,
-		})));
+		})),
+
+		// 尾部挂载全局命令舱（保持前面所有直属子序与扁平 hookIndex 恒定）
+		h(CommandPalette, {
+			open: cmdOpen,
+			onClose: closeCmd,
+			commands: workbenchCommands,
+			title: "大肥鱼 · 设置工作台",
+			placeholder: "搜索卡片、通道或快捷操作…",
+		}));
 }
 
 // 测试注册表（见 00-shell.js）。
 __test.toDraft = toDraft;
+__test.WB_CATS = WB_CATS;

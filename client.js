@@ -5028,6 +5028,15 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			};
 		};
 
+		// 工作台分类坞元数据（顺序固定：全部 / 通道 / 核心 / 自由与作息）
+		const WB_CATS = [
+			{ id: "all", label: "全部" },
+			{ id: "channels", label: "通道", count: 5 },
+			{ id: "core", label: "核心", count: 4 },
+			{ id: "freedom", label: "自由与作息", count: 3 },
+		];
+		const WB_CH_STATE_LABEL = { ok: "正常", warn: "注意", off: "异常", unknown: "未检测" };
+
 		function FeiyuSection() {
 			useStyles();
 
@@ -5050,7 +5059,13 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			const [corrupt, setCorrupt] = useState(null);
 			const [notice, setNotice] = useState(null);
 			const [report, setReport] = useState("");
+			const [wbCat, setWbCat] = useState("all");
+			const [cmdOpen, setCmdOpen] = useState(false);
+			const [wizardOpenSeq, setWizardOpenSeq] = useState(0);
 			const timer = useRef(0);
+			const locateTimer = useRef(0);
+			const locateRaf = useRef(0);
+			const locateEl = useRef(null);
 			const cfgRef = useRef(null);   // 最近一次成功落盘的配置（保存失败时草稿回滚到它）
 			const cx = useConnections();
 
@@ -5127,6 +5142,79 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			}, []);
 
 			useEffect(() => { load(); }, [load]);
+
+			// 全局 Ctrl+K / ⌘K 快捷键与卸载清理（宿主最小桩下安全守卫 window.addEventListener）
+			useEffect(() => {
+				const onKeyDown = (e) => {
+					if (!e || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+					if (!cfgRef.current) return;
+					if ((e.ctrlKey || e.metaKey) && !e.altKey && String(e.key || "").toLowerCase() === "k") {
+						if (typeof e.preventDefault === "function") e.preventDefault();
+						setCmdOpen((v) => !v);
+					}
+				};
+				if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+					window.addEventListener("keydown", onKeyDown);
+				}
+				return () => {
+					if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+						window.removeEventListener("keydown", onKeyDown);
+					}
+					clearTimeout(locateTimer.current);
+					locateTimer.current = 0;
+					if (locateRaf.current && typeof cancelAnimationFrame === "function") {
+						try { cancelAnimationFrame(locateRaf.current); } catch {}
+						locateRaf.current = 0;
+					}
+					if (locateEl.current && locateEl.current.classList && typeof locateEl.current.classList.remove === "function") {
+						locateEl.current.classList.remove("fy-card-locate");
+					}
+					locateEl.current = null;
+				};
+			}, []);
+
+			const closeCmd = useCallback(() => setCmdOpen(false), []);
+
+			// 命令舱卡片定位：始终先切回「全部」视图（防止目标卡被分类过滤隐藏），再平滑滚入并脉冲高亮 1.4s
+			const jumpToCard = useCallback((id) => {
+				setWbCat("all");
+				const focusEl = () => {
+					if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+					const el = document.getElementById(id);
+					if (!el) return;
+					if (typeof el.scrollIntoView === "function") {
+						try { el.scrollIntoView({ behavior: "smooth", block: "center" }); }
+						catch { try { el.scrollIntoView(); } catch {} }
+					}
+					if (locateEl.current && locateEl.current !== el && locateEl.current.classList && typeof locateEl.current.classList.remove === "function") {
+						locateEl.current.classList.remove("fy-card-locate");
+					}
+					clearTimeout(locateTimer.current);
+					if (el.classList && typeof el.classList.add === "function") {
+						if (typeof el.classList.remove === "function") el.classList.remove("fy-card-locate");
+						if (typeof el.offsetWidth === "number") void el.offsetWidth;
+						el.classList.add("fy-card-locate");
+						locateEl.current = el;
+						locateTimer.current = setTimeout(() => {
+							if (el.classList && typeof el.classList.remove === "function") el.classList.remove("fy-card-locate");
+							if (locateEl.current === el) locateEl.current = null;
+							locateTimer.current = 0;
+						}, 1400);
+					}
+				};
+				if (locateRaf.current && typeof cancelAnimationFrame === "function") {
+					try { cancelAnimationFrame(locateRaf.current); } catch {}
+					locateRaf.current = 0;
+				}
+				if (typeof requestAnimationFrame === "function") {
+					locateRaf.current = requestAnimationFrame(() => {
+						locateRaf.current = 0;
+						focusEl();
+					});
+				} else {
+					focusEl();
+				}
+			}, []);
 
 			// 一键修复：从 .bak 恢复 → 重新载入。失败（没有备份 / 备份也坏）如实显示，不假装成功。
 			const repairConfig = useCallback(async () => {
@@ -5429,15 +5517,129 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 			const chAction = (id) => h(ChannelAction, { id: id, cx: cx, busy: busy, status: status, startNapcat: startNapcat, restartService: restartService });
 			const chTop = (id) => h(ConnTop, { id: id, cx: cx, svc: svc });
 
+			const connRows = deriveConnections(cx.raw || {}, platforms);
+			const channelAlerts = connRows.filter((r) => r.state === "off" || r.state === "warn").length;
+			const chBadge = (id) => {
+				const row = connRows.find((x) => x.id === id);
+				return row ? (WB_CH_STATE_LABEL[row.state] || "未检测") : "未检测";
+			};
+			const curDry = status ? !!status.dryRun : null;
+			const nextDry = curDry === true ? false : true;
+
+			const workbenchCommands = [
+				// 通道卡片跳转
+				{ id: "jump-bili", title: "前往 B站 通道", group: "通道", keywords: ["b站", "bilibili", "bili", "弹幕", "动态", "cookie", "自由刷"], badge: chBadge("bilibili"), run: () => jumpToCard("fy-ch-bili") },
+				{ id: "jump-douyin", title: "前往 抖音 通道", group: "通道", keywords: ["抖音", "douyin", "dy", "扫码", "私信", "观看", "自由刷"], badge: chBadge("douyin"), run: () => jumpToCard("fy-ch-douyin") },
+				{ id: "jump-qq", title: "前往 QQ 通道", group: "通道", keywords: ["qq", "napcat", "网关", "主动搭话", "二维码"], badge: chBadge("qq"), run: () => jumpToCard("fy-qq") },
+				{ id: "jump-wechat", title: "前往 微信 通道", group: "通道", keywords: ["微信", "wechat", "wx", "节奏", "合并窗口"], badge: chBadge("wechat"), run: () => jumpToCard("fy-wechat") },
+				{ id: "jump-esp32", title: "前往 小智 ESP32 通道", group: "通道", keywords: ["esp32", "小智", "硬件", "ota", "白名单", "形象包", "asr", "tts"], badge: chBadge("esp32"), run: () => jumpToCard("fy-esp32") },
+				// 核心卡片跳转
+				{ id: "jump-owner", title: "前往 主人 资料", group: "核心", keywords: ["主人", "owner", "qq号", "称呼", "mid", "wxid", "抖音昵称"], run: () => jumpToCard("fy-card-owner") },
+				{ id: "jump-llm", title: "前往 大脑（LLM）", group: "核心", keywords: ["大脑", "llm", "api", "key", "deepseek", "模型", "接口地址"], run: () => jumpToCard("fy-card-llm") },
+				{ id: "jump-voice", title: "前往 音色与表情包", group: "核心", keywords: ["音色", "语音", "voice", "sovits", "表情包", "贴纸", "试听"], run: () => jumpToCard("fy-card-voice") },
+				{ id: "jump-persona", title: "前往 角色设定", group: "核心", keywords: ["角色设定", "persona", "人设", "性格"], run: () => jumpToCard("fy-card-persona") },
+				// 自由与作息跳转
+				{ id: "jump-freedom", title: "前往 完全自由", group: "自由与作息", keywords: ["完全自由", "freedom", "危险区", "放飞"], danger: true, run: () => jumpToCard("fy-card-freedom") },
+				{ id: "jump-experimental", title: "前往 实验功能", group: "自由与作息", keywords: ["实验功能", "实验", "唱歌", "rvc", "自我升级", "自由上网", "人格进化"], danger: true, run: () => jumpToCard("fy-card-experimental") },
+				{ id: "jump-schedule", title: "前往 作息与日报", group: "自由与作息", keywords: ["作息", "schedule", "醒来窗口", "生物钟", "日报", "复盘"], run: () => jumpToCard("fy-card-schedule") },
+				// 快捷操作
+				{ id: "act-wizard", title: "展开配置向导", group: "快捷操作", keywords: ["向导", "wizard", "引导", "配置", "初始化"], run: () => setWizardOpenSeq((n) => n + 1) },
+				{ id: "act-refresh", title: "刷新全部状态", group: "快捷操作", keywords: ["刷新", "refresh", "同步", "重检", "状态"], run: () => refreshAll() },
+				{ id: "act-selftest", title: "立即体检", group: "快捷操作", keywords: ["体检", "selftest", "诊断", "自检"], disabled: busy === "selftest", run: () => runSelftest() },
+				{
+					id: "act-dryrun",
+					title: curDry === true ? "切换为真发模式" : "切换为演练模式",
+					group: "快捷操作",
+					keywords: ["演练", "真发", "干跑", "dryrun", "切换", "guard"],
+					badge: curDry === true ? "当前演练" : (curDry === false ? "当前真发" : "演练"),
+					danger: curDry === true,
+					run: async () => {
+						const ok = await save({ guard: { dryRun: nextDry } }, nextDry ? "已切干跑：所有对外动作只演练不发送" : "已切真发：弹幕/动态/点赞/评论/群聊/说说/音频都会真的发出去");
+						if (ok) setStatus((prev) => Object.assign({}, prev || {}, { dryRun: nextDry }));
+					},
+				},
+				{ id: "act-bili-watch", title: "B站静默刷一轮", group: "快捷操作", keywords: ["b站", "bilibili", "静默刷", "刷视频"], disabled: busy === "biliwatch", run: () => startBiliWatch() },
+				{ id: "act-douyin-watch", title: "抖音开始看（10 分钟）", group: "快捷操作", keywords: ["抖音", "douyin", "自主观看", "开始看"], disabled: busy === "watch", run: () => startWatch() },
+				{ id: "act-report", title: "生成今日日报", group: "快捷操作", keywords: ["日报", "report", "观看日报"], disabled: busy === "report", run: () => genReport() },
+				{ id: "act-review", title: "写今日复盘", group: "快捷操作", keywords: ["复盘", "review", "日记"], disabled: busy === "review", run: () => genReview() },
+				{ id: "act-voice-test", title: "试听当前音色", group: "快捷操作", keywords: ["音色", "试听", "语音", "voice"], disabled: busy === "voice", run: () => testVoice() },
+			];
+
+			const onWbNavKeyDown = (e) => {
+				if (!e) return;
+				const idx = WB_CATS.findIndex((c) => c.id === wbCat);
+				if (idx < 0) return;
+				let nextIdx = -1;
+				if (e.key === "ArrowRight") nextIdx = (idx + 1) % WB_CATS.length;
+				else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + WB_CATS.length) % WB_CATS.length;
+				else if (e.key === "Home") nextIdx = 0;
+				else if (e.key === "End") nextIdx = WB_CATS.length - 1;
+				if (nextIdx >= 0) {
+					if (typeof e.preventDefault === "function") e.preventDefault();
+					setWbCat(WB_CATS[nextIdx].id);
+				}
+			};
+
 			// 设置有独立左栏入口，这里只挂设置卡片（记忆页是另一个 section，不在后台预拉数据）。
 			const S = (node) => node;
 
-			return h("div", { className: "fy-panel" },
+			return h("div", { className: "fy-panel", "data-wb-cat": wbCat },
 
-				// 抬头（配置文件路径放 title，不占版面）
-				h("div", { className: "fy-hero", title: "配置文件：" + (cfgPath || "~/.dsh/feiyu.config.json") + "（面板改动即时写入，下次唤醒/重启生效）" },
-					h("div", { className: "fy-avatar" }, "🐟"),
-					h("div", { className: "fy-h1" }, "大肥鱼 · 私享版")),
+				// 抬头（配置文件路径放 title，不占版面；右侧提供命令舱入口与生命中枢提示）
+				h("div", {
+					className: "fy-hero",
+					"data-wb-group": "always",
+					"data-bento": "full",
+					title: "配置文件：" + (cfgPath || "~/.dsh/feiyu.config.json") + "（面板改动即时写入，下次唤醒/重启生效）",
+				},
+					h("div", { className: "fy-hero-meta" },
+						h("div", { className: "fy-avatar" }, "🐟"),
+						h("div", { className: "fy-h1" }, "大肥鱼 · 私享版")),
+					h("div", { className: "fy-hero-act" },
+						h("button", {
+							type: "button",
+							className: "fy-btn fy-wb-kbd-btn",
+							"aria-label": "打开快捷命令舱",
+							onClick: () => setCmdOpen(true),
+						}, "指令", h("kbd", { className: "fy-cmd-kbd" }, "Ctrl K")),
+						h(Tip, {
+							id: "fy-tip-stage-entry",
+							label: "生命中枢",
+							text: "点击左侧栏「大肥鱼 · 生命中枢」可进入实时动态舞台与窗口内全屏展示。",
+						}))),
+
+				// 黏性工作台分类坞（仅 CSS data-wb-cat 过滤，零卸载，未保存草稿完整保留）
+				h("div", {
+					className: "fy-wb-nav",
+					role: "tablist",
+					"aria-label": "设置分组",
+					"data-wb-group": "always",
+					"data-bento": "full",
+					onKeyDown: onWbNavKeyDown,
+				},
+					h("div", { className: "fy-wb-pills", role: "presentation" },
+						WB_CATS.map((cat) => {
+							const active = wbCat === cat.id;
+							const isCh = cat.id === "channels";
+							const badgeVal = isCh ? (channelAlerts > 0 ? channelAlerts : cat.count) : cat.count;
+							const isWarn = isCh && channelAlerts > 0;
+							return h("button", {
+								key: cat.id,
+								type: "button",
+								role: "tab",
+								className: "fy-wb-pill" + (active ? " on" : ""),
+								"aria-selected": active ? "true" : "false",
+								"data-wb-pill": cat.id,
+								onClick: () => setWbCat(cat.id),
+							},
+								cat.label,
+								badgeVal != null
+									? h("span", {
+										className: "fy-wb-badge" + (isWarn ? " warn" : ""),
+										title: isWarn ? (channelAlerts + " 个通道待关注") : undefined,
+									}, String(badgeVal))
+									: null);
+						}))),
 
 				// 首屏「待处理」：唯一数据源 /api/doctor；无待处理时显示「一切正常」
 				S(h(PendingPanel, { refreshKey: doctorKey, onFixed: loadLive })),
@@ -5445,7 +5647,7 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				// 配置向导：挂在待处理清单下方，不替换清单；收起时只有一行入口。
 				// 第 4 步复用 togglePlatform 的启用开关；修复结果只认向导自己的重新检查。
 				S(h(WizardPanel, {
-					config: cfg, platforms: platforms, refreshKey: doctorKey,
+					config: cfg, platforms: platforms, refreshKey: doctorKey, openSeq: wizardOpenSeq,
 					enablePlatform: (key) => togglePlatform(key, true),
 					onConfigSaved: wizardSaved, onFixed: wizardFixed, onChanged: refreshAll,
 					onReloadConnections: cx.load,
@@ -5460,10 +5662,10 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 					refresh: refreshAll, errs: Object.keys(softErr).map((k) => softErr[k]).concat(cx.err ? ["连接状态读取失败：" + cx.err] : []),
 				})),
 
-				S(notice ? h("div", { className: "fy-notice" + (notice.err ? " err" : ""), role: notice.err ? "alert" : "status" }, notice.msg) : null),
-				S(cx.unavailable ? h("div", { className: "fy-notice err", role: "alert" }, "后端未提供，请重启 DSH") : null),
-				S(cx.err ? h("div", { className: "fy-notice err", role: "alert" }, "连接状态读取失败：" + cx.err) : null),
-				S(cx.msg ? h("div", { className: "fy-notice" + (cx.msg.err ? " err" : ""), role: cx.msg.err ? "alert" : "status" }, cx.msg.text) : null),
+				S(notice ? h("div", { className: "fy-notice" + (notice.err ? " err" : ""), role: notice.err ? "alert" : "status", "data-wb-group": "always", "data-bento": "full" }, notice.msg) : null),
+				S(cx.unavailable ? h("div", { className: "fy-notice err", role: "alert", "data-wb-group": "always", "data-bento": "full" }, "后端未提供，请重启 DSH") : null),
+				S(cx.err ? h("div", { className: "fy-notice err", role: "alert", "data-wb-group": "always", "data-bento": "full" }, "连接状态读取失败：" + cx.err) : null),
+				S(cx.msg ? h("div", { className: "fy-notice" + (cx.msg.err ? " err" : ""), role: cx.msg.err ? "alert" : "status", "data-wb-group": "always", "data-bento": "full" }, cx.msg.text) : null),
 
 				// 通道卡：B站、抖音、QQ、微信、小智ESP32
 				S(h(BiliCard, {
@@ -5508,11 +5710,21 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 				S(h(FreedomZone, {
 					part: "schedule", draft: draft, setDraft: setDraft, busy: busy, commitNight: commitNight,
 					genReport: genReport, genReview: genReview, report: report,
-				})));
+				})),
+
+				// 尾部挂载全局命令舱（保持前面所有直属子序与扁平 hookIndex 恒定）
+				h(CommandPalette, {
+					open: cmdOpen,
+					onClose: closeCmd,
+					commands: workbenchCommands,
+					title: "大肥鱼 · 设置工作台",
+					placeholder: "搜索卡片、通道或快捷操作…",
+				}));
 		}
 
 		// 测试注册表（见 00-shell.js）。
 		__test.toDraft = toDraft;
+		__test.WB_CATS = WB_CATS;
 
 		// ── 客户端插件入口 ────────────────────────────────────────────────────
 		// 记忆页独立成一个设置页（只读八层），与设置页共享同一套样式。
@@ -5522,6 +5734,12 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 		}
 
 		function apply(ctx) {
+			ctx.slots.inject("settings.section", () => ctx.slots.register({
+				name: "settings.section",
+				id: "dsh-feiyu-stage",
+				order: 459,
+				label: () => "大肥鱼 · 生命中枢",
+			}, StageSection));
 			ctx.slots.inject("settings.section", () => ctx.slots.register({
 				name: "settings.section",
 				id: "dsh-feiyu",
@@ -8742,6 +8960,552 @@ html[data-theme=dark] .fy-ma-atlas-wrap,.dark .fy-ma-atlas-wrap{
 
 		__test.VitalHeader = VitalHeader;
 		__test.CommandDock = CommandDock;
+
+		// ===== LivingStagePage & StageSection (T08) =====
+		// 「大肥鱼 · 生命中枢」总装页：整合 VitalHeader、BioCoreCanvas、OrbitTopology、
+		// ChannelInspector、MemoryNebula、CommandDock 与尾部 CommandPalette。
+		// 支持窗口内沉浸全屏（F / Esc）与纯前端只读「演示态」零写守卫（demoMode === true 时零 POST）。
+
+		const STAGE_CMD_KEYWORDS = {
+			bilibili: ["bilibili", "b站", "弹幕", "巡航"],
+			douyin: ["douyin", "抖音", "刷视频", "扫码"],
+			qq: ["qq", "napcat", "网关", "二维码"],
+			wechat: ["wechat", "微信", "心跳"],
+			esp32: ["esp32", "小智", "语音", "延迟", "形象"],
+		};
+
+		function stageIsEditableTarget(target) {
+			if (!target || typeof target !== "object") return false;
+			const tag = String(target.tagName || "").toUpperCase();
+			if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+			return !!target.isContentEditable;
+		}
+
+		function LivingStagePage() {
+			const data = useStageData();
+			const [selectedId, setSelectedId] = useState("esp32");
+			const [selectedTopicId, setSelectedTopicId] = useState("");
+			const [demoMode, setDemoMode] = useState(false);
+			const [fullscreen, setFullscreen] = useState(false);
+			const [doctorOpen, setDoctorOpen] = useState(false);
+			const [cmdOpen, setCmdOpen] = useState(false);
+			const [busy, setBusy] = useState("");
+			const [notice, setNotice] = useState(null);
+			const [pulseCount, setPulseCount] = useState(0);
+
+			const aliveRef = useRef(true);
+			const noticeTimerRef = useRef(0);
+			const demoRef = useRef(false);
+			const cmdOpenRef = useRef(false);
+			const fullscreenRef = useRef(false);
+
+			demoRef.current = demoMode;
+			cmdOpenRef.current = cmdOpen;
+			fullscreenRef.current = fullscreen;
+
+			const model = deriveStageModel(data.raw, demoMode);
+
+			useEffect(() => {
+				aliveRef.current = true;
+				return () => {
+					aliveRef.current = false;
+					clearTimeout(noticeTimerRef.current);
+				};
+			}, []);
+
+			const flash = useCallback((msg, isErr, isDemo) => {
+				setNotice({ msg: String(msg || ""), err: !!isErr, demo: !!isDemo });
+				clearTimeout(noticeTimerRef.current);
+				noticeTimerRef.current = setTimeout(() => {
+					if (aliveRef.current) setNotice(null);
+				}, 3200);
+			}, []);
+
+			// 演示态零写守卫（Review Focus #1）：demoMode === true 时拦截一切写动作，确保零 POST 调用。
+			const guardDemo = useCallback(() => {
+				if (!demoRef.current) return false;
+				flash("演示态：不写入真实配置", false, true);
+				return true;
+			}, [flash]);
+
+			// 全局快捷键：Ctrl/⌘+K 开关命令舱；Esc 先关命令舱再退全屏；F（非输入态）切换全屏。
+			useEffect(() => {
+				if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
+				const onKeyDown = (e) => {
+					if (!e || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+					const key = String(e.key || "");
+					if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === "k" || key === "K")) {
+						if (typeof e.preventDefault === "function") e.preventDefault();
+						setCmdOpen((open) => !open);
+						return;
+					}
+					if (key === "Escape") {
+						if (cmdOpenRef.current) {
+							if (typeof e.preventDefault === "function") e.preventDefault();
+							setCmdOpen(false);
+						} else if (fullscreenRef.current) {
+							if (typeof e.preventDefault === "function") e.preventDefault();
+							setFullscreen(false);
+						}
+						return;
+					}
+					if (!cmdOpenRef.current && !e.ctrlKey && !e.metaKey && !e.altKey && (key === "f" || key === "F")) {
+						if (stageIsEditableTarget(e.target)) return;
+						if (typeof e.preventDefault === "function") e.preventDefault();
+						setFullscreen((fs) => !fs);
+					}
+				};
+				window.addEventListener("keydown", onKeyDown);
+				return () => {
+					if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+						window.removeEventListener("keydown", onKeyDown);
+					}
+				};
+			}, []);
+
+			const handleToggleDemo = useCallback((next) => {
+				const on = !!next;
+				setDemoMode(on);
+				if (on) flash("已进入体验演示态（纯内存预览）", false, true);
+				else setNotice(null);
+			}, [flash]);
+
+			const onToggleDryRun = useCallback(async (v) => {
+				if (guardDemo()) return;
+				const nextDry = !!v;
+				setBusy("dryrun");
+				try {
+					await api("/config", { method: "POST", body: JSON.stringify({ guard: { dryRun: nextDry } }) });
+					data.applyLocalPatch((prev) => {
+						const base = prev && typeof prev === "object" ? prev : {};
+						const cfgWrap = base.config && typeof base.config === "object" ? base.config : {};
+						const nextCfg = "config" in cfgWrap
+							? section(cfgWrap, { config: { guard: { dryRun: nextDry } } })
+							: section(cfgWrap, { guard: { dryRun: nextDry } });
+						const nextStatus = Object.assign({}, base.status && typeof base.status === "object" ? base.status : {}, {
+							dryRun: nextDry,
+						});
+						return Object.assign({}, base, { config: nextCfg, status: nextStatus });
+					});
+					flash(nextDry ? "已切回演练模式（不向外发消息）" : "已切至真发模式（平台与硬件真实生效）");
+				} catch (e) {
+					flash("切换演练/真发失败：" + ((e && e.message) || e), true);
+				} finally {
+					if (aliveRef.current) setBusy("");
+				}
+			}, [guardDemo, data.applyLocalPatch, flash]);
+
+			const onTogglePlatform = useCallback(async (key, on) => {
+				if (guardDemo()) return;
+				const label = STAGE_CHANNEL_LABELS[key] || key;
+				const nextOn = !!on;
+				setBusy("plat:" + key);
+				try {
+					const r = await api("/platforms", { method: "POST", body: JSON.stringify({ key: key, on: nextOn }) });
+					data.applyLocalPatch((prev) => {
+						const base = prev && typeof prev === "object" ? prev : {};
+						const platPatch = r && r.platforms && typeof r.platforms === "object"
+							? r.platforms
+							: { [key]: nextOn };
+						const cfgWrap = base.config && typeof base.config === "object" ? base.config : {};
+						const nextCfg = "config" in cfgWrap
+							? section(cfgWrap, { config: { platforms: platPatch } })
+							: section(cfgWrap, { platforms: platPatch });
+						const next = Object.assign({}, base, {
+							config: nextCfg,
+							platforms: Object.assign({}, base.platforms && typeof base.platforms === "object" ? base.platforms : {}, platPatch),
+						});
+						if (r && r.services && typeof r.services === "object") {
+							next.services = { ok: true, services: r.services };
+						}
+						if (key === "esp32" && base.esp32 && typeof base.esp32 === "object") {
+							next.esp32 = Object.assign({}, base.esp32, { enabled: nextOn });
+						}
+						return next;
+					});
+					const errs = r && Array.isArray(r.errors) ? r.errors.filter(Boolean) : [];
+					flash((nextOn ? "已开启：" : "已关闭：") + label + (errs.length ? "（" + errs.join("；") + "）" : ""), errs.length > 0);
+				} catch (e) {
+					flash((nextOn ? "开启失败：" : "关闭失败：") + label + "：" + ((e && e.message) || e), true);
+				} finally {
+					if (aliveRef.current) setBusy("");
+				}
+			}, [guardDemo, data.applyLocalPatch, flash]);
+
+			const onChannelAction = useCallback(async (kind, target) => {
+				if (guardDemo()) return;
+				if (kind === "bili-watch") {
+					setBusy("bili-watch");
+					try {
+						const r = await api("/bili-watch", { method: "POST", body: JSON.stringify({ max: 2 }) });
+						flash(r && r.ok !== false ? (r.note || "B站静默刷已开始") : ((r && r.errors) || []).join("；") || "启动失败", !(r && r.ok !== false));
+					} catch (e) {
+						flash("启动 B站静默刷失败：" + ((e && e.message) || e), true);
+					} finally {
+						if (aliveRef.current) setBusy("");
+					}
+					return;
+				}
+				if (kind === "douyin-watch") {
+					setBusy("douyin-watch");
+					try {
+						const r = await api("/watch", { method: "POST", body: JSON.stringify({ duration: 10, max: 3 }) });
+						flash(r && r.ok !== false ? (r.note || "抖音自主观看已开始") : ((r && r.errors) || []).join("；") || "启动失败", !(r && r.ok !== false));
+					} catch (e) {
+						flash("启动抖音自主观看失败：" + ((e && e.message) || e), true);
+					} finally {
+						if (aliveRef.current) setBusy("");
+					}
+					return;
+				}
+				if (kind === "check") {
+					const t = String(target || "");
+					setBusy("check:" + t);
+					try {
+						await api("/connections/check", { method: "POST", body: JSON.stringify({ target: t }) });
+						await data.reload();
+						flash((STAGE_CHANNEL_LABELS[t] || t || "通道") + " 已重新检测");
+					} catch (e) {
+						flash((STAGE_CHANNEL_LABELS[t] || t || "通道") + " 检测失败：" + ((e && e.message) || e), true);
+					} finally {
+						if (aliveRef.current) setBusy("");
+					}
+					return;
+				}
+				if (kind === "restart-qq" || kind === "restart-wechat") {
+					const svcTarget = kind === "restart-qq" ? "qq" : "wechat";
+					setBusy(kind);
+					try {
+						const r = await api("/services", { method: "POST", body: JSON.stringify({ target: svcTarget, action: "restart" }) });
+						await data.reload();
+						flash(r && r.ok !== false
+							? (svcTarget === "qq" ? "QQ 服务已重启" : "微信服务已重启")
+							: (((r && r.errors) || []).join("；") || "重启失败"), !(r && r.ok !== false));
+					} catch (e) {
+						flash((svcTarget === "qq" ? "QQ" : "微信") + " 重启失败：" + ((e && e.message) || e), true);
+					} finally {
+						if (aliveRef.current) setBusy("");
+					}
+					return;
+				}
+				if (kind === "esp32-selfcheck") {
+					setBusy("esp32-selfcheck");
+					try {
+						const r = await api("/esp32/selfcheck", { method: "POST" }, { allowNotOk: true });
+						const ok = !!(r && r.ok === true && (!Array.isArray(r.checks) || r.checks.every((c) => c && c.ok)));
+						await data.reload();
+						flash(ok ? "小智 ESP32 自检通过 ✓" : ("小智自检异常：" + ((r && r.error) || "请查看通道状态")), !ok);
+					} catch (e) {
+						flash("小智自检失败：" + ((e && e.message) || e), true);
+					} finally {
+						if (aliveRef.current) setBusy("");
+					}
+				}
+			}, [guardDemo, data.reload, flash]);
+
+			const onPushAvatar = useCallback(async (packId, deviceId) => {
+				if (guardDemo()) return;
+				if (!packId) return;
+				setBusy("push-avatar");
+				try {
+					const body = { packId: packId };
+					if (deviceId) body.deviceId = deviceId;
+					const r = await api("/esp32/avatar/push", { method: "POST", body: JSON.stringify(body) }, { allowNotOk: true });
+					const ok = !!(r && r.ok !== false);
+					flash(ok ? "形象包已推送，设备重启中" : ("推送失败：" + ((r && r.error) || "未知错误")), !ok);
+				} catch (e) {
+					flash("推送形象失败：" + ((e && e.message) || e), true);
+				} finally {
+					if (aliveRef.current) setBusy("");
+				}
+			}, [guardDemo, flash]);
+
+			const onDoctorFix = useCallback(async (id) => {
+				if (guardDemo()) return;
+				if (!id) return;
+				setBusy("fix:" + id);
+				try {
+					const r = await api("/doctor/fix", { method: "POST", body: JSON.stringify({ id: id }) }, { allowNotOk: true });
+					await data.reloadDoctor();
+					await data.reload();
+					if (r && (r.verified === true || r.ok === true)) {
+						flash("已修复，重新探测通过");
+					} else if (r && r.pending === true) {
+						flash(String(r.error || "已请求提权，请在系统弹窗确认后刷新"));
+					} else if (r && (r.manual === true || r.code === "E_MANUAL_FIX")) {
+						const why = (r.fix && (r.fix.why || r.fix.label)) || r.error || "需手动处理";
+						flash("需手动处理：" + String(why), true);
+					} else {
+						flash(String((r && r.error) || "已尝试修复，请查看诊断结果"), true);
+					}
+				} catch (e) {
+					flash("修复失败：" + ((e && e.message) || e), true);
+				} finally {
+					if (aliveRef.current) setBusy("");
+				}
+			}, [guardDemo, data.reloadDoctor, data.reload, flash]);
+
+			const onQuickAction = useCallback(async (kind) => {
+				if (guardDemo()) return;
+				if (kind === "bili-watch" || kind === "douyin-watch") {
+					return onChannelAction(kind);
+				}
+				if (kind === "report") {
+					setBusy("report");
+					try {
+						const r = await api("/report", { method: "POST", body: JSON.stringify({ days: 1 }) });
+						flash(r && r.ok !== false ? ("日报已生成" + (r.path ? "：" + r.path : "")) : (((r && r.errors) || []).join("；") || "生成失败"), !(r && r.ok !== false));
+					} catch (e) {
+						flash("生成日报失败：" + ((e && e.message) || e), true);
+					} finally {
+						if (aliveRef.current) setBusy("");
+					}
+					return;
+				}
+				if (kind === "review") {
+					setBusy("review");
+					try {
+						const r = await api("/review", { method: "POST", body: JSON.stringify({ days: 1 }) });
+						flash(r && r.ok !== false ? "复盘已写进私人日记" : (((r && r.errors) || []).join("；") || "复盘失败"), !(r && r.ok !== false));
+					} catch (e) {
+						flash("复盘失败：" + ((e && e.message) || e), true);
+					} finally {
+						if (aliveRef.current) setBusy("");
+					}
+					return;
+				}
+				if (kind === "voice-test") {
+					setBusy("voice-test");
+					try {
+						await api("/voice-test", { method: "POST", body: JSON.stringify({}) });
+						flash("音色试听已发送");
+					} catch (e) {
+						flash("试听失败：" + ((e && e.message) || e), true);
+					} finally {
+						if (aliveRef.current) setBusy("");
+					}
+				}
+			}, [guardDemo, onChannelAction, flash]);
+
+			const onSelftest = useCallback(async () => {
+				if (guardDemo()) return;
+				setBusy("selftest");
+				try {
+					const r = await api("/selftest", { method: "POST" }, { allowNotOk: true });
+					const ok = !!(r && r.ok);
+					flash(ok ? "体检通过 ✓" : "体检存在异常项，可在设置页查看明细", !ok);
+				} catch (e) {
+					flash("体检失败：" + ((e && e.message) || e), true);
+				} finally {
+					if (aliveRef.current) setBusy("");
+				}
+			}, [guardDemo, flash]);
+
+			const onRefresh = useCallback(async () => {
+				if (demoRef.current) {
+					flash("演示态：当前展示内置快照", false, true);
+					return;
+				}
+				setBusy("refresh");
+				try {
+					await data.reload();
+					flash("生命中枢状态已刷新");
+				} finally {
+					if (aliveRef.current) setBusy("");
+				}
+			}, [data.reload, flash]);
+
+			const docAlerts = (Number(model.doctor && model.doctor.blocker) || 0) + (Number(model.doctor && model.doctor.warn) || 0);
+			const stageCommands = model.channels.map((ch) => ({
+				id: "stage-ch-" + ch.id,
+				group: "五感通道",
+				title: "检视 " + ch.label + " 通道",
+				keywords: STAGE_CMD_KEYWORDS[ch.id] || [ch.id, ch.label],
+				badge: ch.state === "ok" ? "在线" : ch.state === "warn" ? "注意" : ch.state === "off" ? "离线" : "待测",
+				run: () => {
+					setSelectedId(ch.id);
+					setDoctorOpen(false);
+				},
+			})).concat([
+				{
+					id: "stage-fullscreen",
+					group: "舞台视图",
+					title: fullscreen ? "退出沉浸全屏" : "进入沉浸全屏",
+					keywords: ["fullscreen", "全屏", "沉浸", "f"],
+					shortcut: "F",
+					run: () => setFullscreen((v) => !v),
+				},
+				{
+					id: "stage-demo",
+					group: "舞台视图",
+					title: demoMode ? "退出体验演示态" : "切入体验演示态（只读）",
+					keywords: ["demo", "演示", "预览", "沙盒"],
+					badge: demoMode ? "演示中" : "只读",
+					run: () => handleToggleDemo(!demoMode),
+				},
+				{
+					id: "stage-doctor",
+					group: "舞台视图",
+					title: "打开诊断与快修",
+					keywords: ["doctor", "诊断", "修复", "待处理", "告警"],
+					badge: docAlerts > 0 ? (docAlerts + " 项") : "正常",
+					run: () => setDoctorOpen(true),
+				},
+				{
+					id: "stage-refresh",
+					group: "舞台视图",
+					title: "刷新生命中枢状态",
+					keywords: ["refresh", "刷新", "同步", "重试"],
+					run: () => onRefresh(),
+				},
+				{
+					id: "stage-dryrun",
+					group: "安全与体检",
+					title: model.dryRun ? "切换为真发模式" : "切回演练模式",
+					keywords: ["dryrun", "演练", "真发", "安全"],
+					danger: !!model.dryRun,
+					badge: model.dryRun ? "高危" : "安全",
+					run: () => onToggleDryRun(!model.dryRun),
+				},
+				{
+					id: "stage-selftest",
+					group: "安全与体检",
+					title: "执行全链路体检",
+					keywords: ["selftest", "体检", "自检"],
+					run: () => onSelftest(),
+				},
+				{
+					id: "stage-act-bili",
+					group: "快捷行动",
+					title: "刷 B站（静默一轮）",
+					keywords: ["bili", "b站", "刷"],
+					run: () => onQuickAction("bili-watch"),
+				},
+				{
+					id: "stage-act-douyin",
+					group: "快捷行动",
+					title: "看抖音（开始一轮）",
+					keywords: ["douyin", "抖音", "看"],
+					run: () => onQuickAction("douyin-watch"),
+				},
+				{
+					id: "stage-act-report",
+					group: "快捷行动",
+					title: "生成今日日报",
+					keywords: ["report", "日报"],
+					run: () => onQuickAction("report"),
+				},
+				{
+					id: "stage-act-review",
+					group: "快捷行动",
+					title: "写今日复盘",
+					keywords: ["review", "复盘", "日记"],
+					run: () => onQuickAction("review"),
+				},
+				{
+					id: "stage-act-voice",
+					group: "快捷行动",
+					title: "试听音色",
+					keywords: ["voice", "音色", "试听"],
+					run: () => onQuickAction("voice-test"),
+				},
+			]);
+
+			return h("div", {
+				className: "fy-stage" + (fullscreen ? " fy-stage-fullscreen" : "") + (demoMode ? " is-demo" : ""),
+				"data-demo": demoMode ? "true" : "false",
+				"data-fullscreen": fullscreen ? "true" : "false",
+				"data-pulse": String(pulseCount),
+			},
+				h("div", { className: "fy-stage-shell" },
+					h(VitalHeader, {
+						model: model,
+						errs: demoMode ? null : data.errs,
+						fullscreen: fullscreen,
+						demoMode: demoMode,
+						onOpenDoctor: () => setDoctorOpen(true),
+						onOpenCommand: () => setCmdOpen(true),
+						onToggleFullscreen: (v) => setFullscreen(!!v),
+						onToggleDemo: handleToggleDemo,
+					}),
+					notice
+						? h("div", {
+							className: "fy-stage-notice fy-notice"
+								+ (notice.err ? " err" : "")
+								+ (notice.demo ? " is-demo" : ""),
+							role: notice.err ? "alert" : "status",
+							"aria-live": "polite",
+						},
+							h("span", null, notice.msg),
+							h("button", {
+								type: "button",
+								className: "fy-btn",
+								"aria-label": "关闭提示",
+								style: { padding: "2px 8px", fontSize: 11.5 },
+								onClick: () => setNotice(null),
+							}, "×"))
+						: null,
+					h("div", { className: "fy-stage-main" },
+						h("div", { className: "fy-stage-hero-col" },
+							h(BioCoreCanvas, {
+								mood: model.mood,
+								schedulerOk: model.schedulerOk,
+								dryRun: model.dryRun,
+								demoMode: demoMode,
+								activeChannel: selectedId,
+								onPulse: () => setPulseCount((c) => c + 1),
+							}),
+							h(OrbitTopology, {
+								channels: model.channels,
+								selectedId: selectedId,
+								dryRun: model.dryRun,
+								onSelect: (id) => {
+									setSelectedId(id);
+									setDoctorOpen(false);
+								},
+							})),
+						h("div", { className: "fy-stage-side-col" },
+							h(ChannelInspector, {
+								model: model,
+								selectedId: selectedId,
+								busy: busy,
+								doctorOpen: doctorOpen,
+								onTogglePlatform: onTogglePlatform,
+								onChannelAction: onChannelAction,
+								onPushAvatar: onPushAvatar,
+								onDoctorFix: onDoctorFix,
+								onToggleDoctor: (open) => setDoctorOpen(!!open),
+							}),
+							h(MemoryNebula, {
+								memory: model.memory,
+								selectedTopicId: selectedTopicId,
+								onPickTopic: (node) => setSelectedTopicId((cur) => (node && node.id ? (cur === node.id ? "" : node.id) : "")),
+							}))),
+					h(CommandDock, {
+						model: model,
+						busy: busy,
+						onToggleDryRun: onToggleDryRun,
+						onSelftest: onSelftest,
+						onQuickAction: onQuickAction,
+						onRefresh: onRefresh,
+						onOpenCommand: () => setCmdOpen(true),
+					})),
+				h(CommandPalette, {
+					open: cmdOpen,
+					onClose: () => setCmdOpen(false),
+					title: "生命中枢 · 快捷命令舱",
+					placeholder: "搜索通道、全屏、演示态或快捷指令…",
+					commands: stageCommands,
+				}));
+		}
+
+		function StageSection() {
+			useStyles();
+			return h(LivingStagePage);
+		}
+
+		__test.LivingStagePage = LivingStagePage;
+		__test.StageSection = StageSection;
 
 		exports.name = name;
 		exports.inject = inject;

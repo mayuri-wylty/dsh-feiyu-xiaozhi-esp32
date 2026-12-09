@@ -8,6 +8,12 @@ function MemorySection() {
 function apply(ctx) {
 	ctx.slots.inject("settings.section", () => ctx.slots.register({
 		name: "settings.section",
+		id: "dsh-feiyu-stage",
+		order: 459,
+		label: () => "大肥鱼 · 生命中枢",
+	}, StageSection));
+	ctx.slots.inject("settings.section", () => ctx.slots.register({
+		name: "settings.section",
 		id: "dsh-feiyu",
 		order: 460,
 		label: () => "大肥鱼",

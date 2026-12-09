@@ -15,7 +15,8 @@ import assert from 'node:assert/strict'
 
 const require = createRequire(import.meta.url)
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-const clientPath = path.join(root, 'client.js')
+const repoClientPath = path.join(root, 'client.js')
+const clientPath = process.env.FEIYU_CLIENT_PATH || repoClientPath
 
 // —— 极简 React：能建树、能跑 hooks、能展开函数组件（ESP32 卡片是子组件）——
 function createElement(type, props, ...children) {
@@ -32,6 +33,7 @@ let hookIndex = 0
 let dirty = false
 const reactStub = {
   createElement,
+  Fragment: Symbol.for('react.fragment'),
   useState(init) {
     const i = hookIndex++
     if (!(i in state)) state[i] = typeof init === 'function' ? init() : init
@@ -116,19 +118,24 @@ const ctx = {
 }
 
 mod.apply(ctx)
-assert.equal(registered.length, 2, '应注册「大肥鱼」与「大肥鱼 · 记忆」两个槽位')
+assert.equal(registered.length, 3, '应注册「大肥鱼 · 生命中枢」「大肥鱼」「大肥鱼 · 记忆」三个槽位')
 
+const stageEntry = registered.find((r) => r.spec.id === 'dsh-feiyu-stage')
 const settingsEntry = registered.find((r) => r.spec.id === 'dsh-feiyu')
 const memoryEntry = registered.find((r) => r.spec.id === 'dsh-feiyu-memory')
-assert.ok(settingsEntry && memoryEntry, '两个槽位 id 必须都在')
+assert.ok(stageEntry && settingsEntry && memoryEntry, '三个槽位 id 必须都在')
 for (const { spec } of registered) {
   assert.equal(spec.name, 'settings.section')
   assert.equal(typeof spec.label, 'function')
   assert.equal(typeof spec.order, 'number')
 }
+assert.equal(stageEntry.spec.order, 459, '生命中枢 order 必须为 459')
+assert.equal(settingsEntry.spec.order, 460, '设置页 order 必须为 460')
+assert.equal(memoryEntry.spec.order, 461, '记忆页 order 必须为 461')
+assert.equal(stageEntry.spec.label(), '大肥鱼 · 生命中枢')
 assert.equal(settingsEntry.spec.label(), '大肥鱼')
 assert.equal(memoryEntry.spec.label(), '大肥鱼 · 记忆')
-assert.ok(memoryEntry.spec.order > settingsEntry.spec.order, '记忆页排在设置页之后')
+assert.ok(stageEntry.spec.order < settingsEntry.spec.order && settingsEntry.spec.order < memoryEntry.spec.order, '槽位顺序：生命中枢 < 设置页 < 记忆页')
 
 const { spec, Component } = settingsEntry
 
@@ -187,15 +194,31 @@ assert.deepEqual(channels.map(headSw), [['B站'], ['抖音'], ['QQ'], ['微信']
 assert.equal(collect(tree, (n) => cls(n, 'fy-group') && !cls(n, 'sub')).length, 0, '不应有顶层折叠分组')
 assert.ok(!/fy-hint|fy-sw-desc|fy-sub/.test(JSON.stringify(tree)), '整页无灰字说明类')
 
+// —— 生命中枢（T08）首屏冒烟渲染：重置钩子槽，确保 StageSection 返回 .fy-stage div 且不抛错 ——
+for (const ef of effects) {
+  if (ef && typeof ef.cleanup === 'function') ef.cleanup()
+}
+state.length = 0
+effects.length = 0
+hookIndex = 0
+dirty = false
+const stageTree = stageEntry.Component({ close: () => {} })
+assert.ok(stageTree && stageTree.type === 'div', 'StageSection 首渲染应返回一个 div')
+assert.ok(cls(stageTree, 'fy-stage'), 'StageSection 根节点应带有 .fy-stage')
+for (const ef of effects) {
+  if (ef && typeof ef.cleanup === 'function') ef.cleanup()
+}
+await flush()
+
 // —— 包清单契约：dsh-client-modules 只认 exports["./client"] + dsh.client ——
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 assert.ok(pkg.dsh && pkg.dsh.client, 'package.json 必须声明 dsh.client，否则宿主不会去装浏览器半边')
 assert.equal(typeof pkg.exports['./client'], 'string', 'exports["./client"] 必须是字符串路径')
 const clientOnDisk = path.resolve(root, pkg.exports['./client'])
 assert.ok(fs.existsSync(clientOnDisk), 'exports["./client"] 指向的文件必须存在：' + clientOnDisk)
-assert.equal(clientOnDisk, clientPath, 'exports["./client"] 应指向仓库根的 client.js')
+assert.equal(clientOnDisk, repoClientPath, 'exports["./client"] 应指向仓库根的 client.js')
 assert.equal(pkg.dsh.client.platform, 'web')
 assert.ok(Array.isArray(pkg.dsh.client.inject), 'dsh.client.inject 必须是数组')
 
-console.log('client-smoke ✓  槽位已注册：', spec.name, '/', spec.id, 'order=', spec.order)
+console.log('client-smoke ✓  三槽位已注册：', registered.map((r) => `${r.spec.id}(${r.spec.order})`).join(' · '))
 

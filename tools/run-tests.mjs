@@ -139,6 +139,10 @@ const TESTS = [
   'experimental-zone-test.mjs',
   // 光学 Token、动效物理工具与原子卡片契约（T01）
   'client-motion.mjs',
+  // 设置页 Bento 工作台与 Ctrl+K 命令舱（T07）
+  'client-workbench.mjs',
+  // 「大肥鱼 · 生命中枢」沉浸主舞台与演示态零写守卫（T08）
+  'client-stage.mjs',
 ]
 
 const filter = process.argv[2] || ''
