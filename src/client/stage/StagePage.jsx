@@ -3,8 +3,11 @@ import { API, api, apiAudio } from '../lib/api.js'
 import { createHydroSynth, createMicRecorder, createVoicePlayer } from '../lib/audio.js'
 import { fetchWorldCore, fetchWorldFull, getStore, patchStore, retainSse, useStore } from '../lib/store.js'
 import { navigateToPanel, prefersReducedMotion, stageIsDark, unrefTimer } from '../lib/utils.js'
+import { AmbientWidget } from '../ambient/AmbientWidget.jsx'
 import { CommandPalette } from '../components/CommandPalette.jsx'
+import { OutboxDrawer } from '../components/OutboxDrawer.jsx'
 import { ReleaseGateDialog, Segmented, StatusDot, WhaleIcon } from '../components/Primitives.jsx'
+import { RecallTraceDrawer } from '../components/RecallTraceDrawer.jsx'
 import { createSanctuaryEngine } from './AmbientCanvas.js'
 import { AvatarStage } from './AvatarStage.jsx'
 import { EmotionPopover, StageDrawer, WorkPopover } from './StageDrawers.jsx'
@@ -41,6 +44,7 @@ export function StageSection() {
   const [appearance, setAppearance] = useState('plush')
   const [audioOn, setAudioOn] = useState(false)
   const [voiceSpeakOn, setVoiceSpeakOn] = useState(true)
+  const [zen, setZen] = useState(false)
   const [chatOpen, setChatOpen] = useState(true)
   const [recording, setRecording] = useState(false)
   const [speaking, setSpeaking] = useState(false)
@@ -51,6 +55,9 @@ export function StageSection() {
   const [workOpen, setWorkOpen] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
   const [gateOpen, setGateOpen] = useState(false)
+  const [traceOpen, setTraceOpen] = useState(false)
+  const [traceId, setTraceId] = useState('')
+  const [outboxOpen, setOutboxOpen] = useState(false)
 
   const canvasRef = useRef(null)
   const engRef = useRef(null)
@@ -124,7 +131,9 @@ export function StageSection() {
     }
   }, [])
 
-  const rawWorld = demo ? demoSnap : (storeSnap.worldFull || storeSnap.worldCore || null)
+  const rawWorld = demo
+    ? demoSnap
+    : (storeSnap.worldFull ? Object.assign({}, storeSnap.worldFull, storeSnap.worldCore || {}) : (storeSnap.worldCore || null))
   const model = useMemo(() => deriveStageModel(rawWorld, rawWorld?.at || Date.now()), [rawWorld])
   const activeEmotion = previewEmotion || holdEmotion || model.mood.emotion
   const chatList = demo ? (demoSnap.chatHistory || []) : (storeSnap.chatHistory || [])
@@ -270,14 +279,15 @@ export function StageSection() {
     void interact('whisper', { text })
   }
 
-  const applyDryRun = async (nextDryRun) => {
+  const applyGuardMode = async (mode) => {
     const guard = guardStageDemo(demo)
     if (guard && guard.blocked) { flash(guard.message); return }
-    if (nextDryRun === false) { setGateOpen(true); return }
+    if (mode === 'live' || mode === false) { setGateOpen(true); return }
+    const nextMode = mode === 'staging' ? 'staging' : 'dryRun'
     try {
-      await api('/config', { method: 'POST', body: JSON.stringify({ guard: { dryRun: true } }) })
+      await api('/config', { method: 'POST', body: JSON.stringify({ guard: { mode: nextMode, dryRun: nextMode === 'dryRun' } }) })
       await fetchWorldCore(true)
-      flash('已切回演练模式（所有外发仅演练）')
+      flash(nextMode === 'staging' ? '已切为审稿模式（外发进入 Outbox）' : '已切回演练模式（所有外发仅演练）')
     } catch (e) { flash('切换失败：' + ((e && e.message) || e)) }
   }
 
@@ -285,11 +295,20 @@ export function StageSection() {
     setGateOpen(false)
     setBusy('gate')
     try {
-      await api('/config', { method: 'POST', body: JSON.stringify({ guard: { dryRun: false } }) })
+      await api('/config', { method: 'POST', body: JSON.stringify({ guard: { mode: 'live', dryRun: false } }) })
       await fetchWorldCore(true)
       flash('已切为真发模式')
     } catch (e) { flash('切换失败：' + ((e && e.message) || e)) }
     finally { setBusy('') }
+  }
+
+  const triggerHandoff = async () => {
+    const guard = guardStageDemo(demo)
+    if (guard && guard.blocked) { flash(guard.message); return }
+    try {
+      const r = await api('/handoff/trigger', { method: 'POST', body: JSON.stringify({ direction: 'desktop_to_esp32', contextTurns: 4 }) })
+      if (r && r.ok) flash(r.delivered ? '已甩到小智 ESP32 续播语音' : `小智离线（${r.fallbackReason || 'offline'}），保留桌面端`)
+    } catch (e) { flash('接力失败：' + ((e && e.message) || e)) }
   }
 
   const togglePlatform = async (id, enabled) => {
@@ -339,20 +358,31 @@ export function StageSection() {
       if (e.key === 'Escape') {
         if (cmdOpen) { setCmdOpen(false); return }
         if (gateOpen) { setGateOpen(false); return }
+        if (traceOpen) { setTraceOpen(false); return }
+        if (outboxOpen) { setOutboxOpen(false); return }
         if (wardOpen) { setWardOpen(false); return }
         if (workOpen) { setWorkOpen(false); return }
         if (drawer) { setDrawer(null); return }
+        if (zen) { setZen(false); return }
         return
       }
       if (stageIsEditableTarget(e.target)) return
       if (e.key === '/') { e.preventDefault?.(); inputRef.current?.focus?.(); return }
       if (e.key === 'e' || e.key === 'E') { setWardOpen((v) => !v); return }
+      if (e.key === 'f' || e.key === 'F') {
+        setZen((v) => {
+          const next = !v
+          if (next) { setTraceOpen(false); setOutboxOpen(false) }
+          return next
+        })
+        return
+      }
       const idx = ['1', '2', '3', '4', '5'].indexOf(e.key)
       if (idx >= 0) void interact(DOCK_PILLS[idx].kind)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [cmdOpen, gateOpen, wardOpen, workOpen, drawer, interact])
+  }, [cmdOpen, gateOpen, traceOpen, outboxOpen, wardOpen, workOpen, drawer, zen, interact])
 
   const cycleAppearance = () => {
     const idx = APPEARANCE_MODES.findIndex((m) => m.id === appearance)
@@ -366,22 +396,33 @@ export function StageSection() {
     { id: 'feed', label: '添一碗热白饭（喂食）', group: '互动', keywords: 'feed 白饭 喂鱼干 饭钱', run: () => interact('feed') },
     { id: 'ward', label: '打开 21 表情衣橱', group: '外观', keywords: 'emotion 表情', run: () => setWardOpen(true) },
     { id: 'look', label: '切换外观模式（蓝鲸精灵 / 立绘 / Live2D）', group: '外观', keywords: 'appearance live2d portrait', run: cycleAppearance },
+    { id: 'zen', label: zen ? '退出禅模式 (F)' : '进入禅模式 (F)', group: '外观', keywords: 'zen 禅模式 专注', run: () => setZen((v) => !v) },
+    { id: 'sfx', label: audioOn ? '关闭水声氛围音效' : '开启水声氛围音效', group: '声音', keywords: 'water sfx 水声', run: () => { const v = !audioOn; setAudioOn(v); synthRef.current?.setEnabled(v) } },
+    { id: 'demo', label: demo ? '退出演示态' : '开启演示态预览', group: '预览', keywords: 'demo 演示', run: () => setDemo((v) => !v) },
+    { id: 'trace', label: '打开大脑神经追踪器 (Recall Trace)', group: '记忆', keywords: 'recall trace 记忆追踪', run: () => { setTraceId(storeSnap.lastRecallTrace?.id || ''); setTraceOpen(true) } },
+    { id: 'outbox', label: '打开 Staging 外发审稿台', group: '安全', keywords: 'outbox staging 审稿', run: () => setOutboxOpen(true) },
+    { id: 'handoff', label: '甩到小智 ESP32 续播 (Handoff)', group: '硬件', keywords: 'handoff esp32 接力', run: triggerHandoff },
     { id: 'reader', label: '打开手账与生物钟', group: '生活', keywords: 'diary clock 手账 生物钟', run: () => openDrawer({ type: 'reader' }) },
     { id: 'esp32', label: '查看小智 ESP32 语音舱与延迟瀑布', group: '硬件', keywords: 'esp32 voice 语音', run: () => openDrawer({ type: 'channel', id: 'esp32' }) },
     { id: 'mem', label: '前往「大肥鱼 · 记忆」星海', group: '跳转', keywords: 'memory 记忆', run: () => navigateToPanel('feiyu-memory') },
-    { id: 'live', label: model.stats.dryRun ? '切换为真发模式…' : '切回演练模式', group: '安全', danger: model.stats.dryRun, keywords: 'dryrun live 真发', run: () => applyDryRun(!model.stats.dryRun) },
+    { id: 'live', label: model.stats.dryRun ? '切换为真发模式…' : '切回演练模式', group: '安全', danger: model.stats.dryRun, keywords: 'dryrun live 真发', run: () => applyGuardMode(model.stats.dryRun ? 'live' : 'dryRun') },
   ]
 
   const liveThinking = storeSnap.thinkingStream || (speech && speech.thinking) || ''
   const liveReply = storeSnap.replyStream || (speech && speech.reply) || ''
   const curLook = APPEARANCE_MODES.find((m) => m.id === appearance) || APPEARANCE_MODES[0]
-  const riceSub = model.ledger.hasData
-    ? `${model.ledger.riceBowls} 碗 · ${(model.ledger.tokensToday / 1000).toFixed(1)}k tok`
-    : `饥饿 ${model.mood.hunger}% · 点我添饭`
+  const policy = rawWorld?.behaviorPolicy || null
+  const stageGuardMode = rawWorld?.guardMode || (model.stats.dryRun ? 'dryRun' : 'live')
+  const riceSub = policy?.rice?.label
+    ? `${policy.rice.label} · ${model.ledger.hasData ? `${model.ledger.riceBowls}碗` : `饥饿${model.mood.hunger}%`}`
+    : (model.ledger.hasData
+      ? `${model.ledger.riceBowls} 碗 · ${(model.ledger.tokensToday / 1000).toFixed(1)}k tok`
+      : `饥饿 ${model.mood.hunger}% · 点我添饭`)
 
   return (
     <div
-      className={'fy-stage fy-world' + (drawer ? ' has-drawer' : '')}
+      className={'fy-stage fy-world' + (drawer ? ' has-drawer' : '') + (zen ? ' is-zen' : '')}
+      data-zen={zen ? 'true' : undefined}
       style={{ '--world-accent': model.mood.emoPalette.accent, '--world-glow': model.mood.emoPalette.glow }}
       onClick={(e) => {
         if (e.target === e.currentTarget && engRef.current) {
@@ -392,7 +433,7 @@ export function StageSection() {
     >
       <canvas ref={canvasRef} className="fy-world-canvas" aria-hidden="true" />
 
-      {/* 极简 5 项顶栏（零信息重复） */}
+      {/* 收敛后的陪伴顶栏：健康态仅露必要项，异常时才浮出告警 */}
       <header className="fy-ribbon" aria-label="栖境顶栏">
         <div className="fy-rb-left">
           <div className={'fy-rb-pill fy-rb-live is-' + link} data-link={link}>
@@ -406,11 +447,13 @@ export function StageSection() {
           ) : null}
         </div>
         <div className="fy-rb-right">
-          <Segmented
-            options={[{ value: true, label: '演练' }, { value: false, label: '真发', danger: true }]}
-            value={!!model.stats.dryRun}
-            onChange={applyDryRun}
-          />
+          {!zen ? (
+            <Segmented
+              options={[{ value: 'dryRun', label: '演练' }, { value: 'staging', label: '审稿' }, { value: 'live', label: '真发', danger: true }]}
+              value={stageGuardMode}
+              onChange={applyGuardMode}
+            />
+          ) : null}
           {model.doctor.alerts > 0 ? (
             <button
               type="button"
@@ -424,8 +467,11 @@ export function StageSection() {
           <button type="button" className="fy-rb-btn" onClick={cycleAppearance} title="切换形象轨道（蓝鲸精灵 / 自定义立绘 / Live2D）">
             <span>✦</span><span className="fy-rb-lbl">{curLook.label}</span>
           </button>
-          <button type="button" className={'fy-rb-btn' + (voiceSpeakOn ? ' on' : '')} onClick={() => { const v = !voiceSpeakOn; setVoiceSpeakOn(v); synthRef.current?.setEnabled(v); setAudioOn(v) }}>
-            <span>{voiceSpeakOn ? '🔊' : '🔇'}</span><span className="fy-rb-lbl">{voiceSpeakOn ? '出声' : '静音'}</span>
+          <button type="button" className={'fy-rb-btn' + (voiceSpeakOn ? ' on' : '')} title="开关语音朗读（水声氛围可在 ⌘K 单独控制）" onClick={() => setVoiceSpeakOn((v) => !v)}>
+            <span>{voiceSpeakOn ? '🔊' : '🔇'}</span><span className="fy-rb-lbl">{voiceSpeakOn ? '朗读' : '静音'}</span>
+          </button>
+          <button type="button" className={'fy-rb-btn' + (zen ? ' on' : '')} title="禅模式（快捷键 F）" onClick={() => setZen((v) => !v)}>
+            <span>{zen ? '◎' : '◯'}</span><span className="fy-rb-lbl">{zen ? '退出禅' : '禅'}</span>
           </button>
           <button type="button" className={'fy-rb-btn' + (demo ? ' is-demo' : '')} onClick={() => setDemo((v) => !v)}>
             <span>{demo ? '演示中' : '演示'}</span>
@@ -470,9 +516,14 @@ export function StageSection() {
                 <span className="fy-speech-emo">{stageEmotionLabel(activeEmotion)}</span>
                 <span>· {model.focus.label}</span>
                 {!demo ? (
-                  <button type="button" className="fy-speech-play" onClick={() => speakText(liveReply, activeEmotion)}>
-                    {speaking ? '● 播报中' : '▶ 听她说'}
-                  </button>
+                  <>
+                    <button type="button" className="fy-speech-play" onClick={() => speakText(liveReply, activeEmotion)}>
+                      {speaking ? '● 播报中' : '▶ 听她说'}
+                    </button>
+                    <button type="button" className="fy-speech-play" onClick={() => { setTraceId(storeSnap.lastRecallTrace?.id || ''); setTraceOpen(true) }}>
+                      🧠 溯源
+                    </button>
+                  </>
                 ) : null}
               </div>
               <div>{liveReply}</div>
@@ -590,6 +641,9 @@ export function StageSection() {
         onOpenMemory={() => navigateToPanel('feiyu-memory')}
       />
 
+      {!zen ? <AmbientWidget onOpenOutbox={() => setOutboxOpen(true)} onFlash={flash} /> : null}
+      <RecallTraceDrawer open={traceOpen} traceId={traceId} onClose={() => setTraceOpen(false)} />
+      <OutboxDrawer open={outboxOpen} onClose={() => setOutboxOpen(false)} onFlash={flash} />
       <ReleaseGateDialog open={gateOpen} busy={busy === 'gate'} onCancel={() => setGateOpen(false)} onConfirm={confirmGoLive} />
       <CommandPalette open={cmdOpen} items={cmdItems} onClose={() => setCmdOpen(false)} onSelect={(it) => it.run && it.run()} />
     </div>

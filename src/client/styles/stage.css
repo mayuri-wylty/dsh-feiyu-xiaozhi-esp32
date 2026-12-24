@@ -265,6 +265,16 @@
   .fy-rb-pill, .fy-rb-btn { height: 26px; padding: 0 8px; font-size: 11px; }
   .fy-seg-opt, .fy-seg-btn { height: 22px; padding: 0 7px; font-size: 11px; }
 }
+/* Zen Mode (F): hide floating chat & desk shelf so the character breathes */
+.fy-world.is-zen .fy-chat-float,
+.fy-world.is-zen .fy-desk-shelf { display: none; }
+.fy-world.is-zen .fy-sanctuary-body { justify-content: center; }
+
+/* Prevent floating chat from colliding with center thought stack on 1280px desktops */
+@container fy-world (max-width: 1180px) {
+  .fy-chat-float { width: 228px; opacity: 0.9; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fy-whale-body-anim, .fy-whale-tail-anim, .fy-whale-ahoge-anim, .fy-cot-dot, .fy-rb-beacon, .fy-voice-bars i { animation: none !important; }
 }

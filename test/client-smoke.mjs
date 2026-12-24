@@ -204,11 +204,11 @@ assert.ok(!fetchedUrls.some((u) => u.includes('/esp32/log')), '设置页不得�
 assert.ok(!esp32Text.includes('"tok"'), '不得泄漏 token 明文')
 assert.ok(!/fy-hint|fy-sw-desc|fy-sub/.test(JSON.stringify(tree)), '整页无灰字说明类')
 
-// 健康带包含 5 通道点 + 演练/真发 + 体检
+// 健康带包含 5 通道点 + 演练/审稿/真发 + 体检
 const strip = collect(tree, (n) => cls(n, 'fy-health-strip'))[0]
 assert.ok(strip, '应有统一健康带')
 assert.equal(collect(strip, (n) => cls(n, 'fy-health-ch')).length, 5, '健康带应有 5 个通道指示')
-assert.deepEqual(collect(strip, (n) => cls(n, 'fy-seg-opt')).map((n) => (n.children || []).join('')), ['演练', '真发'])
+assert.deepEqual(collect(strip, (n) => cls(n, 'fy-seg-opt')).map((n) => (n.children || []).join('')), ['演练', '审稿', '真发'])
 
 // 大肥鱼 · 世界首屏冒烟渲染
 for (const ef of effects) if (ef && typeof ef.cleanup === 'function') ef.cleanup()

@@ -11,21 +11,30 @@ export const WIZARD_PLATFORMS = [
   { key: 'esp32', label: '小智 ESP32', need: '局域网地址（可留空自动探测）' },
 ]
 
-export function WizardPanel({ open, onClose, cfg, onPlatformEnabled, onReload }) {
+export function WizardPanel({ open, onClose, cfg, doctor, onFixDoctor, onPlatformEnabled, onReload }) {
   const [step, setStep] = useState(0)
   const [plat, setPlat] = useState('bilibili')
   const [form, setForm] = useState({ sessdata: '', bili_jct: '', buvid3: '', ownerQQ: cfg?.owner?.qq || '', espHost: cfg?.esp32?.publicHost || '' })
   const [res, setRes] = useState(null)
+  const [testPassed, setTestPassed] = useState(false)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    if (open) { setStep(0); setRes(null) }
+    if (open) { setStep(0); setRes(null); setTestPassed(false) }
   }, [open])
 
   if (!open) return null
 
+  const platEntries = (doctor?.entries || []).filter((e) => {
+    const id = String(e?.id || '').toLowerCase()
+    const ch = String(e?.channel || e?.platform || '').toLowerCase()
+    return ch === plat || id.includes(plat) || (e?.severity === 'blocker' && (id.includes('config') || id.includes('llm')))
+  })
+  const platBlockers = platEntries.filter((e) => e?.severity === 'blocker')
+  const canSkipTest = plat === 'wechat' || (plat === 'esp32' && !cfg?.platforms?.esp32)
+
   const saveFields = async () => {
-    setBusy(true); setRes(null)
+    setBusy(true); setRes(null); setTestPassed(false)
     try {
       if (plat === 'bilibili' && form.sessdata.trim()) {
         await api('/cookie', { method: 'POST', body: JSON.stringify({ sessdata: form.sessdata.trim(), bili_jct: form.bili_jct.trim(), buvid3: form.buvid3.trim() }) })
@@ -45,24 +54,36 @@ export function WizardPanel({ open, onClose, cfg, onPlatformEnabled, onReload })
     try {
       if (plat === 'bilibili' || plat === 'douyin' || plat === 'qq') {
         const r = await api('/connections/check', { method: 'POST', body: JSON.stringify({ target: plat }) })
-        setRes({ ok: !!r.result?.loggedIn, text: r.result?.loggedIn ? '连接验证通过 ✓' : ('未登录：' + (r.result?.error || '请检查凭据或扫码')) })
+        const ok = !!r.result?.loggedIn
+        setTestPassed(ok)
+        setRes({ ok, text: ok ? '连接验证通过 ✓' : ('未登录：' + (r.result?.error || '请检查凭据或扫码')) })
+        return ok
       } else if (plat === 'esp32') {
         const r = await api('/esp32/status')
-        setRes({ ok: true, text: r.running ? '网关运行正常 ✓' : '开关尚未开启，可直接进入第 4 步启用后自动复测' })
+        setTestPassed(true)
+        setRes({ ok: true, text: r.running ? '网关运行正常 ✓' : '开关尚未开启，已跳过实时探测，可直接进入第 4 步启用后自动复测' })
+        return true
       } else {
-        setRes({ ok: true, text: '微信无需预填，可直接进入第 4 步启用' })
+        setTestPassed(true)
+        setRes({ ok: true, text: '微信无需预填，已跳过连接探测，可直接进入第 4 步启用' })
+        return true
       }
-    } catch (e) { setRes({ ok: false, text: '测试失败：' + ((e && e.message) || e) }) }
-    finally { setBusy(false) }
+    } catch (e) {
+      setTestPassed(false)
+      setRes({ ok: false, text: '测试失败：' + ((e && e.message) || e) })
+      return false
+    } finally { setBusy(false) }
   }
 
   const enablePlat = async () => {
-    setBusy(true)
+    setBusy(true); setRes(null)
     try {
-      await api('/platforms', { method: 'POST', body: JSON.stringify({ platform: plat, enabled: true }) })
+      await api('/platforms', { method: 'POST', body: JSON.stringify({ key: plat, on: true }) })
       onPlatformEnabled && onPlatformEnabled(plat, true)
       onReload && onReload()
-      setRes({ ok: true, text: '已启用并生效 ✓' })
+      // 启用后自动复测一次
+      const ok = await runTest()
+      setRes({ ok, text: ok ? '已启用并复测通过 ✓' : '已启用，但复测仍未就绪，请检查上方诊断项' })
     } catch (e) { setRes({ ok: false, text: '启用失败：' + ((e && e.message) || e) }) }
     finally { setBusy(false) }
   }
@@ -73,10 +94,28 @@ export function WizardPanel({ open, onClose, cfg, onPlatformEnabled, onReload })
         {WIZARD_STEPS.map((s, i) => <span key={s} className={'fy-wiz-step' + (i === step ? ' on' : '')}>{i + 1}. {s}</span>)}
       </div>
 
+      {platEntries.length > 0 ? (
+        <div className="fy-pending" style={{ marginBottom: 10 }}>
+          {platEntries.map((e) => (
+            <div key={e.id} className={'fy-doc-row-card sev-' + (e.severity || 'info')}>
+              <div>
+                <strong style={{ fontSize: 12 }}>{e.severity === 'blocker' ? '阻断 · ' : ''}{e.title}</strong>
+                {e.detail ? <div style={{ fontSize: 11.5, color: 'var(--fy-ink-2)' }}>{e.detail}</div> : null}
+              </div>
+              {e.fix && e.fix.kind === 'auto' && onFixDoctor ? (
+                <button type="button" className="fy-btn sm primary" onClick={() => onFixDoctor(e.id)}>一键修复</button>
+              ) : (
+                <span style={{ fontSize: 11, color: 'var(--fy-ink-3)' }}>需手动</span>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       {step === 0 ? (
         <div className="fy-row">
           {WIZARD_PLATFORMS.map((p) => (
-            <button key={p.key} type="button" className={'fy-btn' + (plat === p.key ? ' primary' : '')} onClick={() => setPlat(p.key)}>
+            <button key={p.key} type="button" className={'fy-btn' + (plat === p.key ? ' primary' : '')} onClick={() => { setPlat(p.key); setRes(null); setTestPassed(false) }}>
               {p.label}
             </button>
           ))}
@@ -86,8 +125,8 @@ export function WizardPanel({ open, onClose, cfg, onPlatformEnabled, onReload })
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {plat === 'bilibili' ? (
             <>
-              <Field label="SESSDATA"><input className="fy-input fy-w-md" value={form.sessdata} onChange={(e) => setForm(Object.assign({}, form, { sessdata: e.target.value }))} /></Field>
-              <Field label="bili_jct"><input className="fy-input fy-w-md" value={form.bili_jct} onChange={(e) => setForm(Object.assign({}, form, { bili_jct: e.target.value }))} /></Field>
+              <Field label="SESSDATA"><input className="fy-input fy-w-md" type="password" autoComplete="off" value={form.sessdata} onChange={(e) => setForm(Object.assign({}, form, { sessdata: e.target.value }))} /></Field>
+              <Field label="bili_jct"><input className="fy-input fy-w-md" type="password" autoComplete="off" value={form.bili_jct} onChange={(e) => setForm(Object.assign({}, form, { bili_jct: e.target.value }))} /></Field>
             </>
           ) : plat === 'qq' ? (
             <Field label="主人 QQ 号"><input className="fy-input fy-w-md" value={form.ownerQQ} onChange={(e) => setForm(Object.assign({}, form, { ownerQQ: e.target.value }))} /></Field>
@@ -98,19 +137,19 @@ export function WizardPanel({ open, onClose, cfg, onPlatformEnabled, onReload })
           )}
           <div className="fy-row">
             <button type="button" className="fy-btn" onClick={() => setStep(0)}>← 上一步</button>
-            <button type="button" className="fy-btn primary" disabled={busy} onClick={saveFields}>保存并下一步 →</button>
+            <button type="button" className="fy-btn primary" disabled={busy || platBlockers.length > 0} title={platBlockers.length > 0 ? '请先处理上方阻断项' : undefined} onClick={saveFields}>保存并下一步 →</button>
           </div>
         </div>
       ) : step === 2 ? (
         <div className="fy-row">
           <button type="button" className="fy-btn" onClick={() => setStep(1)}>← 上一步</button>
           <button type="button" className="fy-btn primary" disabled={busy} onClick={runTest}>{busy ? '测试中…' : '立即测试'}</button>
-          <button type="button" className="fy-btn" onClick={() => setStep(3)}>进入启用 →</button>
+          <button type="button" className="fy-btn" disabled={busy || platBlockers.length > 0 || (!testPassed && !canSkipTest)} title={!testPassed && !canSkipTest ? '请先完成连接测试' : undefined} onClick={() => setStep(3)}>进入启用 →</button>
         </div>
       ) : (
         <div className="fy-row">
           <button type="button" className="fy-btn" onClick={() => setStep(2)}>← 上一步</button>
-          <button type="button" className="fy-btn primary" disabled={busy} onClick={enablePlat}>{busy ? '启用中…' : '立即启用该通道'}</button>
+          <button type="button" className="fy-btn primary" disabled={busy || platBlockers.length > 0} onClick={enablePlat}>{busy ? '启用中…' : '立即启用该通道'}</button>
           <button type="button" className="fy-btn" onClick={onClose}>完成</button>
         </div>
       )}

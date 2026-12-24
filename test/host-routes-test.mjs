@@ -152,15 +152,31 @@ const EXPECTED = [
   '/dsh-feiyu/api/voice/speak',
   '/dsh-feiyu/api/voice/listen',
   '/dsh-feiyu/api/avatar/live2d',
+  // V2 演进 15 条冻结路由（M0 契约：Outbox / Presets & Config Diff / View-As & Persona Diff / Recall Trace & Handoff & Ambient）
+  '/dsh-feiyu/api/outbox',
+  '/dsh-feiyu/api/outbox/approve',
+  '/dsh-feiyu/api/outbox/reject',
+  '/dsh-feiyu/api/outbox/batch',
+  '/dsh-feiyu/api/presets',
+  '/dsh-feiyu/api/presets/preview',
+  '/dsh-feiyu/api/presets/apply',
+  '/dsh-feiyu/api/config/diff/apply',
+  '/dsh-feiyu/api/memory/simulate-view',
+  '/dsh-feiyu/api/memory/persona/history',
+  '/dsh-feiyu/api/memory/persona/diff',
+  '/dsh-feiyu/api/memory/persona/revert',
+  '/dsh-feiyu/api/world/recall-trace',
+  '/dsh-feiyu/api/handoff/trigger',
+  '/dsh-feiyu/api/esp32/ambient',
 ]
 
 const { default: plugin } = await import('../lib/index.js')
 
-test('apply：注册 43 条 exact 路由，顺序与路径逐条相等', () => {
+test('apply：注册 58 条 exact 路由，顺序与路径逐条相等', () => {
   plugin.apply(ctx)
   assert.deepEqual(registered.map((r) => r.kind), EXPECTED.map(() => 'exact'))
   assert.deepEqual(registered.map((r) => r.path), EXPECTED)
-  assert.equal(registered.length, 43)
+  assert.equal(registered.length, 58)
   for (const r of registered) {
     assert.equal(typeof r.handler, 'function', r.path + ' 缺 handler')
     byPath.set(r.path, r)

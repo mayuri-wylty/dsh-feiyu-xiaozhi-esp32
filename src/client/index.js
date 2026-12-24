@@ -2,10 +2,19 @@
 import { useEffect } from './lib/react.js'
 import { clampNum, lerpNum, moodPalette, navigateToPanel, normNum, prefersReducedMotion, setHostCtx, spotlightProps } from './lib/utils.js'
 import { resetStore } from './lib/store.js'
+import { AmbientWidget } from './ambient/AmbientWidget.jsx'
+import { ScreenShareConsent } from './ambient/ScreenShareConsent.jsx'
+import { ConfigDiffModal } from './components/ConfigDiffModal.jsx'
+import { JournalBook } from './components/JournalBook.jsx'
+import { OutboxDrawer } from './components/OutboxDrawer.jsx'
+import { PersonaDiffView } from './components/PersonaDiffView.jsx'
+import { PresetsBar } from './components/PresetsBar.jsx'
 import {
   Card, ChannelCard, DangerZone, Field, FreeBrowse, GalaxyIcon, KoiIcon,
   NumberField, ReleaseGateDialog, Segmented, SettingsPanelIcon, StatusDot, Tip, Toggle, WhaleIcon, useSave,
 } from './components/Primitives.jsx'
+import { PrivacyAudit } from './components/PrivacyAudit.jsx'
+import { RecallTraceDrawer } from './components/RecallTraceDrawer.jsx'
 import { StageSection } from './stage/StagePage.jsx'
 import { WhalePlushRig, whalePlushSpec } from './stage/WhalePlushRig.jsx'
 import { createSanctuaryEngine } from './stage/AmbientCanvas.js'
@@ -24,9 +33,10 @@ import baseCss from './styles/base.css'
 import stageCss from './styles/stage.css'
 import memoryCss from './styles/memory.css'
 import settingsCss from './styles/settings.css'
+import v2Css from './styles/v2.css'
 
 const STYLE_ID = 'dsh-feiyu-styles-v2'
-const ALL_CSS = tokensCss + '\n' + baseCss + '\n' + stageCss + '\n' + memoryCss + '\n' + settingsCss
+const ALL_CSS = tokensCss + '\n' + baseCss + '\n' + stageCss + '\n' + memoryCss + '\n' + settingsCss + '\n' + v2Css
 
 function useStyles() {
   useEffect(() => {
@@ -160,4 +170,13 @@ export const __test = {
   galCreateSim,
   galStepSim,
   galSelectLabels,
+  PresetsBar,
+  ConfigDiffModal,
+  OutboxDrawer,
+  JournalBook,
+  PrivacyAudit,
+  PersonaDiffView,
+  RecallTraceDrawer,
+  AmbientWidget,
+  ScreenShareConsent,
 }

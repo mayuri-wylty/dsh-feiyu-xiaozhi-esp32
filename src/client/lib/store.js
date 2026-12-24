@@ -24,6 +24,11 @@ const initialState = () => ({
   settingsAt: 0,
   // 跨屏意图（从记忆星海点“拉去世界聊”）
   pendingChatPrompt: '',
+  // V2 SSE v3 实时状态（Outbox / Handoff / RecallTrace / AmbientTotem）
+  outboxPendingCount: 0,
+  lastHandoff: null,
+  lastRecallTrace: null,
+  ambientFrame: null,
 })
 
 let state = initialState()
@@ -78,9 +83,8 @@ function stopSseImmediate() {
   }
 }
 
-function applyCoreMerge(delta) {
-  if (!delta || typeof delta !== 'object') return
-  const cur = state.worldCore || {}
+function mergeDelta(base, delta) {
+  const cur = base || {}
   const next = Object.assign({}, cur)
   if (delta.at) next.at = delta.at
   if (delta.mood) next.mood = Object.assign({}, cur.mood || {}, delta.mood)
@@ -90,11 +94,19 @@ function applyCoreMerge(delta) {
   if (delta.clock) next.clock = delta.clock
   if (delta.focus) next.focus = delta.focus
   if (delta.stats) next.stats = Object.assign({}, cur.stats || {}, delta.stats)
-  patchStore({
-    worldCore: next,
+  return next
+}
+
+function applyCoreMerge(delta) {
+  if (!delta || typeof delta !== 'object') return
+  const nextCore = mergeDelta(state.worldCore, delta)
+  const patch = {
+    worldCore: nextCore,
     worldAt: Date.now(),
     voiceState: delta.voiceState || state.voiceState,
-  })
+  }
+  if (state.worldFull) patch.worldFull = mergeDelta(state.worldFull, delta)
+  patchStore(patch)
 }
 
 function connectSse() {
@@ -141,16 +153,39 @@ function connectSse() {
         const eid = d && d.event && d.event.id ? String(d.event.id) : ''
         if (eid && eid === state.lastEventId) return
         applyCoreMerge(d)
-        const nextFeed = state.worldCore && Array.isArray(state.worldCore.activityFeed)
-          ? [d.event].filter(Boolean).concat(state.worldCore.activityFeed).slice(0, 14)
-          : [d.event].filter(Boolean)
+        const baseFeed = (state.worldFull && Array.isArray(state.worldFull.activityFeed) && state.worldFull.activityFeed)
+          || (state.worldCore && Array.isArray(state.worldCore.activityFeed) && state.worldCore.activityFeed)
+          || []
+        const nextFeed = [d.event].filter(Boolean).concat(baseFeed).slice(0, 14)
         patchStore((s) => ({
           lastEventId: eid || s.lastEventId,
           thinkingStream: '',
           replyStream: '',
           worldCore: s.worldCore ? Object.assign({}, s.worldCore, { activityFeed: nextFeed }) : s.worldCore,
+          worldFull: s.worldFull ? Object.assign({}, s.worldFull, { activityFeed: nextFeed }) : s.worldFull,
         }))
       } catch {}
+    })
+    es.addEventListener('outbox:updated', (ev) => {
+      try {
+        const d = JSON.parse(ev.data)
+        if (d && typeof d.pendingCount === 'number') patchStore({ outboxPendingCount: d.pendingCount })
+      } catch {}
+    })
+    es.addEventListener('handoff:offer', (ev) => {
+      try { patchStore({ lastHandoff: JSON.parse(ev.data) }) } catch {}
+    })
+    es.addEventListener('handoff:accepted', (ev) => {
+      try {
+        const d = JSON.parse(ev.data)
+        patchStore((s) => ({ lastHandoff: Object.assign({}, s.lastHandoff || {}, d) }))
+      } catch {}
+    })
+    es.addEventListener('recall:trace', (ev) => {
+      try { patchStore({ lastRecallTrace: JSON.parse(ev.data) }) } catch {}
+    })
+    es.addEventListener('ambient:state', (ev) => {
+      try { patchStore({ ambientFrame: JSON.parse(ev.data) }) } catch {}
     })
     es.onerror = () => {
       if (sse !== es) return

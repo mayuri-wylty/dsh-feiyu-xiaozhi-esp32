@@ -29,11 +29,11 @@ export function BiliCard({ draft, setDraft, save, enabled, busy, onToggle, conn,
           </div>
         </div>
       ) : null}
-      <Field label="分享 (@ 你)">
+      <Field label="分享 (@ 你)" tip="看到高分视频时转发并 @ 主人，受下方最低分与每日上限限制">
         <Toggle on={draft.shareOn} name="shareOn" label="B站分享" onChange={(v) => { setK('shareOn', v); save({ share: { enabled: v } }, '分享开关已保存') }} />
       </Field>
-      <NumberField label="最低分" suffix="分" value={draft.shareMinScore} onChange={(v) => setK('shareMinScore', v)} onCommit={(n) => save({ share: { minScore: n } }, '最低分已保存')} />
-      <NumberField label="每天分享上限" suffix="次/天" value={draft.shareDaily} onChange={(v) => setK('shareDaily', v)} onCommit={(n) => save({ quota: { shareDaily: n } }, '分享上限已保存')} />
+      <NumberField label="最低分" suffix="分" tip="内容综合评分阈值（满分 20 分），达到该分值才会分享给主人" value={draft.shareMinScore} onChange={(v) => setK('shareMinScore', v)} onCommit={(n) => save({ share: { minScore: n } }, '最低分已保存')} />
+      <NumberField label="每天分享上限" suffix="次/天" tip="每天最多向主人分享的条数，防止刷屏" value={draft.shareDaily} onChange={(v) => setK('shareDaily', v)} onCommit={(n) => save({ quota: { shareDaily: n } }, '分享上限已保存')} />
       <FreeBrowse
         label="自由刷"
         enabled={draft.biliFreeRoam}
@@ -43,14 +43,14 @@ export function BiliCard({ draft, setDraft, save, enabled, busy, onToggle, conn,
         onChange={(k, v) => setK({ enabled: 'biliFreeRoam', unlimited: 'biliUnlimited', maxVideos: 'biliMaxVideos', maxMinutes: 'biliMaxMinutes' }[k], v)}
         onSave={(p) => save({ bilibili: { freeRoam: p } }, 'B站自由刷已保存')}
       />
-      <DangerZone title="活人感 · 写通道（弹幕/动态/点赞/投币）" active={draft.dykDanmaku || draft.dykDyn || draft.dykLike || draft.dykCoin || draft.dykImg || draft.dykReplies}>
+      <DangerZone title="活人感 · 写通道（弹幕/动态/点赞/投币）" active={draft.dykDanmaku || draft.dykDyn || draft.dykLike || draft.dykCoin || draft.dykImg || draft.dykReplies || draft.dykFish || draft.dykFollow}>
         <Field label="弹幕"><Toggle on={draft.dykDanmaku} name="dykDanmaku" onChange={(v) => { setK('dykDanmaku', v); save({ bilibili: { danmaku: { enabled: v } } }) }} /></Field>
         <Field label="动态"><Toggle on={draft.dykDyn} name="dykDyn" onChange={(v) => { setK('dykDyn', v); save({ bilibili: { dynamic: { enabled: v } } }) }} /></Field>
         <Field label="点赞"><Toggle on={draft.dykLike} name="dykLike" onChange={(v) => { setK('dykLike', v); save({ bilibili: { react: { like: v } } }) }} /></Field>
-        <Field label="投币"><Toggle danger on={draft.dykCoin} name="dykCoin" onChange={(v) => { setK('dykCoin', v); save({ bilibili: { react: { coin: v } } }) }} /></Field>
+        <Field label="投币" tip="会真实消耗账号硬币"><Toggle danger on={draft.dykCoin} name="dykCoin" onChange={(v) => { setK('dykCoin', v); save({ bilibili: { react: { coin: v } } }) }} /></Field>
         <Field label="图片评论"><Toggle on={draft.dykImg} name="dykImg" onChange={(v) => { setK('dykImg', v); save({ bilibili: { imageComment: { enabled: v } } }) }} /></Field>
         <Field label="回评论"><Toggle on={draft.dykReplies} name="dykReplies" onChange={(v) => { setK('dykReplies', v); save({ bilibili: { replies: { enabled: v } } }) }} /></Field>
-        <Field label="鱼圈社交"><Toggle on={draft.dykFish} name="dykFish" onChange={(v) => { setK('dykFish', v); save({ bilibili: { fishCircle: { enabled: v } } }) }} /></Field>
+        <Field label="鱼圈社交" tip="允许在 B 站同好动态与评论区进行低频互动"><Toggle on={draft.dykFish} name="dykFish" onChange={(v) => { setK('dykFish', v); save({ bilibili: { fishCircle: { enabled: v } } }) }} /></Field>
         <Field label="关注 UP"><Toggle on={draft.dykFollow} name="dykFollow" onChange={(v) => { setK('dykFollow', v); save({ bilibili: { follow: { enabled: v } } }) }} /></Field>
       </DangerZone>
     </ChannelCard>
@@ -77,10 +77,8 @@ export function DouyinCard({ draft, setDraft, save, enabled, busy, onToggle, con
         <span style={{ fontSize: 12.5, color: 'var(--fy-ink-2)' }}>{conn?.summary || '未检测'}</span>
         <button type="button" className="fy-btn sm" disabled={cx.busy === 'check:douyin'} onClick={() => cx.check('douyin')}>重新检测</button>
       </Field>
-      <Field label="静默模式"><Toggle on={draft.douyinSilent} name="douyinSilent" onChange={(v) => { setK('douyinSilent', v); save({ douyin: { watch: { silent: v } } }) }} /></Field>
-      <Field label="分享给主人"><Toggle on={draft.douyinShare} name="douyinShare" onChange={(v) => { setK('douyinShare', v); save({ douyin: { shareToOwner: v } }) }} /></Field>
-      <Field label="自主评论"><Toggle on={draft.douyinAutoComment} name="douyinAutoComment" onChange={(v) => { setK('douyinAutoComment', v); save({ douyin: { autoComment: v } }) }} /></Field>
-      <Field label="私信陪聊"><Toggle on={draft.douyinDm} name="douyinDm" onChange={(v) => { setK('douyinDm', v); save({ douyin: { dm: { enabled: v } } }) }} /></Field>
+      <Field label="静默模式" tip="开启后仅浏览记录，不发出评论或点赞；切回全局「演练」时会自动同步开启"><Toggle on={draft.douyinSilent} name="douyinSilent" onChange={(v) => { setK('douyinSilent', v); save({ douyin: { watch: { silent: v } } }) }} /></Field>
+      <Field label="分享给主人" tip="通过抖音私信将优质视频分享给上方填写的抖音昵称"><Toggle on={draft.douyinShare} name="douyinShare" onChange={(v) => { setK('douyinShare', v); save({ douyin: { shareToOwner: v } }) }} /></Field>
       <NumberField label="每次条数" suffix="条/轮" value={draft.douyinCount} onChange={(v) => setK('douyinCount', v)} onCommit={(n) => save({ douyin: { maxPerRun: n } })} />
       <FreeBrowse
         label="自由刷"
@@ -91,8 +89,10 @@ export function DouyinCard({ draft, setDraft, save, enabled, busy, onToggle, con
         onChange={(k, v) => setK({ enabled: 'douyinFreeRoam', unlimited: 'douyinUnlimited', maxVideos: 'douyinMaxVideos', maxMinutes: 'douyinMaxMinutes' }[k], v)}
         onSave={(p) => save({ douyin: { freeRoam: p } }, '抖音自由刷已保存')}
       />
-      <DangerZone title="风控项（评论 @ 通知）" active={draft.douyinAt}>
-        <Field label="评论 @ 通知"><Toggle danger on={draft.douyinAt} name="douyinAt" onChange={(v) => { setK('douyinAt', v); save({ douyin: { atMention: v } }) }} /></Field>
+      <DangerZone title="写通道与风控项（自主评论 / 私信 / @ 通知）" active={draft.douyinAutoComment || draft.douyinDm || draft.douyinAt}>
+        <Field label="自主评论" tip="在观看的视频下真实发布评论，受账号风控限制"><Toggle on={draft.douyinAutoComment} name="douyinAutoComment" onChange={(v) => { setK('douyinAutoComment', v); save({ douyin: { autoComment: v } }) }} /></Field>
+        <Field label="私信陪聊" tip="自动回复抖音私信消息"><Toggle on={draft.douyinDm} name="douyinDm" onChange={(v) => { setK('douyinDm', v); save({ douyin: { dm: { enabled: v } } }) }} /></Field>
+        <Field label="评论 @ 通知" tip="高风控：评论时 @ 主人账号，易触发新号限流"><Toggle danger on={draft.douyinAt} name="douyinAt" onChange={(v) => { setK('douyinAt', v); save({ douyin: { atMention: v } }) }} /></Field>
       </DangerZone>
     </ChannelCard>
   )
@@ -119,9 +119,9 @@ export function QqCard({ draft, setDraft, save, enabled, busy, onToggle, conn, c
       {cx.qr && cx.qr.exists && cx.qr.dataUrl ? (
         <div className="fy-row"><img src={cx.qr.dataUrl} alt="NapCat 二维码" style={{ width: 150, height: 150, borderRadius: 10, background: '#fff' }} /></div>
       ) : null}
-      <Field label="主动搭话"><Toggle on={draft.qqProactive} name="qqProactive" onChange={(v) => { setK('qqProactive', v); save({ qq: { proactive: { enabled: v } } }) }} /></Field>
+      <Field label="主动搭话" tip="安静超过最小间隔后主动联系主人，遵守宁可沉默不刷屏原则"><Toggle on={draft.qqProactive} name="qqProactive" onChange={(v) => { setK('qqProactive', v); save({ qq: { proactive: { enabled: v } } }) }} /></Field>
       <NumberField label="每日上限" suffix="条/天" value={draft.qqProactiveMax} onChange={(v) => setK('qqProactiveMax', v)} onCommit={(n) => save({ qq: { proactive: { dailyMax: n } } })} />
-      <NumberField label="最小间隔" suffix="分钟" value={draft.qqProactiveGap} onChange={(v) => setK('qqProactiveGap', v)} onCommit={(n) => save({ qq: { proactive: { minGapMin: n } } })} />
+      <NumberField label="最小间隔" suffix="分钟" tip="两次主动搭话之间至少间隔的分钟数" value={draft.qqProactiveGap} onChange={(v) => setK('qqProactiveGap', v)} onCommit={(n) => save({ qq: { proactive: { minGapMin: n } } })} />
     </ChannelCard>
   )
 }
@@ -140,16 +140,16 @@ export function WechatCard({ draft, setDraft, save, enabled, busy, onToggle, con
       actions={<button type="button" className="fy-btn sm" onClick={onRestart}>重启微信</button>}
     >
       <Field label="状态"><span style={{ fontSize: 12.5, color: 'var(--fy-ink-2)' }}>{conn?.summary || '未检测'}</span></Field>
-      <Field label="节奏档位">
+      <Field label="节奏档位" tip="控制模拟人类打字与停顿的回复节奏；「秒回」风控较高。修改后需点右上角「重启微信」生效">
         <Segmented
           options={[{ value: 'very_slow', label: '很慢' }, { value: 'steady', label: '稳' }, { value: 'fast', label: '快' }, { value: 'off', label: '秒回', danger: true }]}
           value={draft.wxRhythm}
           onChange={(v) => { setK('wxRhythm', v); save({ wechat: { rhythm: v } }, '节奏已保存（重启微信生效）') }}
         />
       </Field>
-      <NumberField label="合并窗口" suffix="秒" value={draft.wxMerge} onChange={(v) => setK('wxMerge', v)} onCommit={(n) => save({ wechat: { merge_window_sec: n } })} />
-      <NumberField label="上下文条数" suffix="条" value={draft.wxContext} onChange={(v) => setK('wxContext', v)} onCommit={(n) => save({ wechat: { context_n: n } })} />
-      <Field label="自己判断该不该接"><Toggle on={draft.wxSkip} name="wxSkip" onChange={(v) => { setK('wxSkip', v); save({ wechat: { smart_skip: v } }) }} /></Field>
+      <NumberField label="合并窗口" suffix="秒" tip="同一联系人连续发多条消息时，等待多少秒合并成一条再回复" value={draft.wxMerge} onChange={(v) => setK('wxMerge', v)} onCommit={(n) => save({ wechat: { merge_window_sec: n } })} />
+      <NumberField label="上下文条数" suffix="条" tip="每次生成微信回复时携带的最近对话条数（按联系人严格隔离）" value={draft.wxContext} onChange={(v) => setK('wxContext', v)} onCommit={(n) => save({ wechat: { context_n: n } })} />
+      <Field label="自己判断该不该接" tip="开启后遇到无需回复的寒暄或结束语会自动保持沉默"><Toggle on={draft.wxSkip} name="wxSkip" onChange={(v) => { setK('wxSkip', v); save({ wechat: { smart_skip: v } }) }} /></Field>
     </ChannelCard>
   )
 }

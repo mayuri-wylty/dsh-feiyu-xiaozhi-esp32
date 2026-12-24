@@ -74,8 +74,18 @@
 .fy-esp32-sec { font-size: 12.5px; font-weight: 700; color: var(--fy-accent); }
 
 /* 24h Schedule Rail */
-.fy-sched-rail { position: relative; height: 28px; border-radius: 999px; background: var(--fy-surface-well); border: 1px solid var(--fy-border-subtle); margin: 8px 0; overflow: hidden; }
+.fy-sched-rail { position: relative; height: 28px; border-radius: 999px; background: var(--fy-surface-well); border: 1px solid var(--fy-border-subtle); margin: 8px 0; overflow: hidden; cursor: ew-resize; }
+.fy-sched-rail:focus-visible { outline: 2px solid var(--fy-accent); outline-offset: 2px; }
 .fy-sched-bar { position: absolute; top: 3px; bottom: 3px; border-radius: 999px; background: linear-gradient(90deg, var(--fy-accent), var(--fy-accent-2)); opacity: 0.82; }
+.fy-sched-wake {
+  position: absolute; top: 50%; width: 7px; height: 7px; border-radius: 2px;
+  background: #ffffff; border: 1.5px solid var(--fy-accent); transform: translate(-50%, -50%) rotate(45deg);
+  pointer-events: none;
+}
+.fy-dirty-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--fy-warn); box-shadow: 0 0 0 3px var(--fy-warn-glow);
+}
 
 /* Wizard */
 .fy-wiz-steps { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }

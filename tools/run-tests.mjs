@@ -24,6 +24,7 @@ const TESTS = [
   'client-general.mjs',
   'client-qq-wechat.mjs',
   'client-bili-douyin.mjs',
+  'dag-ux-fixes-test.mjs',
   'stickers-test.mjs',
   'memory-test.mjs',
   'memory-recall-test.mjs',
@@ -147,6 +148,12 @@ const TESTS = [
   'world-routes-test.mjs',
   // 全栈升维路由（settings/bootstrap、world?view=core、voice/speak & listen、avatar/live2d 安全桥）
   'next-routes-test.mjs',
+  // V2 演进核心测试套件（M1-M15）
+  'v2-outbox-test.mjs',
+  'v2-presets-diff-test.mjs',
+  'v2-memory-privacy-test.mjs',
+  'v2-handoff-ambient-test.mjs',
+  'client-v2-test.mjs',
 ]
 
 const filter = process.argv[2] || ''

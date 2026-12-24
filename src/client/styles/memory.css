@@ -59,6 +59,14 @@
 /* Self & Alarms View */
 .fy-sa { height: 100%; overflow-y: auto; padding: 14px 18px 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; align-content: start; }
 .fy-sa-alarm-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--fy-surface-well); font-size: 12.5px; }
+.fy-scope-tag {
+  display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 600; background: var(--fy-surface-well); color: var(--fy-ink-2);
+  border: 1px solid var(--fy-border-subtle);
+}
+.fy-scope-tag.is-owner { color: var(--fy-accent); border-color: color-mix(in srgb, var(--fy-accent) 32%, transparent); background: color-mix(in srgb, var(--fy-accent) 10%, transparent); }
+.fy-scope-tag.is-wechat { color: var(--fy-ok); border-color: color-mix(in srgb, var(--fy-ok) 32%, transparent); background: color-mix(in srgb, var(--fy-ok) 10%, transparent); }
+.fy-scope-tag.is-public { color: var(--fy-warn); border-color: color-mix(in srgb, var(--fy-warn) 32%, transparent); background: color-mix(in srgb, var(--fy-warn) 10%, transparent); }
 
 @container fy-mem (max-width: 780px) {
   .fy-mu-insp { position: absolute; inset: auto 0 0 0; height: 60%; border-left: 0; border-top: 1px solid var(--fy-border-strong); border-radius: 16px 16px 0 0; }

@@ -202,6 +202,7 @@ export function Esp32Card({ enabled, busy, onToggle, initialEsp32, cfg, save, fl
   const [selfcheck, setSelfcheck] = useState(null)
   const [checking, setChecking] = useState(false)
   const [pushing, setPushing] = useState(false)
+  const [rotating, setRotating] = useState(false)
   const [showOps, setShowOps] = useState(false)
   const [wlInput, setWlInput] = useState('')
 
@@ -237,6 +238,16 @@ export function Esp32Card({ enabled, busy, onToggle, initialEsp32, cfg, save, fl
       flash && flash(r.ok ? '已推送形象包，设备正在重启应用' : (r.error || '推送失败'), !r.ok)
     } catch (e) { flash && flash('推送失败：' + ((e && e.message) || e), true) }
     finally { setPushing(false) }
+  }
+
+  const rotateToken = async () => {
+    setRotating(true)
+    try {
+      const r = await api('/esp32/token', { method: 'POST' })
+      await reloadAll()
+      flash && flash(r.nextStep || '令牌已轮换，请给设备断电重启', !r.ok)
+    } catch (e) { flash && flash('轮换失败：' + ((e && e.message) || e), true) }
+    finally { setRotating(false) }
   }
 
   const whitelist = Array.isArray(cfg?.esp32?.allowDevices) ? cfg.esp32.allowDevices : []
@@ -279,6 +290,14 @@ export function Esp32Card({ enabled, busy, onToggle, initialEsp32, cfg, save, fl
         <span style={{ fontSize: 12, color: 'var(--fy-ink-2)', marginLeft: 6 }}>在线设备：{devices.length} 台</span>
       </Field>
       <Field label="生效语音管线"><span className="fy-mono">{pd.text}</span></Field>
+      {st?.pendingDeviceReboot ? (
+        <div className="fy-doc-row-card sev-warn" role="status">
+          <div>
+            <strong style={{ fontSize: 12 }}>待设备断电重启</strong>
+            <div style={{ fontSize: 11.5, color: 'var(--fy-ink-2)' }}>网关令牌已轮换，ESP32 仅在开机 OTA 时拉取新令牌；请给设备重新上电，设备上线后此提示自动消除。</div>
+          </div>
+        </div>
+      ) : null}
       {pd.warn ? <div className="fy-notice err">{pd.warn}</div> : null}
       {st?.lastError ? <div className="fy-notice err">最近错误：{st.lastError}</div> : null}
 
@@ -305,10 +324,14 @@ export function Esp32Card({ enabled, busy, onToggle, initialEsp32, cfg, save, fl
       {showOps ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {st?.otaUrl ? (
-            <Field label="OTA 地址">
+            <Field label="OTA 地址" tip="服务地址为固件编译期常量，更换局域网 IP 或端口需重新烧录固件">
               <span className="fy-mono">{st.otaUrl}</span>
             </Field>
           ) : null}
+          <Field label="接入令牌" tip="轮换后网关自动重启，但设备必须断电重启才能拉取新令牌">
+            <span style={{ fontSize: 12, color: 'var(--fy-ink-2)' }}>{st?.tokenSet ? '已配置（不回显）' : '未配置'}</span>
+            <button type="button" className="fy-btn sm" disabled={rotating} onClick={rotateToken}>{rotating ? '轮换中…' : '轮换 Token'}</button>
+          </Field>
           <Field label="设备白名单">
             {whitelist.map((d) => (
               <span key={d} className="fy-btn sm">{d} <b onClick={() => removeWhitelist(d)} style={{ cursor: 'pointer' }}>×</b></span>

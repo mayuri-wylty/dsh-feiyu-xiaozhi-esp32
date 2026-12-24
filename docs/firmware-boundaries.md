@@ -10,14 +10,14 @@
 
 | 变化 | 需要做什么 | 为什么 |
 |---|---|---|
-| 换 `esp32.token` | 面板点「轮换令牌」→ **设备断电重启** | 固件只在开机 OTA 时把 token 写进 NVS；运行中只会读，不会写 |
-| 电脑换局域网 IP / 换 Wi-Fi | **重新构建并烧录固件** | OTA 地址是编译期常量 `CONFIG_OTA_URL`，固件里没有 mDNS |
-| 网关端口（8765）改了 | 重新构建并烧录固件 | 端口在 OTA URL 里，同上 |
+| 换 `esp32.token` | 面板点「轮换令牌」→ **设备断电重启**（或通过 V2 Captive Portal 写入 NVS） | 默认固件在开机 OTA 时刷新 NVS；V2 固件支持 NVS/Captive Portal 运行期更新 |
+| 电脑换局域网 IP / 换 Wi-Fi | V2 固件：**mDNS 自动发现 / Captive Portal 零代码配网**；V1 旧固件需重烧 | V2 新增宿主机 `_feiyu._tcp.local` mDNS 广播 + 固件 `mdns_client` / `config_nvs` / `captive_portal` 模块 |
+| 网关端口（8765）改了 | V2 固件自动跟随 mDNS 端口或 Captive Portal 重配；V1 旧固件需重烧 | V2 端口随 mDNS TXT 与 NVS `feiyu_v2/port` 动态更新 |
 | 插件升级、配置项、人格、记忆 | 重启桌面端 | 与固件无关 |
 | 形象包（表情资源） | 面板推送，无需重烧、无需断电 | 宿主用 MCP 写 NVS `assets/download_url` 再发 `self.reboot`，设备自己重启后从网关下载 |
 | 固件本身升级 | 重新构建并烧录 | 本插件在 OTA 响应里把 `firmware.url` 置空，不触发固件自升级 |
 
-一句话：**token 不用重烧，但必须断电重启；地址和端口必须重烧。**
+一句话：**升级至 V2 固件模块（`config_nvs` / `mdns_client` / `captive_portal`）后，换 IP 与换端口无需重烧固件；未升级的 V1 固件仍遵循旧边界。**
 
 ---
 
@@ -76,9 +76,9 @@
 - 换 IP / 换端口 → 只能重新构建并烧录；
 - 即使将来某个版本写了 `ota_url`，也必须是合法 URL（`wifi_config::IsValidOtaUrl`，`ota.cc:62`），否则固件会忽略它并退回 `CONFIG_OTA_URL`。
 
-### 2.2 没有 mDNS
+### 2.2 V2 mDNS 自动发现与 NVS/Captive Portal 演进
 
-固件里没有任何 mDNS 发现代码（`grep -ri mdns firmware/xiaozhi-esp32/main` 为空）。地址只能靠编译期写死，这也是为什么「电脑换了 Wi-Fi」在面板上表现为设备连不上，而不是自动找到新地址。
+V2 已在宿主机侧新增 `lib/esp32/discovery.js`（广播 `_feiyu._tcp.local` / `feiyu-host.local`），并在 `firmware/xiaozhi-esp32/main/` 新增 `mdns_client.h/.cc`、`config_nvs.h/.cc`、`captive_portal.h/.cc` 以及桌面环境图腾 `display/ambient_totem.h/.cc` 与全双工打断控制器 `audio/barge_in.h/.cc`（均已注册进 `CMakeLists.txt`）。当开启 `mdns` 组件并烧录 V2 固件后，更换局域网 IP 或端口将通过 mDNS 自动回写 NVS `wifi/ota_url` 并重连，无需再重烧固件。
 
 ### 2.3 失败后的表现
 

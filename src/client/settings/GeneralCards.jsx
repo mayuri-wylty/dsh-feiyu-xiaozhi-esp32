@@ -10,7 +10,7 @@ export const EXP_ITEMS = [
   { key: 'evoOn', label: '人格进化', risk: '定期复盘并改写「角色设定」中的自我迭代部分。改前自动存快照，但人设会随时间漂移。' },
 ]
 
-export function GeneralCards({ draft, setDraft, cfg, voices = [], persona, setPersona, save, savePersona, flash }) {
+export function GeneralCards({ draft, setDraft, cfg, voices = [], persona, personaDirty = false, setPersona, save, savePersona, flash }) {
   const { commitProps } = useSave({ save })
   const [previewing, setPreviewing] = useState(false)
   const playerRef = useRef(null)
@@ -80,17 +80,42 @@ export function GeneralCards({ draft, setDraft, cfg, voices = [], persona, setPe
           <button type="button" className="fy-btn sm" onClick={sendQqPreview}>发到 QQ 试听</button>
         </Field>
         <Field label="语音概率" suffix={Math.round((Number(draft.voiceChance) || 0) * 100) + '%'}>
-          <input type="range" min="0" max="1" step="0.05" value={draft.voiceChance} onChange={(e) => setK('voiceChance', Number(e.target.value))} onMouseUp={() => save({ qq: { voice_chance: Number(draft.voiceChance) } }, '语音概率已保存')} />
+          <input
+            type="range" min="0" max="1" step="0.05" value={draft.voiceChance}
+            onChange={(e) => setK('voiceChance', Number(e.target.value))}
+            onMouseUp={() => save({ qq: { voice_chance: Number(draft.voiceChance) } }, '语音概率已保存')}
+            onPointerUp={(e) => { const n = Number(e?.currentTarget?.value ?? e?.target?.value); save({ qq: { voice_chance: Number.isFinite(n) ? n : Number(draft.voiceChance) } }, '语音概率已保存') }}
+            onKeyUp={(e) => { const n = Number(e?.currentTarget?.value ?? e?.target?.value); save({ qq: { voice_chance: Number.isFinite(n) ? n : Number(draft.voiceChance) } }, '语音概率已保存') }}
+            onBlur={(e) => { const n = Number(e?.currentTarget?.value ?? e?.target?.value); save({ qq: { voice_chance: Number.isFinite(n) ? n : Number(draft.voiceChance) } }, '语音概率已保存') }}
+          />
         </Field>
         <Field label="表情包概率" suffix={Math.round((Number(draft.stickerChance) || 0) * 100) + '%'}>
-          <input type="range" min="0" max="1" step="0.05" value={draft.stickerChance} onChange={(e) => setK('stickerChance', Number(e.target.value))} onMouseUp={() => save({ qq: { stickerChance: Number(draft.stickerChance) } }, '表情包概率已保存')} />
+          <input
+            type="range" min="0" max="1" step="0.05" value={draft.stickerChance}
+            onChange={(e) => setK('stickerChance', Number(e.target.value))}
+            onMouseUp={() => save({ qq: { stickerChance: Number(draft.stickerChance) } }, '表情包概率已保存')}
+            onPointerUp={(e) => { const n = Number(e?.currentTarget?.value ?? e?.target?.value); save({ qq: { stickerChance: Number.isFinite(n) ? n : Number(draft.stickerChance) } }, '表情包概率已保存') }}
+            onKeyUp={(e) => { const n = Number(e?.currentTarget?.value ?? e?.target?.value); save({ qq: { stickerChance: Number.isFinite(n) ? n : Number(draft.stickerChance) } }, '表情包概率已保存') }}
+            onBlur={(e) => { const n = Number(e?.currentTarget?.value ?? e?.target?.value); save({ qq: { stickerChance: Number.isFinite(n) ? n : Number(draft.stickerChance) } }, '表情包概率已保存') }}
+          />
         </Field>
         <Field label="AI 现场绘表情"><Toggle on={draft.aiSticker} name="aiSticker" onChange={(v) => { setK('aiSticker', v); save({ imageGen: { enabled: v } }, 'AI 表情已保存') }} /></Field>
       </Card>
 
-      <Card id="fy-card-persona" title="角色设定（persona.md）" group="core" bento="full" right={<button type="button" className="fy-btn sm primary" onClick={savePersona}>保存角色设定</button>}>
+      <Card
+        id="fy-card-persona"
+        title="角色设定（persona.md）"
+        group="core"
+        bento="full"
+        right={
+          <div className="fy-row" style={{ gap: 6 }}>
+            {personaDirty ? <span className="fy-dirty-dot" title="有未保存的改动" aria-label="有未保存的改动" /> : null}
+            <button type="button" className="fy-btn sm primary" onClick={savePersona}>保存角色设定</button>
+          </div>
+        }
+      >
         <textarea className="fy-textarea" value={persona} onChange={(e) => setPersona(e.target.value)} />
-        <div style={{ fontSize: 11.5, color: 'var(--fy-ink-3)' }}>{persona.length} 字 · {persona ? persona.split('\n').length : 0} 行</div>
+        <div style={{ fontSize: 11.5, color: 'var(--fy-ink-3)' }}>{persona.length} 字 · {persona ? persona.split('\n').length : 0} 行{personaDirty ? ' · 未保存' : ''}</div>
       </Card>
     </>
   )
@@ -98,15 +123,29 @@ export function GeneralCards({ draft, setDraft, cfg, voices = [], persona, setPe
 
 export function FreedomZone({ draft, setDraft, save }) {
   const setK = (k, v) => setDraft(Object.assign({}, draft, { [k]: v }))
-  const parseH = (t) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '')); return m ? (Number(m[1]) + Number(m[2]) / 60) : 20 }
+  const parseH = (t) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '')); return m ? Math.max(0, Math.min(24, Number(m[1]) + Number(m[2]) / 60)) : 20 }
+  const fmtH = (h) => {
+    const total = Math.round(((h % 24) + 24) % 24 * 2) * 30
+    const hh = Math.floor(total / 60)
+    const mm = total % 60
+    return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm
+  }
   const sH = parseH(draft.nightStart)
   const eH = parseH(draft.nightEnd)
-  const leftPct = (sH / 24) * 100
-  const widthPct = eH > sH ? ((eH - sH) / 24) * 100 : ((24 - sH) / 24) * 100
+  const overnight = eH < sH
+  const spanH = overnight ? (24 - sH + eH) : Math.max(0.5, eH - sH)
+  const wakes = Math.max(1, Math.min(12, Number(draft.nightWakes) || 1))
+  const wakePcts = Array.from({ length: wakes }, (_, i) => (((sH + (spanH * (i + 0.5)) / wakes) % 24) / 24) * 100)
 
   const applyPreset = (start, end) => {
     setDraft(Object.assign({}, draft, { nightStart: start, nightEnd: end }))
     save({ night: { windows: [{ start, end, wakes: Number(draft.nightWakes) || 1 }] } }, '作息窗口已保存')
+  }
+
+  const stepWindow = (deltaH) => {
+    const nextS = fmtH(sH + deltaH)
+    const nextE = eH === 24 && deltaH === 0 ? '24:00' : fmtH(eH + deltaH)
+    applyPreset(nextS, nextE)
   }
 
   return (
@@ -117,8 +156,28 @@ export function FreedomZone({ draft, setDraft, save }) {
         </DangerZone>
       </Card>
       <Card id="fy-card-schedule" title="24 小时作息轨" group="freedom" bento="full">
-        <div className="fy-sched-rail" aria-label="24 小时作息窗口">
-          <div className="fy-sched-bar" style={{ left: leftPct + '%', width: Math.max(4, widthPct) + '%' }} />
+        <div
+          className="fy-sched-rail"
+          role="slider"
+          tabIndex={0}
+          aria-label="24 小时作息窗口（左右方向键每次平移 30 分钟）"
+          aria-valuemin={0}
+          aria-valuemax={24}
+          aria-valuenow={Math.round(sH)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight') { e.preventDefault?.(); stepWindow(0.5) }
+            else if (e.key === 'ArrowLeft') { e.preventDefault?.(); stepWindow(-0.5) }
+          }}
+        >
+          {overnight ? (
+            <>
+              <div className="fy-sched-bar" data-segment="first" style={{ left: ((sH / 24) * 100) + '%', width: Math.max(2, ((24 - sH) / 24) * 100) + '%' }} />
+              {eH > 0 ? <div className="fy-sched-bar" data-segment="wrap" style={{ left: '0%', width: Math.max(2, (eH / 24) * 100) + '%' }} /> : null}
+            </>
+          ) : (
+            <div className="fy-sched-bar" style={{ left: ((sH / 24) * 100) + '%', width: Math.max(4, ((eH - sH) / 24) * 100) + '%' }} />
+          )}
+          {wakePcts.map((pct, i) => <span key={i} className="fy-sched-wake" style={{ left: pct + '%' }} title={'预计第 ' + (i + 1) + ' 次醒来'} />)}
         </div>
         <div className="fy-row">
           <button type="button" className="fy-btn sm" onClick={() => applyPreset('20:00', '24:00')}>晚间 20–24</button>

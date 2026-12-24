@@ -46,6 +46,7 @@ const { AUDIO, FIRMWARE_EMOTIONS } = await import('../../lib/esp32/contracts.js'
 const { buildAssetsBin, parseAssetsBin } = await import('../../tools/avatar/pack.mjs')
 const { createMockVolc } = await import('./mock-volc.mjs')
 const { createVolcScenarios } = await import('./volc-scenarios.mjs')
+const { createV2Scenarios } = await import('./v2-scenarios.mjs')
 const {
   createSimDevice,
   expectUpgradeRejected,
@@ -972,6 +973,7 @@ const scenarios = [
   tokenRestartScenario,
   networkChangeScenario,
   ...createVolcScenarios({ withGateway, mock: mockVolc, sinePcm, AUDIO }),
+  ...createV2Scenarios(),
 ]
 
 async function runScenario(entry) {

@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from '../lib/react.js'
+import { useCallback, useEffect, useRef, useState } from '../lib/react.js'
 import { api } from '../lib/api.js'
 import { patchStore, useStore } from '../lib/store.js'
 import { navigateToPanel, relTime } from '../lib/utils.js'
+import { JournalBook } from '../components/JournalBook.jsx'
+import { PersonaDiffView } from '../components/PersonaDiffView.jsx'
 import { GalaxyIcon, Segmented } from '../components/Primitives.jsx'
+import { PrivacyAudit } from '../components/PrivacyAudit.jsx'
 import { GalaxyCanvas } from './GalaxyCanvas.jsx'
 import { GAL_FIELDS } from './galaxyPhysics.js'
 import { MEM_DEMO_NOTICE, MEM_PLATFORMS, memDemoGalaxy } from './memoryData.js'
@@ -11,6 +14,9 @@ const VIEWS = [
   { value: 'galaxy', label: '星海视图' },
   { value: 'timeline', label: '时光胶片' },
   { value: 'self', label: '自我与提醒' },
+  { value: 'journal', label: '图文手账' },
+  { value: 'privacy', label: '隐私防火墙' },
+  { value: 'persona', label: '人格进化史' },
 ]
 
 export function MemoryPage() {
@@ -20,14 +26,17 @@ export function MemoryPage() {
   const [demo, setDemo] = useState(false)
   const [query, setQuery] = useState('')
   const [platFilter, setPlatFilter] = useState('all')
+  const [scopeFilter, setScopeFilter] = useState('all')
   const [selected, setSelected] = useState(null)
   const [epDetail, setEpDetail] = useState(null)
+  const [editingText, setEditingText] = useState(null)
   const [timeline, setTimeline] = useState([])
   const [selfData, setSelfData] = useState(null)
   const [alarms, setAlarms] = useState([])
   const [alarmText, setAlarmText] = useState('')
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
+  const searchRef = useRef(null)
 
   const flash = (m) => { setToast(m); setTimeout(() => setToast(''), 2600) }
 
@@ -49,7 +58,7 @@ export function MemoryPage() {
 
   useEffect(() => {
     if (demo) return
-    if (view === 'timeline') {
+    if (view === 'timeline' || view === 'journal') {
       api('/memory/v2?view=timeline&limit=120').then((r) => setTimeline(r.data?.items || [])).catch(() => {})
     } else if (view === 'self') {
       Promise.all([
@@ -62,9 +71,35 @@ export function MemoryPage() {
     }
   }, [view, demo])
 
+  // 快捷键：1/2/3 切换视角，/ 聚焦搜索，Esc 逐层关闭详情或清空搜索
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+    const onKey = (e) => {
+      const tag = String(e.target?.tagName || '').toLowerCase()
+      const editable = tag === 'input' || tag === 'textarea' || e.target?.isContentEditable
+      if (e.key === 'Escape') {
+        if (editingText !== null) { setEditingText(null); return }
+        if (selected) { setSelected(null); return }
+        if (query) { setQuery(''); return }
+        return
+      }
+      if (editable) return
+      if (e.key === '/') { e.preventDefault?.(); searchRef.current?.focus?.(); return }
+      if (e.key === '1') setView('galaxy')
+      else if (e.key === '2') setView('timeline')
+      else if (e.key === '3') setView('self')
+      else if (e.key === '4') setView('journal')
+      else if (e.key === '5') setView('privacy')
+      else if (e.key === '6') setView('persona')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selected, query, editingText])
+
   const selectNode = async (n) => {
     setSelected(n)
     setEpDetail(null)
+    setEditingText(null)
     if (!n || demo || n.kind !== 'episode') return
     try {
       const r = await api('/memory/v2?view=episode&id=' + encodeURIComponent(n.id))
@@ -79,6 +114,32 @@ export function MemoryPage() {
       flash('已唤醒巩固该条记忆')
       void loadCore(true)
     } catch (e) { flash('巩固失败：' + ((e && e.message) || e)) }
+  }
+
+  const saveEditMemory = async (id) => {
+    if (demo) { flash(MEM_DEMO_NOTICE); return }
+    const txt = String(editingText || '').trim()
+    if (!txt) return
+    try {
+      await api('/memory/review/touch', { method: 'POST', body: JSON.stringify({ action: 'edit', id, summary: txt }) })
+      setEditingText(null)
+      setSelected((s) => (s && s.id === id ? Object.assign({}, s, { summary: txt, label: txt.slice(0, 36), edited: true }) : s))
+      setTimeline((list) => list.map((x) => (x.id === id ? Object.assign({}, x, { summary: txt, edited: true }) : x)))
+      flash('记忆纠错已保存')
+      void loadCore(true)
+    } catch (e) { flash('纠错失败：' + ((e && e.message) || e)) }
+  }
+
+  const forgetMemory = async (id) => {
+    if (demo) { flash(MEM_DEMO_NOTICE); return }
+    try {
+      await api('/memory/review/touch', { method: 'POST', body: JSON.stringify({ action: 'forget', id }) })
+      setSelected(null)
+      setEditingText(null)
+      setTimeline((list) => list.filter((x) => x.id !== id))
+      flash('已软遗忘该条记忆')
+      void loadCore(true)
+    } catch (e) { flash('遗忘失败：' + ((e && e.message) || e)) }
   }
 
   const createAlarm = async () => {
@@ -115,9 +176,18 @@ export function MemoryPage() {
   const dueCount = stats.due ?? ov.review?.due ?? 0
   const alarmCount = stats.alarms ?? ov.alarms?.pending ?? 0
 
+  const scopeOf = (it) => {
+    if (it?.scope && it.scope.kind) return it.scope
+    const p = String(it?.platform || it?.where?.platform || 'misc').toLowerCase()
+    if (p === 'wechat') return { key: 'wechat', kind: 'wechat', label: '微信隔离' }
+    if (p === 'bilibili' || p === 'douyin') return { key: 'public', kind: 'public', label: '公开平台' }
+    return { key: 'owner', kind: 'owner', label: '主人私域' }
+  }
+
   const filteredTimeline = (demo ? galaxy.nodes.filter((n) => n.kind === 'episode') : timeline).filter((it) => {
     const p = String(it.platform || it.where?.platform || 'misc')
     if (platFilter !== 'all' && p !== platFilter) return false
+    if (scopeFilter !== 'all' && scopeOf(it).kind !== scopeFilter) return false
     if (query.trim()) {
       const hay = (String(it.summary || it.text || it.label || '')).toLowerCase()
       if (!hay.includes(query.trim().toLowerCase())) return false
@@ -141,9 +211,10 @@ export function MemoryPage() {
         </div>
         <div className="fy-mu-hud-r">
           <input
+            ref={searchRef}
             type="search"
             className="fy-input fy-mu-search"
-            placeholder="搜索记忆星海…"
+            placeholder="搜索记忆星海… (/)"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -181,21 +252,41 @@ export function MemoryPage() {
                 {Object.keys(MEM_PLATFORMS).filter((k) => k !== 'misc').map((k) => (
                   <button key={k} type="button" className={'fy-btn sm' + (platFilter === k ? ' primary' : '')} onClick={() => setPlatFilter(k)}>{MEM_PLATFORMS[k].label}</button>
                 ))}
+                <span style={{ width: 1, height: 18, background: 'var(--fy-border-subtle)', margin: '0 4px' }} />
+                {[['all', '全部隔离域'], ['owner', '主人私域'], ['wechat', '微信隔离'], ['public', '公开平台']].map(([k, lbl]) => (
+                  <button key={k} type="button" className={'fy-btn sm' + (scopeFilter === k ? ' primary' : '')} onClick={() => setScopeFilter(k)}>{lbl}</button>
+                ))}
               </div>
               {filteredTimeline.length === 0 ? (
                 <div className="fy-card" style={{ color: 'var(--fy-ink-3)' }}>暂无符合条件的记忆片段</div>
               ) : filteredTimeline.slice(0, 60).map((it) => {
                 const p = String(it.platform || it.where?.platform || 'misc')
+                const sc = scopeOf(it)
                 return (
                   <div key={it.id} className="fy-cc-card" onClick={() => selectNode(Object.assign({ kind: 'episode' }, it))}>
                     <div className="fy-row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
-                      <strong style={{ fontSize: 12.5 }}>{(MEM_PLATFORMS[p] && MEM_PLATFORMS[p].label) || p}</strong>
+                      <div className="fy-row" style={{ gap: 6 }}>
+                        <strong style={{ fontSize: 12.5 }}>{(MEM_PLATFORMS[p] && MEM_PLATFORMS[p].label) || p}</strong>
+                        <span className={'fy-scope-tag is-' + sc.kind}>{sc.label}</span>
+                      </div>
                       <span style={{ fontSize: 11.5, color: 'var(--fy-ink-3)' }}>{relTime(it.at)}</span>
                     </div>
                     <div style={{ fontSize: 13 }}>{it.summary || it.text || it.label}</div>
                   </div>
                 )
               })}
+            </div>
+          ) : view === 'journal' ? (
+            <div className="fy-sa">
+              <JournalBook items={filteredTimeline} onChatAbout={chatAboutThis} />
+            </div>
+          ) : view === 'privacy' ? (
+            <div className="fy-sa">
+              <PrivacyAudit demo={demo} />
+            </div>
+          ) : view === 'persona' ? (
+            <div className="fy-sa">
+              <PersonaDiffView demo={demo} onFlash={flash} />
             </div>
           ) : (
             <div className="fy-sa">
@@ -239,13 +330,33 @@ export function MemoryPage() {
               <strong style={{ fontSize: 14 }}>{selected.label || selected.summary || '记忆详情'}</strong>
               <button type="button" className="fy-btn sm ghost" onClick={() => setSelected(null)}>✕</button>
             </div>
-            <div style={{ fontSize: 13, lineHeight: 1.65, color: 'var(--fy-ink-2)' }}>
-              {selected.summary || selected.text || selected.label}
-            </div>
-            <div className="fy-row">
+            {selected.kind === 'episode' ? (
+              <div className="fy-row" style={{ gap: 6 }}>
+                <span className={'fy-scope-tag is-' + scopeOf(selected).kind}>{scopeOf(selected).label}</span>
+                {selected.edited ? <span className="fy-scope-tag">已纠错</span> : null}
+              </div>
+            ) : null}
+            {editingText !== null ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <textarea className="fy-textarea" style={{ minHeight: 72 }} value={editingText} onChange={(e) => setEditingText(e.target.value)} />
+                <div className="fy-row">
+                  <button type="button" className="fy-btn primary sm" onClick={() => saveEditMemory(selected.id)}>保存纠错</button>
+                  <button type="button" className="fy-btn sm" onClick={() => setEditingText(null)}>取消</button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ fontSize: 13, lineHeight: 1.65, color: 'var(--fy-ink-2)' }}>
+                {selected.summary || selected.text || selected.label}
+              </div>
+            )}
+            <div className="fy-row" style={{ flexWrap: 'wrap' }}>
               <button type="button" className="fy-btn primary sm" onClick={() => chatAboutThis(selected.summary || selected.label)}>💬 拉去世界和她聊</button>
               {selected.kind === 'episode' ? (
-                <button type="button" className="fy-btn sm" onClick={() => touchReview(selected.id)}>✦ 唤醒巩固</button>
+                <>
+                  <button type="button" className="fy-btn sm" onClick={() => touchReview(selected.id)}>✦ 唤醒巩固</button>
+                  <button type="button" className="fy-btn sm" onClick={() => setEditingText(selected.summary || selected.text || selected.label || '')}>✎ 纠错</button>
+                  <button type="button" className="fy-btn sm danger" onClick={() => forgetMemory(selected.id)}>遗忘</button>
+                </>
               ) : null}
             </div>
             {epDetail?.trace?.length ? (

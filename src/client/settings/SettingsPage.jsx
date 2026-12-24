@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from '../lib/react.js'
 import { api } from '../lib/api.js'
-import { fetchSettingsBootstrap } from '../lib/store.js'
+import { fetchSettingsBootstrap, useStore } from '../lib/store.js'
 import { navigateToPanel, unrefTimer } from '../lib/utils.js'
 import { CommandPalette } from '../components/CommandPalette.jsx'
+import { ConfigDiffModal } from '../components/ConfigDiffModal.jsx'
+import { OutboxDrawer } from '../components/OutboxDrawer.jsx'
+import { PresetsBar } from '../components/PresetsBar.jsx'
 import { ReleaseGateDialog, Segmented, StatusDot, WhaleIcon } from '../components/Primitives.jsx'
 import { deriveConnections, useConnections } from './connections.js'
 import { BiliCard, DouyinCard, QqCard, WechatCard } from './ChannelCards.jsx'
@@ -83,10 +86,13 @@ export function FeiyuSection(props) {
   const [draft, setDraft] = useState(null)
   const [voices, setVoices] = useState([])
   const [persona, setPersona] = useState('')
+  const [savedPersona, setSavedPersona] = useState('')
   const [status, setStatus] = useState(null)
   const [svc, setSvc] = useState(null)
   const [doctor, setDoctor] = useState(null)
   const [esp32Init, setEsp32Init] = useState(null)
+  const [presetsInit, setPresetsInit] = useState(null)
+  const [booted, setBooted] = useState(false)
   const [corrupt, setCorrupt] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -97,7 +103,12 @@ export function FeiyuSection(props) {
   const [docExpanded, setDocExpanded] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
   const [gateOpen, setGateOpen] = useState(false)
+  const [outboxOpen, setOutboxOpen] = useState(false)
+  const [diffModal, setDiffModal] = useState(null)
+  const [presetBusy, setPresetBusy] = useState(false)
+  const [lastSnapshotId, setLastSnapshotId] = useState('')
   const [selftesting, setSelftesting] = useState(false)
+  const outboxPending = useStore((s) => s.outboxPendingCount || 0)
   const timerRef = useRef(0)
   const cx = useConnections()
 
@@ -127,11 +138,15 @@ export function FeiyuSection(props) {
       const boot = await fetchSettingsBootstrap(!!force)
       if (boot && boot.ok) {
         applyConfigResp(boot.configResp)
-        setPersona(String(boot.persona || ''))
+        const pTxt = String(boot.persona || '')
+        setPersona(pTxt)
+        setSavedPersona(pTxt)
         setStatus(boot.status || null)
         setSvc(boot.services || null)
         setDoctor(boot.doctor || null)
         setEsp32Init(boot.esp32 || null)
+        setPresetsInit(boot.presets || null)
+        setBooted(true)
         if (boot.connections) cx.seed(boot.connections)
         setLoading(false)
         return
@@ -145,7 +160,9 @@ export function FeiyuSection(props) {
         api('/doctor').catch(() => null),
       ])
       applyConfigResp(cRes)
-      setPersona(String(pRes.text || ''))
+      const pTxt = String(pRes.text || '')
+      setPersona(pTxt)
+      setSavedPersona(pTxt)
       setStatus(sRes)
       setSvc(svRes?.services || null)
       setDoctor(dRes)
@@ -176,14 +193,16 @@ export function FeiyuSection(props) {
       if (okMsg) flash(okMsg)
       return true
     } catch (e) {
-      flash('保存失败：' + ((e && e.message) || e), true)
+      if (cfg) setDraft(toDraft(cfg))
+      flash('保存失败（已恢复原值）：' + ((e && e.message) || e), true)
       return false
     }
-  }, [flash])
+  }, [flash, cfg])
 
   const savePersona = async () => {
     try {
       await api('/persona', { method: 'POST', body: JSON.stringify({ text: persona }) })
+      setSavedPersona(persona)
       flash('角色设定已保存')
     } catch (e) { flash('保存失败：' + ((e && e.message) || e), true) }
   }
@@ -235,12 +254,16 @@ export function FeiyuSection(props) {
   const locateCard = (cardId) => {
     setCat('all')
     if (typeof document === 'undefined') return
-    const el = document.getElementById(cardId)
-    if (el) {
-      try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }) } catch {}
-      el.classList?.add('fy-card-locate')
-      unrefTimer(setTimeout(() => el.classList?.remove('fy-card-locate'), 1500))
+    const focusEl = () => {
+      const el = document.getElementById(cardId)
+      if (el) {
+        try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }) } catch {}
+        el.classList?.add('fy-card-locate')
+        unrefTimer(setTimeout(() => el.classList?.remove('fy-card-locate'), 1500))
+      }
     }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focusEl)
+    else focusEl()
   }
 
   const goPanel = (panelId) => {
@@ -282,10 +305,69 @@ export function FeiyuSection(props) {
   const blockers = doctor?.counts?.blocker || 0
   const warns = doctor?.counts?.warn || 0
   const dryRun = status ? !!status.dryRun : !!(cfg?.guard?.dryRun)
+  const guardMode = (cfg?.guard?.mode === 'staging' || cfg?.guard?.mode === 'live' || cfg?.guard?.mode === 'dryRun')
+    ? cfg.guard.mode
+    : (dryRun ? 'dryRun' : 'live')
+
+  const applyGuardMode = async (mode) => {
+    if (mode === 'live') { setGateOpen(true); return }
+    const nextDry = mode === 'dryRun'
+    if (await save({ guard: { mode, dryRun: nextDry } }, mode === 'staging' ? '已切换为审稿模式（外发将进入 Outbox 待审）' : '已切回演练模式')) {
+      setCfg((c) => Object.assign({}, c || {}, { guard: Object.assign({}, c?.guard || {}, { mode, dryRun: nextDry }) }))
+      setStatus((s) => Object.assign({}, s || {}, { dryRun: nextDry, guardMode: mode }))
+    }
+  }
+
+  const previewPreset = async (preset) => {
+    setPresetBusy(true)
+    try {
+      const r = await api('/presets/preview', { method: 'POST', body: JSON.stringify({ id: preset.id }) })
+      if (r && r.ok) {
+        setDiffModal({
+          presetId: preset.id,
+          title: `应用情景预设：${preset.name}`,
+          description: preset.description || '',
+          diff: r.diff || [],
+          highRiskCount: r.highRiskCount || 0,
+        })
+      }
+    } catch (e) { flash('预览预设失败：' + ((e && e.message) || e), true) }
+    finally { setPresetBusy(false) }
+  }
+
+  const confirmPresetDiff = async () => {
+    if (!diffModal) return
+    setPresetBusy(true)
+    try {
+      const r = await api('/presets/apply', { method: 'POST', body: JSON.stringify({ id: diffModal.presetId }) })
+      if (r && r.ok) {
+        setDiffModal(null)
+        if (r.snapshotId) setLastSnapshotId(r.snapshotId)
+        await loadAll(true)
+        flash('情景预设已原子生效（支持一键撤销）')
+      }
+    } catch (e) { flash('应用预设失败：' + ((e && e.message) || e), true) }
+    finally { setPresetBusy(false) }
+  }
+
+  const rollbackPreset = async (snapshotId) => {
+    if (!snapshotId) return
+    setPresetBusy(true)
+    try {
+      const r = await api('/presets/apply', { method: 'POST', body: JSON.stringify({ action: 'rollback', snapshotId }) })
+      if (r && r.ok) {
+        setLastSnapshotId('')
+        await loadAll(true)
+        flash('已回滚至上一配置快照')
+      }
+    } catch (e) { flash('撤销失败：' + ((e && e.message) || e), true) }
+    finally { setPresetBusy(false) }
+  }
 
   const cmdItems = [
     { id: 'c-world', label: '前往大肥鱼世界', group: '跳转', keywords: 'world stage 世界', run: () => goPanel('feiyu-world') },
     { id: 'c-mem', label: '前往大肥鱼 · 记忆', group: '跳转', keywords: 'memory 记忆', run: () => goPanel('feiyu-memory') },
+    { id: 'c-outbox', label: '打开 Staging 外发审稿台', group: '安全', keywords: 'outbox staging 审稿', run: () => setOutboxOpen(true) },
     { id: 'c-wiz', label: '展开配置向导', group: '配置', keywords: 'wizard 向导', run: () => setWizOpen(true) },
     { id: 'c-esp', label: '定位：小智 ESP32 通道', group: '通道', keywords: 'esp32 voice 语音', run: () => locateCard('fy-card-esp32') },
     { id: 'c-bili', label: '定位：B站通道', group: '通道', keywords: 'bilibili b站', run: () => locateCard('fy-card-bilibili') },
@@ -328,18 +410,21 @@ export function FeiyuSection(props) {
         </div>
         <div className="fy-health-right">
           <Segmented
-            options={[{ value: true, label: '演练' }, { value: false, label: '真发', danger: true }]}
-            value={dryRun}
-            onChange={(v) => {
-              if (v === false) setGateOpen(true)
-              else save({ guard: { dryRun: true } }, '已切回演练').then(() => setStatus((s) => Object.assign({}, s || {}, { dryRun: true })))
-            }}
+            options={[{ value: 'dryRun', label: '演练' }, { value: 'staging', label: '审稿' }, { value: 'live', label: '真发', danger: true }]}
+            value={guardMode}
+            onChange={applyGuardMode}
           />
+          <button type="button" className={'fy-btn sm' + (outboxPending > 0 ? ' primary' : '')} onClick={() => setOutboxOpen(true)}>
+            审稿台{outboxPending > 0 ? ` (${outboxPending})` : ''}
+          </button>
           <button type="button" className="fy-btn sm" onClick={() => setWizOpen((v) => !v)}>{wizOpen ? '收起向导' : '按向导配置'}</button>
           <button type="button" className="fy-btn sm" onClick={() => loadAll(true)} title="刷新状态">↻</button>
           <button type="button" className="fy-btn sm" disabled={selftesting} onClick={runSelftest}>{selftesting ? '体检中…' : '体检'}</button>
         </div>
       </section>
+
+      {/* 情景预设一键切换栏（点击先弹 Diff 审批） */}
+      <PresetsBar onPreviewDiff={previewPreset} lastSnapshotId={lastSnapshotId} onRollback={rollbackPreset} busy={presetBusy} initialData={presetsInit} skipInitialFetch={booted} />
 
       {/* 智能诊断折叠带：有阻断自动展开，健康态仅占极轻一行 */}
       {(blockers > 0 || warns > 0 || docExpanded) ? (
@@ -363,7 +448,7 @@ export function FeiyuSection(props) {
 
       {notice ? <div className={'fy-notice' + (notice.err ? ' err' : '')} role="status">{notice.msg}</div> : null}
 
-      <WizardPanel open={wizOpen} onClose={() => setWizOpen(false)} cfg={cfg} onPlatformEnabled={(id, on) => setCfg((c) => Object.assign({}, c || {}, { platforms: Object.assign({}, c?.platforms || {}, { [id]: on }) }))} onReload={() => loadAll(true)} />
+      <WizardPanel open={wizOpen} onClose={() => setWizOpen(false)} cfg={cfg} doctor={doctor} onFixDoctor={fixDoctor} onPlatformEnabled={(id, on) => setCfg((c) => Object.assign({}, c || {}, { platforms: Object.assign({}, c?.platforms || {}, { [id]: on }) }))} onReload={() => loadAll(true)} />
 
       {/* 通道 · 核心 · 自由与作息 Bento 主体（首屏即见核心通道！） */}
       <div className="fy-bento">
@@ -372,7 +457,7 @@ export function FeiyuSection(props) {
         <QqCard draft={draft} setDraft={setDraft} save={save} enabled={platforms.qq !== false} busy={platBusy.qq} onToggle={(v) => togglePlat('qq', v)} conn={connOf('qq')} cx={cx} onRestart={() => restartSvc('qq')} />
         <WechatCard draft={draft} setDraft={setDraft} save={save} enabled={!!platforms.wechat} busy={platBusy.wechat} onToggle={(v) => togglePlat('wechat', v)} conn={connOf('wechat')} onRestart={() => restartSvc('wechat')} />
         <Esp32Card enabled={!!platforms.esp32} busy={platBusy.esp32} onToggle={(v) => togglePlat('esp32', v)} initialEsp32={esp32Init} cfg={cfg} save={save} flash={flash} />
-        <GeneralCards draft={draft} setDraft={setDraft} cfg={cfg} voices={voices} persona={persona} setPersona={setPersona} save={save} savePersona={savePersona} flash={flash} />
+        <GeneralCards draft={draft} setDraft={setDraft} cfg={cfg} voices={voices} persona={persona} personaDirty={persona !== savedPersona} setPersona={setPersona} save={save} savePersona={savePersona} flash={flash} />
         <FreedomZone draft={draft} setDraft={setDraft} save={save} />
         <ExperimentalZone draft={draft} setDraft={setDraft} save={save} setSvc={setSvc} flash={flash} />
       </div>
@@ -382,11 +467,23 @@ export function FeiyuSection(props) {
         onCancel={() => setGateOpen(false)}
         onConfirm={async () => {
           setGateOpen(false)
-          if (await save({ guard: { dryRun: false } }, '已切换为真发模式')) {
-            setStatus((s) => Object.assign({}, s || {}, { dryRun: false }))
+          if (await save({ guard: { mode: 'live', dryRun: false } }, '已切换为真发模式')) {
+            setCfg((c) => Object.assign({}, c || {}, { guard: Object.assign({}, c?.guard || {}, { mode: 'live', dryRun: false }) }))
+            setStatus((s) => Object.assign({}, s || {}, { dryRun: false, guardMode: 'live' }))
           }
         }}
       />
+      <ConfigDiffModal
+        open={!!diffModal}
+        title={diffModal?.title}
+        description={diffModal?.description}
+        diff={diffModal?.diff || []}
+        highRiskCount={diffModal?.highRiskCount || 0}
+        busy={presetBusy}
+        onCancel={() => setDiffModal(null)}
+        onConfirm={confirmPresetDiff}
+      />
+      <OutboxDrawer open={outboxOpen} onClose={() => setOutboxOpen(false)} onFlash={flash} />
       <CommandPalette open={cmdOpen} items={cmdItems} onClose={() => setCmdOpen(false)} onSelect={(it) => it.run && it.run()} />
     </div>
   )
