@@ -149,7 +149,13 @@ export async function* chatStream(messages, opts = {}) {
         const data = line.slice(6)
         if (data === '[DONE]') return
         try {
-          const delta = JSON.parse(data).choices?.[0]?.delta?.content
+          const parsed = JSON.parse(data)
+          const dObj = parsed.choices?.[0]?.delta
+          const reasoning = dObj?.reasoning_content ?? dObj?.reasoning
+          if (reasoning && typeof opts.onReasoning === 'function') {
+            try { opts.onReasoning(String(reasoning)) } catch {}
+          }
+          const delta = dObj?.content
           if (delta) yield delta
         } catch { /* 忽略坏帧 */ }
       }

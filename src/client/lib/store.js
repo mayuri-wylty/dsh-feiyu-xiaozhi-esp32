@@ -1,0 +1,228 @@
+// 跨槽位全局共享 Store（世界 · 记忆 · 设置 三入口共享同一套热缓存与单例 SSE 连接）
+// 切页 20 轮零重复 SSE 开关、零全量冷重拉；支持跨屏带上下文跳转（如从记忆星海拉去世界开聊）。
+import { useEffect, useState } from './react.js'
+import { API, api } from './api.js'
+import { unrefTimer } from './utils.js'
+
+const initialState = () => ({
+  // 世界热态缓存
+  worldCore: null,
+  worldAt: 0,
+  worldFull: null,
+  link: 'connecting',       // live | connecting | retry | poll | demo
+  voiceState: 'idle',       // idle | connected | listening | thinking | speaking
+  thinkingStream: '',       // DeepSeek 实时流式 CoT 思考链
+  replyStream: '',          // 实时流式回复字幕
+  chatHistory: [],          // 桌面近期对话流（跨切页保留）
+  lastEventId: '',
+  // 记忆缓存
+  memoryGalaxy: null,
+  memoryOverview: null,
+  memoryAt: 0,
+  // 设置启动聚合缓存
+  settingsBoot: null,
+  settingsAt: 0,
+  // 跨屏意图（从记忆星海点“拉去世界聊”）
+  pendingChatPrompt: '',
+})
+
+let state = initialState()
+const listeners = new Set()
+
+// 单例 SSE 管理
+let sse = null
+let sseUsers = 0
+let sseRetryTimer = 0
+let sseAttempt = 0
+let sseCloseGrace = 0
+
+function emit() {
+  for (const fn of Array.from(listeners)) {
+    try { fn(state) } catch {}
+  }
+}
+
+export function getStore() {
+  return state
+}
+
+export function patchStore(patch) {
+  state = Object.assign({}, state, typeof patch === 'function' ? patch(state) : patch)
+  emit()
+}
+
+export function resetStore() {
+  stopSseImmediate()
+  state = initialState()
+  emit()
+}
+
+export function useStore(selector) {
+  const pick = typeof selector === 'function' ? selector : (s) => s
+  const [val, setVal] = useState(() => pick(state))
+  useEffect(() => {
+    const sync = (next) => setVal(pick(next))
+    listeners.add(sync)
+    sync(state)
+    return () => { listeners.delete(sync) }
+  }, [])
+  return val
+}
+
+function stopSseImmediate() {
+  clearTimeout(sseRetryTimer); sseRetryTimer = 0
+  clearTimeout(sseCloseGrace); sseCloseGrace = 0
+  if (sse) {
+    try { sse.close() } catch {}
+    sse = null
+  }
+}
+
+function applyCoreMerge(delta) {
+  if (!delta || typeof delta !== 'object') return
+  const cur = state.worldCore || {}
+  const next = Object.assign({}, cur)
+  if (delta.at) next.at = delta.at
+  if (delta.mood) next.mood = Object.assign({}, cur.mood || {}, delta.mood)
+  if (delta.bond) next.bond = delta.bond
+  if (delta.ledger) next.ledger = delta.ledger
+  if (delta.voiceState) next.voiceState = delta.voiceState
+  if (delta.clock) next.clock = delta.clock
+  if (delta.focus) next.focus = delta.focus
+  if (delta.stats) next.stats = Object.assign({}, cur.stats || {}, delta.stats)
+  patchStore({
+    worldCore: next,
+    worldAt: Date.now(),
+    voiceState: delta.voiceState || state.voiceState,
+  })
+}
+
+function connectSse() {
+  if (sse || sseUsers <= 0) return
+  if (typeof EventSource === 'undefined') {
+    patchStore({ link: 'poll' })
+    return
+  }
+  try {
+    const es = new EventSource(API + '/stream?v=2')
+    sse = es
+    patchStore({ link: sseAttempt > 0 ? 'retry' : 'connecting' })
+
+    es.addEventListener('hello', (ev) => {
+      sseAttempt = 0
+      patchStore({ link: 'live' })
+      try { applyCoreMerge(JSON.parse(ev.data)) } catch {}
+    })
+    es.addEventListener('heartbeat', (ev) => {
+      patchStore({ link: 'live' })
+      try { applyCoreMerge(JSON.parse(ev.data)) } catch {}
+    })
+    es.addEventListener('voice', (ev) => {
+      try {
+        const d = JSON.parse(ev.data)
+        patchStore({ voiceState: d.voiceState || 'idle' })
+      } catch {}
+    })
+    es.addEventListener('thinking_delta', (ev) => {
+      try {
+        const d = JSON.parse(ev.data)
+        if (d && d.delta) patchStore((s) => ({ thinkingStream: (s.thinkingStream || '') + d.delta }))
+      } catch {}
+    })
+    es.addEventListener('reply_delta', (ev) => {
+      try {
+        const d = JSON.parse(ev.data)
+        if (d && d.sentence) patchStore((s) => ({ replyStream: (s.replyStream || '') + d.sentence }))
+      } catch {}
+    })
+    es.addEventListener('interact', (ev) => {
+      try {
+        const d = JSON.parse(ev.data)
+        const eid = d && d.event && d.event.id ? String(d.event.id) : ''
+        if (eid && eid === state.lastEventId) return
+        applyCoreMerge(d)
+        const nextFeed = state.worldCore && Array.isArray(state.worldCore.activityFeed)
+          ? [d.event].filter(Boolean).concat(state.worldCore.activityFeed).slice(0, 14)
+          : [d.event].filter(Boolean)
+        patchStore((s) => ({
+          lastEventId: eid || s.lastEventId,
+          thinkingStream: '',
+          replyStream: '',
+          worldCore: s.worldCore ? Object.assign({}, s.worldCore, { activityFeed: nextFeed }) : s.worldCore,
+        }))
+      } catch {}
+    })
+    es.onerror = () => {
+      if (sse !== es) return
+      try { es.close() } catch {}
+      sse = null
+      if (sseUsers <= 0) return
+      sseAttempt += 1
+      patchStore({ link: 'retry' })
+      const wait = Math.min(15000, 1500 * Math.pow(1.8, Math.min(sseAttempt, 5)))
+      sseRetryTimer = unrefTimer(setTimeout(connectSse, wait))
+    }
+  } catch {
+    patchStore({ link: 'poll' })
+  }
+}
+
+export function retainSse() {
+  clearTimeout(sseCloseGrace); sseCloseGrace = 0
+  sseUsers += 1
+  if (!sse && sseUsers > 0) connectSse()
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    sseUsers = Math.max(0, sseUsers - 1)
+    if (sseUsers === 0) {
+      // 宽限 4s：用户从世界切到记忆再切回时复用同一条 SSE，彻底卸载则干净关闭
+      sseCloseGrace = unrefTimer(setTimeout(() => {
+        if (sseUsers === 0) stopSseImmediate()
+      }, 4000))
+    }
+  }
+}
+
+export async function fetchWorldCore(force) {
+  if (!force && state.worldCore && (Date.now() - state.worldAt) < 8000) return state.worldCore
+  try {
+    const data = await api('/world?view=core')
+    patchStore({
+      worldCore: data,
+      worldAt: Date.now(),
+      voiceState: data.voiceState || 'idle',
+      chatHistory: Array.isArray(data.chatHistory) && data.chatHistory.length ? data.chatHistory : state.chatHistory,
+    })
+    return data
+  } catch (e) {
+    // 兼容旧夹具（只挂了 /world 而没挂 /world?view=core）
+    if (e && e.status === 404) {
+      const data = await api('/world')
+      patchStore({ worldCore: data, worldFull: data, worldAt: Date.now(), voiceState: data.voiceState || 'idle' })
+      return data
+    }
+    throw e
+  }
+}
+
+export async function fetchWorldFull(force) {
+  if (!force && state.worldFull && (Date.now() - state.worldAt) < 12000) return state.worldFull
+  const data = await api('/world')
+  patchStore({ worldFull: data, worldCore: data, worldAt: Date.now(), voiceState: data.voiceState || 'idle' })
+  return data
+}
+
+export async function fetchSettingsBootstrap(force) {
+  if (!force && state.settingsBoot && (Date.now() - state.settingsAt) < 10000) return state.settingsBoot
+  try {
+    const data = await api('/settings/bootstrap')
+    patchStore({ settingsBoot: data, settingsAt: Date.now() })
+    return data
+  } catch (e) {
+    // 兼容旧测试夹具（没有 /settings/bootstrap 时优雅降级为传统接口组合）
+    if (e && (e.status === 404 || e.status === 405)) return null
+    throw e
+  }
+}

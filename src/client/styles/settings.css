@@ -1,0 +1,102 @@
+/* 「大肥鱼」Settings Workbench (2-Tier Compact Header · Above-the-Fold Channels) */
+.fy-panel {
+  max-width: 1040px; margin: 0 auto; padding: 12px 16px 36px;
+  display: flex; flex-direction: column; gap: 12px;
+  overflow-x: clip;
+}
+
+/* L1 Compact Header (Title + Category Tabs + Actions in 1 row!) */
+.fy-wb-head {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+  padding: 10px 14px; border-radius: var(--fy-radius-lg);
+  background: var(--fy-surface-glass); border: 1px solid var(--fy-border-subtle); box-shadow: var(--fy-shadow-sm);
+}
+.fy-wb-brand { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
+.fy-wb-cats { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.fy-wb-cat {
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 11px;
+  border-radius: 999px; border: 1px solid transparent; background: transparent;
+  color: var(--fy-ink-2); font-size: 12.5px; font-weight: 550; cursor: pointer;
+}
+.fy-wb-cat:hover { background: var(--fy-surface-well); color: var(--fy-ink-1); }
+.fy-wb-cat.on { background: var(--fy-accent); color: #ffffff; }
+.fy-wb-cat-n { font-size: 10.5px; opacity: 0.78; }
+.fy-wb-act { display: flex; align-items: center; gap: 6px; }
+
+/* L2 Unified Health & Status Strip (replaces 3 stacked legacy banners!) */
+.fy-health-strip {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+  padding: 8px 14px; border-radius: var(--fy-radius-md);
+  background: var(--fy-surface-1); border: 1px solid var(--fy-border-subtle);
+}
+.fy-health-dots { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.fy-health-ch {
+  display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent;
+  color: var(--fy-ink-1); font-size: 12px; font-weight: 550; cursor: pointer; padding: 2px 4px; border-radius: 6px;
+}
+.fy-health-ch:hover { background: var(--fy-surface-well); }
+.fy-health-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* Pending Doctor (compact green pill when ok, expanded card when blockers) */
+.fy-pending { display: flex; flex-direction: column; gap: 8px; }
+.fy-pending-ok {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 12px; border-radius: var(--fy-radius-md);
+  background: color-mix(in srgb, var(--fy-ok) 10%, var(--fy-surface-1));
+  border: 1px solid color-mix(in srgb, var(--fy-ok) 28%, transparent); font-size: 12.5px;
+}
+.fy-doc-row-card {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  padding: 9px 12px; border-radius: var(--fy-radius-md); background: var(--fy-surface-well);
+  border: 1px solid var(--fy-border-subtle); border-left: 3px solid var(--fy-accent);
+}
+.fy-doc-row-card.sev-blocker { border-left-color: var(--fy-danger); }
+.fy-doc-row-card.sev-warn { border-left-color: var(--fy-warn); }
+
+/* Bento Grid for Cards */
+.fy-bento { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fy-bento > [data-bento="full"] { grid-column: 1 / -1; }
+.fy-card-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--fy-border-subtle);
+}
+.fy-card-title { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 700; }
+.fy-card-body { display: flex; flex-direction: column; gap: 8px; }
+.fy-details-toggle {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border: 0;
+  background: transparent; color: var(--fy-accent); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+
+/* ESP32 Providers Two-Column */
+.fy-prov-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }
+.fy-esp32-kind { padding: 10px 12px; border-radius: var(--fy-radius-md); background: var(--fy-surface-well); display: flex; flex-direction: column; gap: 8px; }
+.fy-esp32-sec { font-size: 12.5px; font-weight: 700; color: var(--fy-accent); }
+
+/* 24h Schedule Rail */
+.fy-sched-rail { position: relative; height: 28px; border-radius: 999px; background: var(--fy-surface-well); border: 1px solid var(--fy-border-subtle); margin: 8px 0; overflow: hidden; }
+.fy-sched-bar { position: absolute; top: 3px; bottom: 3px; border-radius: 999px; background: linear-gradient(90deg, var(--fy-accent), var(--fy-accent-2)); opacity: 0.82; }
+
+/* Wizard */
+.fy-wiz-steps { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+.fy-wiz-step { padding: 4px 10px; border-radius: 999px; font-size: 12px; background: var(--fy-surface-well); color: var(--fy-ink-2); }
+.fy-wiz-step.on { background: var(--fy-accent); color: #fff; font-weight: 600; }
+
+/* Category visibility filter (keeps inputs mounted to preserve unsaved drafts!) */
+.fy-panel[data-wb-cat="channels"] [data-wb-group]:not([data-wb-group="channels"]) { display: none; }
+.fy-panel[data-wb-cat="core"] [data-wb-group]:not([data-wb-group="core"]) { display: none; }
+.fy-panel[data-wb-cat="freedom"] [data-wb-group]:not([data-wb-group="freedom"]) { display: none; }
+
+/* Experimental Confirm */
+.fy-exp-confirm {
+  padding: 10px 12px; border-radius: var(--fy-radius-md);
+  background: color-mix(in srgb, var(--fy-danger) 10%, var(--fy-surface-1));
+  border: 1px solid var(--fy-danger); display: flex; flex-direction: column; gap: 8px;
+}
+.fy-exp-confirm-title { font-weight: 700; font-size: 13px; color: var(--fy-danger); }
+.fy-exp-confirm-risk { font-size: 12px; line-height: 1.5; color: var(--fy-ink-2); }
+
+@media (max-width: 760px) {
+  .fy-bento, .fy-prov-cols { grid-template-columns: 1fr; }
+  .fy-label { flex: 0 0 92px; }
+}

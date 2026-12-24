@@ -145,6 +145,8 @@ const TESTS = [
   'client-stage.mjs',
   // Phase 2 活体栖境与记忆宇宙扩展路由（avatar/emotion、world、interact、stream、galaxy、self、alarm、review/touch）
   'world-routes-test.mjs',
+  // 全栈升维路由（settings/bootstrap、world?view=core、voice/speak & listen、avatar/live2d 安全桥）
+  'next-routes-test.mjs',
 ]
 
 const filter = process.argv[2] || ''

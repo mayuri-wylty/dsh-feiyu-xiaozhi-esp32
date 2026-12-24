@@ -1,0 +1,270 @@
+/* 「大肥鱼 · 世界」Diegetic DeepSeek Sanctuary Stage */
+.fy-stage.fy-world {
+  position: relative; display: flex; flex-direction: column; width: 100%;
+  height: max(580px, calc(100vh - 8px)); min-height: 540px; overflow: hidden;
+  container-type: size; container-name: fy-world;
+  background:
+    radial-gradient(64% 52% at 50% 34%, color-mix(in srgb, var(--world-accent, var(--fy-accent)) 18%, transparent), transparent 72%),
+    radial-gradient(48% 36% at 14% 8%, color-mix(in srgb, var(--fy-accent-2) 14%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--fy-water-0) 0%, var(--fy-water-1) 100%);
+}
+.fy-world-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+
+/* Minimal 5-Item Top Ribbon */
+.fy-ribbon {
+  position: relative; z-index: 6; flex: none;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: calc(10px + var(--dsh-frame-top-clearance, 0px)) 16px 8px;
+}
+.fy-rb-left, .fy-rb-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fy-rb-pill {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px;
+  border-radius: 999px; background: var(--fy-surface-glass); border: 1px solid var(--fy-border-subtle);
+  color: var(--fy-ink-1); font-size: 12px; font-weight: 550; box-shadow: var(--fy-shadow-sm);
+  white-space: nowrap;
+}
+.fy-rb-beacon { width: 7px; height: 7px; border-radius: 50%; background: var(--fy-ink-3); }
+.fy-rb-live.is-live .fy-rb-beacon { background: var(--fy-ok); box-shadow: 0 0 0 3px var(--fy-ok-glow); }
+.fy-rb-live.is-demo .fy-rb-beacon { background: var(--fy-accent-2); }
+.fy-rb-live.is-retry .fy-rb-beacon { background: var(--fy-warn); }
+.fy-rb-sub { color: var(--fy-ink-2); font-weight: 450; }
+.fy-rb-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px;
+  border-radius: 999px; border: 1px solid var(--fy-border-subtle); background: var(--fy-surface-glass);
+  color: var(--fy-ink-1); font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
+  transition: border-color .16s, background .16s, transform .16s var(--fy-ease-spring);
+}
+.fy-rb-btn:hover { border-color: var(--fy-border-strong); transform: translateY(-1px); }
+.fy-rb-btn.on { background: color-mix(in srgb, var(--fy-accent) 18%, var(--fy-surface-1)); border-color: var(--fy-accent); color: var(--fy-accent); }
+.fy-rb-btn.is-demo { background: color-mix(in srgb, var(--fy-accent-2) 18%, var(--fy-surface-1)); border-color: var(--fy-accent-2); color: var(--fy-accent-2); }
+.fy-rb-btn.is-alert { border-color: var(--fy-warn); color: var(--fy-warn); }
+.fy-rb-btn.is-blocker { border-color: var(--fy-danger); color: var(--fy-danger); }
+
+/* Main Sanctuary Stage Floor (≥75% breathing room) */
+.fy-sanctuary-body {
+  position: relative; z-index: 3; flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  padding: 6px 20px 0; transition: padding-right .26s var(--fy-ease-expo);
+}
+.fy-stage.has-drawer .fy-sanctuary-body { padding-right: 396px; }
+
+/* DeepSeek CoT Thinking Bubble + Live Speech */
+.fy-thought-stack {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  width: min(560px, 100%); margin-bottom: 6px; z-index: 5;
+}
+.fy-cot-bubble {
+  max-width: 100%; padding: 6px 12px; border-radius: 14px;
+  background: color-mix(in srgb, var(--fy-accent) 12%, var(--fy-surface-glass));
+  border: 1px dashed color-mix(in srgb, var(--fy-accent-2) 45%, transparent);
+  color: var(--fy-ink-2); font-size: 11.5px; line-height: 1.5;
+  display: flex; align-items: flex-start; gap: 6px; animation: fy-enter .22s var(--fy-ease-expo);
+}
+.fy-cot-dot { flex: none; margin-top: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--fy-accent-2); animation: fy-think-pulse 1.1s infinite; }
+.fy-speech {
+  max-width: 100%; padding: 9px 14px; border-radius: 16px;
+  background: var(--fy-surface-elevated); border: 1px solid var(--fy-border-strong);
+  box-shadow: var(--fy-shadow-md); color: var(--fy-ink-1); font-size: 13.5px; line-height: 1.55;
+  animation: fy-enter .2s var(--fy-ease-expo);
+}
+.fy-speech.is-idle { display: none; }
+.fy-speech-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; font-size: 11px; color: var(--fy-ink-3); }
+.fy-speech-emo { font-weight: 650; color: var(--fy-accent); }
+.fy-speech-play {
+  margin-left: auto; border: 0; background: transparent; color: var(--fy-accent-2);
+  font-size: 11px; cursor: pointer; padding: 0 4px; font-weight: 600;
+}
+
+/* Character Stage (Frame-Free DeepSeek Blue Whale Plush / 2.5D Portrait / Live2D) */
+.fy-performer-wrap {
+  position: relative; width: min(380px, 84vw); height: min(300px, 44vh);
+  display: flex; align-items: flex-end; justify-content: center;
+  touch-action: none; user-select: none;
+}
+.fy-performer-aura {
+  position: absolute; bottom: 18px; width: 250px; height: 210px; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--world-accent, var(--fy-accent)) 28%, transparent) 0%, transparent 72%);
+  pointer-events: none; transition: background .4s;
+}
+.fy-whale-svg {
+  position: relative; z-index: 2; width: 100%; height: 100%; overflow: visible;
+}
+/* 零静置功耗：静置态暂停连续微动，悬停/互动/说话/聆听时 60fps 顺滑呼吸摆尾 */
+.fy-whale-body-anim { transform-origin: 180px 180px; }
+.fy-whale-tail-anim { transform-origin: 250px 215px; }
+.fy-whale-ahoge-anim { transform-origin: 180px 76px; }
+.fy-performer-wrap:hover .fy-whale-body-anim,
+.fy-performer-wrap.is-active .fy-whale-body-anim { animation: fy-whale-float 4.2s ease-in-out infinite; }
+.fy-performer-wrap:hover .fy-whale-tail-anim,
+.fy-performer-wrap.is-active .fy-whale-tail-anim { animation: fy-whale-tail 3.6s ease-in-out infinite; }
+.fy-performer-wrap:hover .fy-whale-ahoge-anim,
+.fy-performer-wrap.is-active .fy-whale-ahoge-anim { animation: fy-whale-ahoge 3.2s ease-in-out infinite; }
+.fy-whale-pupils { transform: translate(var(--look-x, 0px), var(--look-y, 0px)); transition: transform .1s linear; }
+.fy-performer-wrap.is-petting .fy-whale-body-anim { transform: scale(1.04, 0.95) translateY(4px); }
+.fy-performer-wrap.is-wobble .fy-whale-svg { animation: fy-wobble .42s var(--fy-ease-spring); }
+@keyframes fy-wobble { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-8px) rotate(-2deg); } 65% { transform: translateX(7px) rotate(2deg); } }
+
+.fy-portrait-img {
+  position: relative; z-index: 2; max-width: 100%; max-height: 100%; object-fit: contain;
+  mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
+  transform: translate(calc(var(--look-x, 0px) * 0.5), calc(var(--look-y, 0px) * 0.5));
+  transition: transform .15s linear;
+}
+.fy-live2d-canvas { position: relative; z-index: 2; width: 100%; height: 100%; }
+
+.fy-hit-head { position: absolute; left: 24%; right: 24%; top: 8%; height: 42%; z-index: 4; background: transparent; border: 0; cursor: grab; }
+.fy-hit-head:active { cursor: grabbing; }
+.fy-hit-body { position: absolute; left: 18%; right: 18%; top: 50%; bottom: 8%; z-index: 3; background: transparent; border: 0; cursor: pointer; }
+.fy-combo {
+  position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 6;
+  padding: 2px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff;
+  background: linear-gradient(135deg, #f43f5e, #fb923c); box-shadow: 0 4px 12px rgba(244, 63, 94, 0.45);
+  pointer-events: none;
+}
+
+/* Diegetic Desk Shelf (White Rice Bowl · ESP32 Figurine · 5 Channel Sea-Shells) */
+.fy-desk-shelf {
+  position: relative; z-index: 4; width: min(760px, 100%);
+  margin-top: -12px; padding: 12px 16px 10px;
+  border-radius: 20px 20px 14px 14px;
+  background: linear-gradient(180deg, var(--fy-desk-0), var(--fy-desk-1));
+  border: 1px solid var(--fy-border-strong); box-shadow: var(--fy-shadow-md), var(--fy-specular);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.fy-desk-prop {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 11px; border-radius: 12px;
+  border: 1px solid var(--fy-border-subtle); background: var(--fy-surface-glass);
+  color: var(--fy-ink-1); font-size: 12px; cursor: pointer;
+  transition: transform .18s var(--fy-ease-spring), border-color .16s;
+}
+.fy-desk-prop:hover { transform: translateY(-2px); border-color: var(--fy-accent); }
+.fy-desk-prop-title { font-weight: 650; display: block; line-height: 1.25; }
+.fy-desk-prop-sub { font-size: 11px; color: var(--fy-ink-2); display: block; line-height: 1.25; }
+.fy-desk-shells { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fy-shell-btn {
+  position: relative; display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px;
+  border-radius: 999px; border: 1px solid var(--fy-border-subtle); background: var(--fy-surface-1);
+  color: var(--fy-ink-1); font-size: 11.5px; font-weight: 550; cursor: pointer;
+  transition: transform .16s var(--fy-ease-spring), border-color .16s;
+}
+.fy-shell-btn:hover { transform: translateY(-2px); border-color: var(--fy-accent); }
+.fy-shell-btn.on { border-color: var(--fy-accent); box-shadow: 0 0 0 2px var(--fy-accent-glow); }
+
+.fy-voice-bars { display: inline-flex; align-items: center; gap: 2px; height: 14px; }
+.fy-voice-bars i { width: 2.5px; height: 100%; border-radius: 2px; background: var(--fy-accent-2); opacity: 0.45; }
+.fy-voice-bars.active i { opacity: 1; animation: fy-voice-wave .7s ease-in-out infinite; }
+.fy-voice-bars.active i:nth-child(2) { animation-delay: .12s; }
+.fy-voice-bars.active i:nth-child(3) { animation-delay: .24s; }
+.fy-voice-bars.active i:nth-child(4) { animation-delay: .36s; }
+
+/* Collapsible Translucent Chat Thread (Left Floating Wing — stays cleanly in upper sky above desk shelf) */
+.fy-chat-float {
+  position: absolute; left: 16px; top: 56px; bottom: auto; max-height: min(300px, calc(100% - 268px)); z-index: 5; width: 256px;
+  display: flex; flex-direction: column; border-radius: var(--fy-radius-lg);
+  background: var(--fy-surface-glass); border: 1px solid var(--fy-border-subtle);
+  box-shadow: var(--fy-shadow-md); overflow: hidden;
+}
+.fy-chat-head {
+  display: flex; align-items: center; justify-content: space-between; padding: 9px 12px;
+  border-bottom: 1px solid var(--fy-border-subtle); font-size: 12px; font-weight: 650;
+}
+.fy-chat-list { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.fy-chat-msg { padding: 7px 10px; border-radius: 12px; font-size: 12px; line-height: 1.5; max-width: 92%; }
+.fy-chat-msg.user { align-self: flex-end; background: var(--fy-accent); color: #ffffff; }
+.fy-chat-msg.assistant { align-self: flex-start; background: var(--fy-surface-1); border: 1px solid var(--fy-border-subtle); color: var(--fy-ink-1); }
+.fy-chat-cot { font-size: 11px; color: var(--fy-ink-3); border-left: 2px solid var(--fy-accent-2); padding-left: 6px; margin-bottom: 4px; }
+
+/* Bottom Companion Island Dock */
+.fy-dock-wrap { position: relative; z-index: 6; flex: none; display: flex; flex-direction: column; align-items: center; padding: 10px 14px 12px; }
+.fy-dock {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+  width: min(820px, 100%); padding: 7px 10px; border-radius: 20px;
+  background: var(--fy-surface-glass); border: 1px solid var(--fy-border-strong);
+  box-shadow: var(--fy-shadow-md), var(--fy-specular);
+}
+.fy-dk-pills { display: flex; align-items: center; gap: 5px; }
+.fy-dk-pill {
+  display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 10px;
+  border-radius: 12px; border: 1px solid var(--fy-border-subtle); background: var(--fy-surface-1);
+  color: var(--fy-ink-1); font-size: 12px; font-weight: 550; cursor: pointer; white-space: nowrap;
+  transition: transform .16s var(--fy-ease-spring), border-color .15s;
+}
+.fy-dk-pill:hover { transform: translateY(-2px); border-color: var(--fy-accent); }
+.fy-dk-kbd {
+  font-size: 10px; line-height: 1; padding: 2px 4px; border-radius: 4px;
+  color: var(--fy-ink-2); background: var(--fy-surface-well); border: 1px solid var(--fy-border-subtle);
+}
+.fy-dk-whisper {
+  flex: 1 1 210px; min-width: 170px; display: flex; align-items: center; gap: 6px;
+  padding: 2px 3px 2px 10px; border-radius: 999px;
+  background: var(--fy-surface-1); border: 1px solid var(--fy-border-subtle);
+}
+.fy-dk-whisper:focus-within { border-color: var(--fy-accent); box-shadow: 0 0 0 3px var(--fy-accent-glow); }
+.fy-dk-input { flex: 1; min-width: 0; height: 30px; border: 0; background: transparent; color: var(--fy-ink-1); font-size: 13px; outline: none; }
+.fy-dk-input::placeholder { color: var(--fy-ink-3); }
+.fy-dk-mic, .fy-dk-send {
+  flex: none; width: 30px; height: 30px; border: 0; border-radius: 50%; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 13px;
+}
+.fy-dk-mic { background: var(--fy-surface-well); color: var(--fy-ink-1); }
+.fy-dk-mic.rec { background: var(--fy-danger); color: #fff; animation: fy-pulse 1.2s infinite; }
+.fy-dk-send { background: linear-gradient(135deg, var(--fy-accent), var(--fy-accent-2)); color: #fff; }
+.fy-dk-utils { display: flex; align-items: center; gap: 5px; }
+
+/* Popovers & Slide-out Drawers (Solid Elevated Surface -> Zero bleed-through) */
+.fy-popover {
+  position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 12;
+  width: min(440px, calc(100% - 24px)); padding: 12px; border-radius: 16px;
+  background: var(--fy-surface-elevated); border: 1px solid var(--fy-border-strong);
+  box-shadow: var(--fy-shadow-lg); animation: fy-enter .18s var(--fy-ease-expo);
+}
+.fy-ward-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; max-height: 220px; overflow-y: auto; margin-top: 8px; }
+.fy-ward-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 4px;
+  border-radius: 10px; border: 1px solid var(--fy-border-subtle); background: var(--fy-surface-well);
+  color: var(--fy-ink-1); font-size: 11px; cursor: pointer;
+}
+.fy-ward-cell.on { border-color: var(--fy-accent); background: color-mix(in srgb, var(--fy-accent) 16%, transparent); color: var(--fy-accent); }
+
+.fy-drawer {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 10; width: min(384px, 100%);
+  display: flex; flex-direction: column; background: var(--fy-surface-elevated);
+  border-left: 1px solid var(--fy-border-strong); box-shadow: var(--fy-shadow-lg);
+  animation: fy-enter .2s var(--fy-ease-expo);
+}
+.fy-drw-head {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: calc(12px + var(--dsh-frame-top-clearance, 0px)) 14px 10px;
+  border-bottom: 1px solid var(--fy-border-subtle); font-size: 14px; font-weight: 700;
+}
+.fy-drw-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px 18px; display: flex; flex-direction: column; gap: 12px; }
+.fy-drw-card { padding: 11px 12px; border-radius: 12px; background: var(--fy-surface-well); border: 1px solid var(--fy-border-subtle); }
+.fy-drw-tabs { display: flex; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--fy-border-subtle); }
+.fy-drw-tab { padding: 6px 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--fy-ink-2); font-size: 12.5px; cursor: pointer; }
+.fy-drw-tab.on { color: var(--fy-accent); border-bottom-color: var(--fy-accent); font-weight: 650; }
+
+/* Latency Waterfall (only inside ESP32 drawer, never cluttering the main stage!) */
+.fy-lat-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--fy-border-subtle); margin: 8px 0; }
+.fy-lat-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 11.5px; color: var(--fy-ink-2); }
+
+/* Responsive Narrow Viewports (360 / 420 / 768) */
+@container fy-world (max-width: 960px) {
+  .fy-chat-float { display: none; }
+  .fy-stage.has-drawer .fy-sanctuary-body { padding-right: 16px; }
+}
+@container fy-world (max-width: 640px) {
+  .fy-rb-sub, .fy-dk-kbd, .fy-rb-lbl { display: none; }
+  .fy-performer-wrap { height: 220px; }
+  .fy-desk-shelf { padding: 8px 10px; gap: 8px; }
+  .fy-drawer { top: auto; height: 64%; width: 100%; border-left: 0; border-top: 1px solid var(--fy-border-strong); border-radius: 18px 18px 0 0; }
+}
+@container fy-world (max-width: 520px) {
+  .fy-ribbon { padding: calc(8px + var(--dsh-frame-top-clearance, 0px)) 10px 6px; gap: 6px; flex-wrap: wrap; }
+  .fy-rb-left, .fy-rb-right { gap: 4px; flex-wrap: wrap; }
+  .fy-rb-pill, .fy-rb-btn { height: 26px; padding: 0 8px; font-size: 11px; }
+  .fy-seg-opt, .fy-seg-btn { height: 22px; padding: 0 7px; font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fy-whale-body-anim, .fy-whale-tail-anim, .fy-whale-ahoge-anim, .fy-cot-dot, .fy-rb-beacon, .fy-voice-bars i { animation: none !important; }
+}

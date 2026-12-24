@@ -147,15 +147,20 @@ const EXPECTED = [
   '/dsh-feiyu/api/world',
   '/dsh-feiyu/api/interact',
   '/dsh-feiyu/api/stream',
+  // 全栈升维 4 条新路由（设置聚合 / 浏览器语音直听与识别 / 本机 Live2D 资产桥）
+  '/dsh-feiyu/api/settings/bootstrap',
+  '/dsh-feiyu/api/voice/speak',
+  '/dsh-feiyu/api/voice/listen',
+  '/dsh-feiyu/api/avatar/live2d',
 ]
 
 const { default: plugin } = await import('../lib/index.js')
 
-test('apply：注册 39 条 exact 路由，顺序与路径逐条相等', () => {
+test('apply：注册 43 条 exact 路由，顺序与路径逐条相等', () => {
   plugin.apply(ctx)
   assert.deepEqual(registered.map((r) => r.kind), EXPECTED.map(() => 'exact'))
   assert.deepEqual(registered.map((r) => r.path), EXPECTED)
-  assert.equal(registered.length, 39)
+  assert.equal(registered.length, 43)
   for (const r of registered) {
     assert.equal(typeof r.handler, 'function', r.path + ' 缺 handler')
     byPath.set(r.path, r)
