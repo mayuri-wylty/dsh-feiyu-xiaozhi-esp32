@@ -24,8 +24,8 @@ src/client/
     Primitives.jsx         # WhaleIcon / Card / ChannelCard / Toggle / Segmented / DangerZone / ReleaseGateDialog
     CommandPalette.jsx     # ⌘K / Ctrl+K 全局快捷命令舱
   stage/
-    WhalePlushRig.jsx      # Track 1 默认形象：DeepSeek 几何高定蓝鲸精灵（21 情绪 + RMS 嘴型 + 白饭碗）
-    AvatarStage.jsx        # 三轨形象舞台（蓝鲸精灵 / 2.5D 本地立绘 / 桌面 GPU Live2D）
+    WhalePlushRig.jsx      # Track 1 默认形象：大肥鱼 DeepSeek 拟人化蓝鲸女仆立绘（21 情绪 + 声纹光晕 + 白饭碗）
+    AvatarStage.jsx        # 三轨形象舞台（女仆立绘 / 2.5D 自定义立绘 / 桌面 GPU Live2D）
     AmbientCanvas.js       # 零静置功耗按需唤醒水面粒子画布（静置 0 rAF）
     StageDrawers.jsx       # 21 表情衣橱、派活、通道抽屉（含 ESP32 延迟瀑布）与手账抽屉
     StagePage.jsx          # 「大肥鱼 · 世界」主页面

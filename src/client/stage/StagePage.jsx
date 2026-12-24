@@ -26,7 +26,7 @@ const DOCK_PILLS = [
 ]
 
 const APPEARANCE_MODES = [
-  { id: 'plush', label: '蓝鲸精灵' },
+  { id: 'plush', label: '女仆立绘' },
   { id: 'portrait', label: '自定义立绘' },
   { id: 'live2d', label: 'Live2D' },
 ]
@@ -395,7 +395,7 @@ export function StageSection() {
     { id: 'pet', label: '摸摸大肥鱼的头', group: '互动', keywords: 'pet 摸头', run: () => interact('pet') },
     { id: 'feed', label: '添一碗热白饭（喂食）', group: '互动', keywords: 'feed 白饭 喂鱼干 饭钱', run: () => interact('feed') },
     { id: 'ward', label: '打开 21 表情衣橱', group: '外观', keywords: 'emotion 表情', run: () => setWardOpen(true) },
-    { id: 'look', label: '切换外观模式（蓝鲸精灵 / 立绘 / Live2D）', group: '外观', keywords: 'appearance live2d portrait', run: cycleAppearance },
+    { id: 'look', label: '切换外观模式（女仆立绘 / 自定义立绘 / Live2D）', group: '外观', keywords: 'appearance live2d portrait maid 女仆', run: cycleAppearance },
     { id: 'zen', label: zen ? '退出禅模式 (F)' : '进入禅模式 (F)', group: '外观', keywords: 'zen 禅模式 专注', run: () => setZen((v) => !v) },
     { id: 'sfx', label: audioOn ? '关闭水声氛围音效' : '开启水声氛围音效', group: '声音', keywords: 'water sfx 水声', run: () => { const v = !audioOn; setAudioOn(v); synthRef.current?.setEnabled(v) } },
     { id: 'demo', label: demo ? '退出演示态' : '开启演示态预览', group: '预览', keywords: 'demo 演示', run: () => setDemo((v) => !v) },
@@ -464,7 +464,7 @@ export function StageSection() {
               <span>{model.doctor.blocker > 0 ? '阻断 ' + model.doctor.blocker : '注意 ' + model.doctor.warn}</span>
             </button>
           ) : null}
-          <button type="button" className="fy-rb-btn" onClick={cycleAppearance} title="切换形象轨道（蓝鲸精灵 / 自定义立绘 / Live2D）">
+          <button type="button" className="fy-rb-btn" onClick={cycleAppearance} title="切换形象轨道（女仆立绘 / 自定义立绘 / Live2D）">
             <span>✦</span><span className="fy-rb-lbl">{curLook.label}</span>
           </button>
           <button type="button" className={'fy-rb-btn' + (voiceSpeakOn ? ' on' : '')} title="开关语音朗读（水声氛围可在 ⌘K 单独控制）" onClick={() => setVoiceSpeakOn((v) => !v)}>

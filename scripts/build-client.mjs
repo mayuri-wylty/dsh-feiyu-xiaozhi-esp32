@@ -54,7 +54,7 @@ async function compile() {
     external: ['react'],
     minify: true,
     legalComments: 'none',
-    loader: { '.js': 'jsx', '.jsx': 'jsx' },
+    loader: { '.js': 'jsx', '.jsx': 'jsx', '.webp': 'dataurl', '.png': 'dataurl' },
     plugins: [cssMinifyPlugin],
   })
   const inner = lf(res.outputFiles[0].text).trim()

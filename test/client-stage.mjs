@@ -1,6 +1,6 @@
 /**
  * 栖境（大肥鱼 · 世界 / feiyu-world）V2 全场景渲染、互动与安全测试：
- *   1. 首屏：.fy-stage.fy-world、GET /world?view=core、DeepSeek 蓝鲸精灵 WhalePlushRig、
+ *   1. 首屏：.fy-stage.fy-world、GET /world?view=core、大肥鱼 DeepSeek 蓝鲸女仆 FeiyuMaidRig、
  *      书桌台面（白饭饭钱 + 5 通道海螺 + 小智语音）、左侧对话流（含 CoT 思路）与底部陪伴坞；
  *   2. 实时互动：摸头/添白饭/戳戳/夸夸/晚安/悄悄话/21 表情衣橱全部 POST /interact；
  *   3. 跨槽单例 SSE：hello → live、thinking_delta/reply_delta 实时 CoT 流、interact 去重、onerror → retry；
@@ -181,11 +181,28 @@ const byCls = (c, r = tree) => collect(r, (n) => hasCls(n, c))
 const byAttr = (k, v, r = tree) => collect(r, (n) => n.props[k] === v)
 const textOf = (n) => (n == null ? '' : (typeof n === 'string' || typeof n === 'number' ? String(n) : (n.children || []).map(textOf).join(' ')))
 
-// 1. 首屏：热路径 GET /world?view=core + WhalePlushRig + 书桌 + 陪伴坞
+// 1. 首屏：热路径 GET /world?view=core + FeiyuMaidRig + 书桌 + 陪伴坞
 await render()
 assert.ok(hasCls(tree, 'fy-stage') && hasCls(tree, 'fy-world'))
 assert.ok(fetchLog.some((c) => c.url === '/dsh-feiyu/api/world?view=core'), '首屏应请求轻量化 /world?view=core')
-assert.equal(byAttr('data-whale-plush', 'true').length, 1, '默认应渲染 DeepSeek 蓝鲸精灵 WhalePlushRig')
+assert.equal(byAttr('data-whale-plush', 'true').length, 1, '默认应渲染大肥鱼 DeepSeek 蓝鲸女仆 FeiyuMaidRig')
+assert.equal(byAttr('data-feiyu-maid', 'true').length, 1, '默认角色应带有 data-feiyu-maid 标识')
+const maidImgs = byCls('fy-maid-img')
+assert.equal(maidImgs.length, 1, '默认角色应渲染内联大肥鱼女仆立绘 img')
+assert.ok(String(maidImgs[0].props.src || '').startsWith('data:image/webp;base64,'), '默认女仆立绘应以内联 WebP Data URI 打包')
+// 校验 6 套情绪差分映射齐全且各具独立内联立绘
+const spriteExpect = { neutral: 'default', happy: 'happy', embarrassed: 'shy', angry: 'angry', crying: 'sad', thinking: 'thinking' }
+const spriteSrcSet = new Set()
+for (const [emo, sp] of Object.entries(spriteExpect)) {
+  assert.equal(T.whalePlushSpec(emo).sprite, sp, `情绪 ${emo} 应映射到差分立绘 ${sp}`)
+  const el = wrap(T.FeiyuMaidRig)({ emotion: emo })
+  const bodyAnim = collect(el, (n) => hasCls(n, 'fy-maid-body-anim'))[0]
+  assert.equal(bodyAnim?.props?.style?.transform, undefined, '呼吸动画层不应挂内联 transform，避免覆盖摸头或悬停动效')
+  const img = collect(el, (n) => hasCls(n, 'fy-maid-img'))[0]
+  assert.ok(String(img?.props?.src || '').startsWith('data:image/webp;base64,'), `差分立绘 ${sp} 应为内联 WebP`)
+  spriteSrcSet.add(img.props.src)
+}
+assert.equal(spriteSrcSet.size, 6, '6 套常用情绪差分立绘应各不相同')
 assert.equal(byCls('fy-desk-shelf').length, 1)
 assert.deepEqual(byCls('fy-shell-btn').map((n) => n.props['data-channel']), ['bilibili', 'douyin', 'qq', 'wechat', 'esp32'])
 assert.ok(textOf(tree).includes('白饭饭钱') && textOf(tree).includes('2 碗'))
@@ -256,4 +273,4 @@ eng.splash(100, 100)
 eng.destroy()
 
 unmount()
-console.log('client-stage ✓  蓝鲸精灵 / 热路径加载 / SSE CoT 思考流 / 21 表情 / 演示零写 / 零闲置画布全部通过')
+console.log('client-stage ✓  大肥鱼蓝鲸女仆 / 热路径加载 / SSE CoT 思考流 / 21 表情 / 演示零写 / 零闲置画布全部通过')

@@ -75,33 +75,48 @@
   font-size: 11px; cursor: pointer; padding: 0 4px; font-weight: 600;
 }
 
-/* Character Stage (Frame-Free DeepSeek Blue Whale Plush / 2.5D Portrait / Live2D) */
+/* Character Stage (Frame-Free DeepSeek Blue-Whale Maid / 2.5D Custom Portrait / Live2D) */
 .fy-performer-wrap {
-  position: relative; width: min(380px, 84vw); height: min(300px, 44vh);
+  position: relative; width: min(380px, 84vw); height: min(336px, 47vh);
   display: flex; align-items: flex-end; justify-content: center;
   touch-action: none; user-select: none;
 }
 .fy-performer-aura {
-  position: absolute; bottom: 18px; width: 250px; height: 210px; border-radius: 50%;
+  position: absolute; bottom: 18px; width: 256px; height: 224px; border-radius: 50%;
   background: radial-gradient(circle, color-mix(in srgb, var(--world-accent, var(--fy-accent)) 28%, transparent) 0%, transparent 72%);
   pointer-events: none; transition: background .4s;
 }
-.fy-whale-svg {
-  position: relative; z-index: 2; width: 100%; height: 100%; overflow: visible;
+.fy-maid-rig {
+  position: relative; z-index: 2; width: 100%; height: 100%;
+  display: flex; align-items: flex-end; justify-content: center;
 }
-/* 零静置功耗：静置态暂停连续微动，悬停/互动/说话/聆听时 60fps 顺滑呼吸摆尾 */
-.fy-whale-body-anim { transform-origin: 180px 180px; }
-.fy-whale-tail-anim { transform-origin: 250px 215px; }
-.fy-whale-ahoge-anim { transform-origin: 180px 76px; }
-.fy-performer-wrap:hover .fy-whale-body-anim,
-.fy-performer-wrap.is-active .fy-whale-body-anim { animation: fy-whale-float 4.2s ease-in-out infinite; }
-.fy-performer-wrap:hover .fy-whale-tail-anim,
-.fy-performer-wrap.is-active .fy-whale-tail-anim { animation: fy-whale-tail 3.6s ease-in-out infinite; }
-.fy-performer-wrap:hover .fy-whale-ahoge-anim,
-.fy-performer-wrap.is-active .fy-whale-ahoge-anim { animation: fy-whale-ahoge 3.2s ease-in-out infinite; }
-.fy-whale-pupils { transform: translate(var(--look-x, 0px), var(--look-y, 0px)); transition: transform .1s linear; }
-.fy-performer-wrap.is-petting .fy-whale-body-anim { transform: scale(1.04, 0.95) translateY(4px); }
-.fy-performer-wrap.is-wobble .fy-whale-svg { animation: fy-wobble .42s var(--fy-ease-spring); }
+.fy-maid-fx {
+  position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none;
+}
+.fy-maid-fx-back { z-index: 1; }
+.fy-maid-fx-front { z-index: 3; }
+.fy-maid-body-anim {
+  position: relative; z-index: 2; height: 98%; display: flex; align-items: flex-end; justify-content: center;
+  transform-origin: 50% 82%;
+}
+.fy-maid-pet-layer,
+.fy-maid-pose {
+  height: 100%; display: flex; align-items: flex-end; justify-content: center;
+  transform-origin: 50% 82%; transition: transform .22s var(--fy-ease-spring);
+}
+.fy-maid-img {
+  max-width: 100%; max-height: 100%; width: auto; height: 100%; object-fit: contain; display: block;
+  pointer-events: none;
+  mask-image: linear-gradient(to bottom, #000 90%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 90%, transparent 100%);
+  transform: translate(calc(var(--look-x, 0px) * 0.45), calc(var(--look-y, 0px) * 0.38));
+  transition: transform .14s linear, filter .25s ease;
+}
+/* 零静置功耗：静置态暂停连续微动，悬停/互动/说话/聆听时 60fps 顺滑呼吸 */
+.fy-performer-wrap:hover .fy-maid-body-anim,
+.fy-performer-wrap.is-active .fy-maid-body-anim { animation: fy-whale-float 4.2s ease-in-out infinite; }
+.fy-performer-wrap.is-petting .fy-maid-pet-layer { transform: scale(1.03, 0.96) translateY(4px); }
+.fy-performer-wrap.is-wobble .fy-maid-rig { animation: fy-wobble .42s var(--fy-ease-spring); }
 @keyframes fy-wobble { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-8px) rotate(-2deg); } 65% { transform: translateX(7px) rotate(2deg); } }
 
 .fy-portrait-img {
@@ -113,9 +128,9 @@
 }
 .fy-live2d-canvas { position: relative; z-index: 2; width: 100%; height: 100%; }
 
-.fy-hit-head { position: absolute; left: 24%; right: 24%; top: 8%; height: 42%; z-index: 4; background: transparent; border: 0; cursor: grab; }
+.fy-hit-head { position: absolute; left: 24%; right: 24%; top: 2%; height: 36%; z-index: 4; background: transparent; border: 0; cursor: grab; }
 .fy-hit-head:active { cursor: grabbing; }
-.fy-hit-body { position: absolute; left: 18%; right: 18%; top: 50%; bottom: 8%; z-index: 3; background: transparent; border: 0; cursor: pointer; }
+.fy-hit-body { position: absolute; left: 18%; right: 18%; top: 38%; bottom: 6%; z-index: 3; background: transparent; border: 0; cursor: pointer; }
 .fy-combo {
   position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 6;
   padding: 2px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff;
@@ -276,5 +291,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fy-whale-body-anim, .fy-whale-tail-anim, .fy-whale-ahoge-anim, .fy-cot-dot, .fy-rb-beacon, .fy-voice-bars i { animation: none !important; }
+  .fy-maid-body-anim, .fy-maid-rig, .fy-cot-dot, .fy-rb-beacon, .fy-voice-bars i { animation: none !important; }
 }

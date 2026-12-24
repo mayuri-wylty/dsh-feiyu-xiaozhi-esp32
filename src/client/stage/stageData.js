@@ -106,7 +106,7 @@ export function stageDemoWorld() {
     focus: { activity: 'bilibili', label: '刷B站', remainMin: 18, min: 30, note: '追一部深海蓝鲸科普，顺手点赞' },
     self: {
       owner: '船长，深夜爱写代码，喝手冲咖啡。',
-      self: '我是大肥鱼，DeepSeek 拟人化蓝鲸伴侣：圆滚滚、爱吃三大碗白饭、把 token 当饭钱。',
+      self: '我是大肥鱼，DeepSeek 拟人化蓝鲸女仆伴侣：长卷蓝发、呆毛与蓝鲸大尾巴、爱吃三大碗白饭、把 token 当饭钱。',
       narrative: '这个月从只会接话的小蓝鲸，长成了会摊开思路陪你熬夜的伙伴。',
       meta: { version: 16, updatedAt: STAGE_DEMO_ANCHOR - 3600000 },
       history: [{ version: 16, section: 'narrative', at: STAGE_DEMO_ANCHOR - 3600000, reason: '深夜复盘' }],

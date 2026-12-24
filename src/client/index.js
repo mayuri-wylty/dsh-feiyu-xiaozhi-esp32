@@ -16,7 +16,7 @@ import {
 import { PrivacyAudit } from './components/PrivacyAudit.jsx'
 import { RecallTraceDrawer } from './components/RecallTraceDrawer.jsx'
 import { StageSection } from './stage/StagePage.jsx'
-import { WhalePlushRig, whalePlushSpec } from './stage/WhalePlushRig.jsx'
+import { FeiyuMaidRig, WhalePlushRig, whalePlushSpec } from './stage/WhalePlushRig.jsx'
 import { createSanctuaryEngine } from './stage/AmbientCanvas.js'
 import { deriveStageModel, guardStageDemo, stageDemoWorld, stageSimulateInteract } from './stage/stageData.js'
 import { MemoryPage } from './memory/MemoryPage.jsx'
@@ -158,6 +158,7 @@ export const __test = {
   ExperimentalZone,
   FeiyuSection,
   StageSection,
+  FeiyuMaidRig,
   WhalePlushRig,
   whalePlushSpec,
   createSanctuaryEngine,

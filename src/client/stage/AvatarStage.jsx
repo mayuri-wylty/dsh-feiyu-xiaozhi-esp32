@@ -1,11 +1,11 @@
 // 三轨无缝形象舞台（AvatarStage）
-//   Track 1（默认）：DeepSeek 几何高定蓝鲸精灵（WhalePlushRig，零外链秒开、零恐怖谷）
-//   Track 2：2.5D 本地高精度立绘（~/.feiyu-ai/avatar/portraits/，无框羽化 + 视差呼吸）
+//   Track 1（默认）：大肥鱼 DeepSeek 拟人化蓝鲸女仆立绘（FeiyuMaidRig，零外链秒开 + 21 情绪动效）
+//   Track 2：2.5D 本地自定义立绘（~/.feiyu-ai/avatar/portraits/，无框羽化 + 视差呼吸）
 //   Track 3：桌面 GPU 60fps Live2D（懒加载本机已授权 ~/.feiyu-ai/avatar/cache/，彻底告别 120×120 白底 GIF）
 import { useEffect, useRef, useState } from '../lib/react.js'
 import { API, api } from '../lib/api.js'
 import { clampNum, unrefTimer } from '../lib/utils.js'
-import { WhalePlushRig } from './WhalePlushRig.jsx'
+import { FeiyuMaidRig } from './WhalePlushRig.jsx'
 
 function loadScriptOnce(src) {
   if (typeof document === 'undefined') return Promise.reject(new Error('no dom'))
@@ -186,7 +186,7 @@ export function AvatarStage({
           onError={() => setImgErr((prev) => Object.assign({}, prev, { [portraitName]: true }))}
         />
       ) : (
-        <WhalePlushRig emotion={shown} speaking={speaking} mouthOpen={mouthOpen} voiceState={voiceState} fedPulse={fedPulse} />
+        <FeiyuMaidRig emotion={shown} speaking={speaking} mouthOpen={mouthOpen} voiceState={voiceState} fedPulse={fedPulse} />
       )}
 
       {/* 上半区揉搓摸头 */}
