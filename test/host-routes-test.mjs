@@ -64,12 +64,15 @@ const ctx = {
 }
 
 // ── 假 req / res ───────────────────────────────────────────────────────────
-function makeReq({ method = 'GET', url = '/', host = '127.0.0.1:3080', body = '' } = {}) {
+function makeReq({ method = 'GET', url = '/', host = '127.0.0.1:3080', origin, remoteAddress, body = '' } = {}) {
   const handlers = {}
+  const headers = { host }
+  if (origin !== undefined) headers.origin = origin
   const req = {
     method,
     url,
-    headers: { host },
+    headers,
+    ...(remoteAddress !== undefined ? { socket: { remoteAddress } } : {}),
     on(ev, fn) { (handlers[ev] ||= []).push(fn); return req },
     destroy() {},
     emit(ev, arg) { for (const fn of handlers[ev] || []) fn(arg) },
@@ -209,7 +212,7 @@ test('信任栅栏：connection.requestRejection 的返回码原样透传、无�
   }
 })
 
-test('信任栅栏：connection 缺失时 fail-closed 回 503', async () => {
+test('信任栅栏：connection 缺失且无已验证回环 socket 时 fail-closed 回 503', async () => {
   const prev = connValue
   try {
     connValue = null
@@ -217,6 +220,29 @@ test('信任栅栏：connection 缺失时 fail-closed 回 503', async () => {
     const res = await call('/dsh-feiyu/api/config')
     assert.equal(res.statusCode, 503)
     assert.deepEqual(bodyOf(res), { ok: false, error: '信任栅栏不可用，拒绝访问（fail-closed）' })
+  } finally {
+    connValue = prev
+    ctx.connection = prev
+  }
+})
+
+test('信任栅栏：DSH 0.2.2+ 缺 requestRejection 时仅对已验证本机回环 socket + 合法 Origin 降级放行', async () => {
+  const prev = connValue
+  try {
+    connValue = {}
+    ctx.connection = connValue
+    const localOrigin = ['http:', '', '127.0.0.1:3080'].join('/')
+    const lanOrigin = ['http:', '', '192.168.1.50:8080'].join('/')
+    const ok1 = await call('/dsh-feiyu/api/config', { remoteAddress: '127.0.0.1', origin: localOrigin })
+    assert.equal(ok1.statusCode, 200)
+    const ok2 = await call('/dsh-feiyu/api/config', { host: '[::1]:3080', remoteAddress: '::1' })
+    assert.equal(ok2.statusCode, 200)
+    const badOrigin = await call('/dsh-feiyu/api/config', { remoteAddress: '127.0.0.1', origin: lanOrigin })
+    assert.equal(badOrigin.statusCode, 403)
+    assert.deepEqual(bodyOf(badOrigin), { ok: false, error: '拒绝跨源访问' })
+    const spoofed = await call('/dsh-feiyu/api/config', { host: '127.0.0.1:3080', remoteAddress: '192.168.1.99' })
+    assert.equal(spoofed.statusCode, 403)
+    assert.deepEqual(bodyOf(spoofed), { ok: false, error: '只接受本机回环访问' })
   } finally {
     connValue = prev
     ctx.connection = prev
