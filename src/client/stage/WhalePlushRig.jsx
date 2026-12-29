@@ -1,7 +1,6 @@
-// 大肥鱼（DeepSeek 拟人化蓝鲸女仆形象）—— 默认内置主形象
-// 设计原则：采用定制绘制的 DeepSeek 拟人化蓝鲸女仆 6 套像素对齐差分表情立绘
-// （日常 / 开心 / 害羞 / 生气 / 委屈 / 思考），零外链内联秒开、切表情零位移；
-// 叠加 21 情绪动态表情徽章、WebAudio RMS 声纹光晕、桌角热腾腾白饭碗、鼠标视差与零静置功耗呼吸动效。
+// 大肥鱼（DeepSeek 拟人化蓝鲸女仆形象）—— 6 套像素对齐内联 WebP 立绘
+// 注：静态 WebP 已自带完整五官/表情/呆毛，不在外部强叠固定坐标矢量唇形或眨眼弧，
+// 保持立绘整体呼吸、表情徽章、实时声纹环/声纹条、算力温泉暖雾与桌角白饭碗协同。
 import { clampNum } from '../lib/utils.js'
 import feiyuMaidDefault from '../assets/feiyu-maid-default.webp'
 import feiyuMaidHappy from '../assets/feiyu-maid-happy.webp'
@@ -122,12 +121,25 @@ function EmotionBadge({ badge }) {
   )
 }
 
-export function FeiyuMaidRig({ emotion = 'neutral', speaking = false, mouthOpen = 0, voiceState = 'idle', fedPulse = false }) {
+export function FeiyuMaidRig({
+  emotion = 'neutral',
+  speaking = false,
+  mouthOpen = 0,
+  viseme = 'rest',
+  voiceState = 'idle',
+  fedPulse = false,
+  telemetry = null,
+}) {
   const spec = whalePlushSpec(emotion)
   const spriteSrc = FEIYU_MAID_SPRITES[spec.sprite] || FEIYU_MAID_SPRITES.default
   const liveMouth = clampNum(mouthOpen > 0.05 ? mouthOpen : (speaking || voiceState === 'speaking' ? 0.52 : 0), 0, 1)
   const isListening = voiceState === 'listening' || voiceState === 'thinking'
   const showRiceSteam = spec.emotion === 'delicious' || fedPulse
+  const isHotSpring = telemetry?.envMood === 'hotspring'
+
+  const effectiveViseme = viseme && viseme !== 'rest'
+    ? viseme
+    : (liveMouth > 0.62 ? 'a' : (liveMouth > 0.34 ? 'e' : (liveMouth > 0.12 ? 'u' : 'rest')))
 
   const bodyTransform = spec.puff !== 1 || spec.tilt !== 0
     ? `scale(${spec.puff}) rotate(${spec.tilt}deg)`
@@ -142,10 +154,14 @@ export function FeiyuMaidRig({ emotion = 'neutral', speaking = false, mouthOpen 
       data-feiyu-maid="true"
       data-emotion={spec.emotion}
       data-sprite={spec.sprite}
+      data-viseme={effectiveViseme}
     >
-      {/* 接地柔影 + 说话/聆听声纹环 */}
+      {/* 接地柔影 + 说话/聆听声纹环 + 算力温泉暖雾光晕 */}
       <svg className="fy-maid-fx fy-maid-fx-back" viewBox="0 0 360 320" aria-hidden="true">
         <ellipse cx="176" cy="306" rx="94" ry="10" fill="rgba(15, 35, 90, 0.22)" />
+        {isHotSpring ? (
+          <ellipse cx="176" cy="284" rx="112" ry="26" fill="rgba(251, 146, 60, 0.18)" />
+        ) : null}
         {(speaking || isListening) ? (
           <ellipse
             cx="176" cy="176" rx={116 + liveMouth * 12} ry={124 + liveMouth * 8}
@@ -157,7 +173,7 @@ export function FeiyuMaidRig({ emotion = 'neutral', speaking = false, mouthOpen 
         ) : null}
       </svg>
 
-      {/* 大肥鱼 DeepSeek 拟人化蓝鲸女仆差分立绘主体（呼吸 / 摸头压缩 / 情绪微倾 / 视线视差四层解耦，互不覆盖 transform） */}
+      {/* 大肥鱼 DeepSeek 拟人化蓝鲸女仆差分立绘主体（保持 .fy-maid-body-anim 零内联 transform 契约！） */}
       <div className="fy-maid-body-anim">
         <div className="fy-maid-pet-layer">
           <div className="fy-maid-pose" style={bodyTransform ? { transform: bodyTransform } : undefined}>
@@ -172,7 +188,7 @@ export function FeiyuMaidRig({ emotion = 'neutral', speaking = false, mouthOpen 
         </div>
       </div>
 
-      {/* 前景情绪徽章、说话声纹律动与桌角白饭碗 */}
+      {/* 前景氛围层：情绪徽章、实时 RMS 声纹条与桌角白饭碗 */}
       <svg className="fy-maid-fx fy-maid-fx-front" viewBox="0 0 360 320" aria-hidden="true">
         <EmotionBadge badge={spec.badge} />
 
@@ -185,10 +201,10 @@ export function FeiyuMaidRig({ emotion = 'neutral', speaking = false, mouthOpen 
           </g>
         ) : null}
 
-        {/* 桌角标志性白饭碗（喂饭 / 馋饭时冒热气） */}
-        <g transform="translate(36, 256)" opacity={showRiceSteam ? 1 : 0.88}>
-          {showRiceSteam ? (
-            <g fill="none" stroke="#bae6fd" strokeWidth="2.2" strokeLinecap="round" opacity="0.9">
+        {/* 桌角标志性白饭碗（喂饭 / 馋饭 / 算力温泉蒸饭时冒热气） */}
+        <g transform="translate(36, 256)" opacity={showRiceSteam || isHotSpring ? 1 : 0.88}>
+          {(showRiceSteam || isHotSpring) ? (
+            <g fill="none" stroke={isHotSpring ? '#fdba74' : '#bae6fd'} strokeWidth="2.2" strokeLinecap="round" opacity="0.9">
               <path d="M 16 -4 Q 12 -14 17 -22" />
               <path d="M 28 -6 Q 24 -16 29 -25" />
               <path d="M 40 -4 Q 36 -14 41 -22" />
@@ -203,5 +219,4 @@ export function FeiyuMaidRig({ emotion = 'neutral', speaking = false, mouthOpen 
   )
 }
 
-// 兼容导出：保留 WhalePlushRig 符号名供现有模块与单测引用
 export const WhalePlushRig = FeiyuMaidRig

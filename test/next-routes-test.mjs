@@ -159,5 +159,5 @@ test('清理资源与临时目录', () => {
     const d = fn()
     if (typeof d === 'function') d()
   }
-  fs.rmSync(TMP, { recursive: true, force: true })
+  try { fs.rmSync(TMP, { recursive: true, force: true }) } catch {}
 })

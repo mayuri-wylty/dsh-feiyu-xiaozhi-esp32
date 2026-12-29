@@ -177,7 +177,10 @@ export function NumberField({ label, value, onChange, onCommit, suffix, min = 0,
   )
 }
 
-export function ChannelCard({ id, title, icon, state, statusTitle, channel, enabled, busy, onToggle, toggle, action, actions, group = 'channels', bento = 'half', children }) {
+export function ChannelCard({ id, title, icon, state, statusTitle, channel, enabled, savedBadge, forceOpen = false, busy, onToggle, toggle, action, actions, group = 'channels', bento = 'half', children }) {
+  const [manualExpanded, setManualExpanded] = useState(false)
+  const canFold = enabled === false
+  const isCollapsed = canFold && !manualExpanded && !forceOpen
   const actNode = actions || action
   const tgNode = toggle || (typeof onToggle === 'function'
     ? <Toggle on={!!enabled} disabled={!!busy} label={title} onChange={onToggle} />
@@ -189,16 +192,35 @@ export function ChannelCard({ id, title, icon, state, statusTitle, channel, enab
       data-bento={bento}
       data-channel={channel}
       data-enabled={enabled === undefined ? undefined : String(!!enabled)}
+      data-collapsed={isCollapsed ? 'true' : undefined}
       className="fy-card fy-channel"
       {...spotlightProps()}
     >
       <div className="fy-card-head">
-        <div className="fy-card-title">{icon}<StatusDot state={state} title={statusTitle} /><span>{title}</span></div>
+        <div className="fy-card-title">
+          {icon}
+          <StatusDot state={state} title={statusTitle} />
+          <span>{title}</span>
+          {savedBadge ? <span className="fy-saved-chip" role="status">✓ 已保存</span> : null}
+        </div>
         {tgNode ? (
           <div className="fy-card-act">{tgNode}{actNode}</div>
         ) : (actNode || null)}
       </div>
-      <div className="fy-card-body">{children}</div>
+      {canFold ? (
+        <div className="fy-fold-bar">
+          <span>{isCollapsed ? '通道未启用 · 已收起高级参数' : '预配模式（打开右上开关后生效）'}</span>
+          <button
+            type="button"
+            className="fy-details-toggle"
+            aria-expanded={isCollapsed ? 'false' : 'true'}
+            onClick={() => setManualExpanded((v) => !v)}
+          >
+            {isCollapsed ? '展开预配 ▾' : '收起预配 ▴'}
+          </button>
+        </div>
+      ) : null}
+      <div className={'fy-card-body' + (isCollapsed ? ' is-collapsed' : '')}>{children}</div>
     </section>
   )
 }

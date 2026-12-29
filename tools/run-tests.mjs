@@ -154,6 +154,13 @@ const TESTS = [
   'v2-memory-privacy-test.mjs',
   'v2-handoff-ambient-test.mjs',
   'client-v2-test.mjs',
+  // V3 共生体演进反例与契约测试套件（T01-T14）
+  'v3-theme-and-llm-test.mjs',
+  'v3-vision-and-stage-test.mjs',
+  'v3-brain-and-outbox-test.mjs',
+  'v3-esp32-and-parasite-test.mjs',
+  // V3 第一性原理审查 10 项跨模块真闭环集成测试套件
+  'v3-first-principles-loop-test.mjs',
 ]
 
 const filter = process.argv[2] || ''

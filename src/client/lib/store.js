@@ -1,5 +1,5 @@
-// 跨槽位全局共享 Store（世界 · 记忆 · 设置 三入口共享同一套热缓存与单例 SSE 连接）
-// 切页 20 轮零重复 SSE 开关、零全量冷重拉；支持跨屏带上下文跳转（如从记忆星海拉去世界开聊）。
+// 跨槽位全局共享 Store（世界 · 记忆 · 设置 · 全局伴随微件共享同一套热缓存与单例 SSE 连接）
+// 切页 20 轮零重复 SSE 开关、零全量冷重拉；支持跨屏带上下文跳转、屏幕陪看句柄与 ESP32 空间游动状态同步。
 import { useEffect, useState } from './react.js'
 import { API, api } from './api.js'
 import { unrefTimer } from './utils.js'
@@ -24,11 +24,17 @@ const initialState = () => ({
   settingsAt: 0,
   // 跨屏意图（从记忆星海点“拉去世界聊”）
   pendingChatPrompt: '',
-  // V2 SSE v3 实时状态（Outbox / Handoff / RecallTrace / AmbientTotem）
+  // V2 / V3 SSE 实时状态（Outbox / Handoff / RecallTrace / AmbientTotem / CoWatch / SpatialHandoff）
   outboxPendingCount: 0,
   lastHandoff: null,
   lastRecallTrace: null,
   ambientFrame: null,
+  cowatchActive: false,
+  stopCowatch: null,
+  swumToEsp32: false,
+  spatialHandoff: null,
+  activePanel: '',
+  demoMode: false,
 })
 
 let state = initialState()
@@ -40,6 +46,12 @@ let sseUsers = 0
 let sseRetryTimer = 0
 let sseAttempt = 0
 let sseCloseGrace = 0
+
+// 跨槽位全局桌面活跃度监测单例（切离主舞台后依然持续追踪真实键鼠闲置时长，不因窗口后台化谎报 180s）
+let presenceUsers = 0
+let presenceTimer = 0
+let presenceLastInputAt = Date.now()
+let presenceDetach = null
 
 function emit() {
   for (const fn of Array.from(listeners)) {
@@ -56,8 +68,19 @@ export function patchStore(patch) {
   emit()
 }
 
+function stopPresenceImmediate() {
+  clearInterval(presenceTimer); presenceTimer = 0
+  if (presenceDetach) {
+    try { presenceDetach() } catch {}
+    presenceDetach = null
+  }
+  presenceUsers = 0
+  presenceLastInputAt = Date.now()
+}
+
 export function resetStore() {
   stopSseImmediate()
+  stopPresenceImmediate()
   state = initialState()
   emit()
 }
@@ -94,6 +117,10 @@ function mergeDelta(base, delta) {
   if (delta.clock) next.clock = delta.clock
   if (delta.focus) next.focus = delta.focus
   if (delta.stats) next.stats = Object.assign({}, cur.stats || {}, delta.stats)
+  if (delta.telemetry) next.telemetry = delta.telemetry
+  if (delta.behaviorPolicy) next.behaviorPolicy = delta.behaviorPolicy
+  if (typeof delta.ownerConfigured === 'boolean') next.ownerConfigured = delta.ownerConfigured
+  if (delta.capabilities) next.capabilities = Object.assign({}, cur.capabilities || {}, delta.capabilities)
   return next
 }
 
@@ -166,6 +193,18 @@ function connectSse() {
         }))
       } catch {}
     })
+    es.addEventListener('vision:reply', (ev) => {
+      try {
+        const d = JSON.parse(ev.data)
+        if (d && d.reply && !state.replyStream) {
+          patchStore((s) => ({
+            worldCore: s.worldCore && s.worldCore.mood && d.emotion
+              ? Object.assign({}, s.worldCore, { mood: Object.assign({}, s.worldCore.mood, { emotion: d.emotion }) })
+              : s.worldCore,
+          }))
+        }
+      } catch {}
+    })
     es.addEventListener('outbox:updated', (ev) => {
       try {
         const d = JSON.parse(ev.data)
@@ -179,6 +218,15 @@ function connectSse() {
       try {
         const d = JSON.parse(ev.data)
         patchStore((s) => ({ lastHandoff: Object.assign({}, s.lastHandoff || {}, d) }))
+      } catch {}
+    })
+    es.addEventListener('spatial_handoff', (ev) => {
+      try {
+        const d = JSON.parse(ev.data)
+        patchStore({
+          spatialHandoff: d,
+          swumToEsp32: Boolean(d?.swumToEsp32 ?? d?.activePlane === 'esp32'),
+        })
       } catch {}
     })
     es.addEventListener('recall:trace', (ev) => {
@@ -212,11 +260,77 @@ export function retainSse() {
     released = true
     sseUsers = Math.max(0, sseUsers - 1)
     if (sseUsers === 0) {
-      // 宽限 4s：用户从世界切到记忆再切回时复用同一条 SSE，彻底卸载则干净关闭
       sseCloseGrace = unrefTimer(setTimeout(() => {
         if (sseUsers === 0) stopSseImmediate()
       }, 4000))
     }
+  }
+}
+
+/**
+ * 基于真实最近一次键鼠输入时间戳计算桌面闲置秒数（绝不因 document.visibilityState === 'hidden' 伪造 180s 闲置）。
+ */
+export function computeDesktopIdleSec(lastInputAt, now = Date.now()) {
+  const base = Number.isFinite(Number(lastInputAt)) ? Number(lastInputAt) : now
+  return Math.max(0, Math.floor((Number(now) - base) / 1000))
+}
+
+export function retainPresenceMonitor({ idleReportFloorSec = 60, intervalMs = 30_000 } = {}) {
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+    return () => {}
+  }
+  if (presenceUsers === 0) {
+    presenceLastInputAt = Date.now()
+    const onActive = () => {
+      const now = Date.now()
+      const wasIdle = (now - presenceLastInputAt) >= 15_000
+      presenceLastInputAt = now
+      if (state.demoMode) return
+      if (state.swumToEsp32 || wasIdle) {
+        patchStore({ swumToEsp32: false })
+        api('/esp32/presence-report', {
+          method: 'POST',
+          body: JSON.stringify({ desktopActive: true, desktopIdleSec: 0, reason: 'user_input' }),
+        }).catch(() => {})
+      }
+    }
+    let lastScrollStamp = 0
+    const onPassiveActive = () => {
+      const now = Date.now()
+      if ((now - lastScrollStamp) < 1000) return
+      lastScrollStamp = now
+      onActive()
+    }
+    window.addEventListener('keydown', onActive)
+    window.addEventListener('pointerdown', onActive)
+    window.addEventListener('wheel', onPassiveActive)
+    window.addEventListener('scroll', onPassiveActive)
+    presenceDetach = () => {
+      if (typeof window.removeEventListener === 'function') {
+        window.removeEventListener('keydown', onActive)
+        window.removeEventListener('pointerdown', onActive)
+        window.removeEventListener('wheel', onPassiveActive)
+        window.removeEventListener('scroll', onPassiveActive)
+      }
+    }
+    presenceTimer = unrefTimer(setInterval(() => {
+      if (state.demoMode) return
+      const idleSec = computeDesktopIdleSec(presenceLastInputAt, Date.now())
+      if (idleSec >= idleReportFloorSec) {
+        api('/esp32/presence-report', {
+          method: 'POST',
+          body: JSON.stringify({ desktopIdleSec: idleSec }),
+        }).catch(() => {})
+      }
+    }, intervalMs))
+  }
+  presenceUsers += 1
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    presenceUsers = Math.max(0, presenceUsers - 1)
+    if (presenceUsers === 0) stopPresenceImmediate()
   }
 }
 
@@ -232,7 +346,6 @@ export async function fetchWorldCore(force) {
     })
     return data
   } catch (e) {
-    // 兼容旧夹具（只挂了 /world 而没挂 /world?view=core）
     if (e && e.status === 404) {
       const data = await api('/world')
       patchStore({ worldCore: data, worldFull: data, worldAt: Date.now(), voiceState: data.voiceState || 'idle' })
@@ -256,7 +369,6 @@ export async function fetchSettingsBootstrap(force) {
     patchStore({ settingsBoot: data, settingsAt: Date.now() })
     return data
   } catch (e) {
-    // 兼容旧测试夹具（没有 /settings/bootstrap 时优雅降级为传统接口组合）
     if (e && (e.status === 404 || e.status === 405)) return null
     throw e
   }

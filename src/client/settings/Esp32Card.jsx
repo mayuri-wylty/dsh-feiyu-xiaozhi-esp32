@@ -274,6 +274,7 @@ export function Esp32Card({ enabled, busy, onToggle, initialEsp32, cfg, save, fl
       state={cardState}
       statusTitle={st?.running ? '网关运行中' : '未运行'}
       enabled={enabled}
+      forceOpen={Boolean(checking || selfcheck)}
       busy={busy}
       onToggle={onToggle}
       actions={

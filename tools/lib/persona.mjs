@@ -16,6 +16,8 @@ import * as promises from './promises.mjs'
 import { hasPlaceholder, placeholderHint } from './normalize.mjs'
 import { gapText } from './timefix.mjs'
 import { readBrief } from './ledger.mjs'
+import { renderSocialPromptBlock } from '../../lib/social-masks.js'
+import { listLearnedRules } from '../../lib/outbox-learner.js'
 
 /** 人设文件（与 B站会话共用同一份，换机器连 ~/.feiyu-ai 一起拷）。 */
 export function personaText() {
@@ -241,6 +243,31 @@ export function buildMessages({ platform = 'qq', userText, chatId, userId, turns
 
   // 关系层：对方是不是主人（决定语气与隐私红线）；群聊单独一条语境
   if (platform === 'qq' || platform === 'wechat' || platform === 'douyin-dm') parts.push(ownerLine(cfg, platform, userId, isGroup))
+
+  // V3 T10：默认 shadow 模式下同样挂载社交关系面具与 Outbox 人工改稿习得的联系人红线
+  try {
+    const targetKey = isGroup ? (chatId || userId) : (userId || chatId)
+    const wxOwnerIds = Array.isArray(cfg.brain?.ownerIds) ? cfg.brain.ownerIds.map(String) : []
+    const isOwnerContact = audience !== 'public' && !isGroup && (
+      platform === 'esp32'
+      || platform === 'desktop'
+      || platform === 'douyin-dm'
+      || (platform === 'qq' && cfg.owner?.qq && String(userId) === String(cfg.owner.qq))
+      || (platform === 'wechat' && ((cfg.owner?.wechat && String(userId) === String(cfg.owner.wechat)) || wxOwnerIds.includes(String(userId))))
+    )
+    const learnedRules = listLearnedRules({ platform, targetId: targetKey, enabledOnly: true })
+    const socialBlock = renderSocialPromptBlock({
+      platform,
+      targetId: targetKey,
+      chatId,
+      userId,
+      isGroup,
+      isOwner: isOwnerContact,
+      audienceCls: isOwnerContact ? 'owner' : (isGroup ? 'group' : audience),
+      learnedRules,
+    })
+    if (socialBlock) parts.push(socialBlock)
+  } catch {}
 
   // 记忆层
   const facts = memory.facts(userId)

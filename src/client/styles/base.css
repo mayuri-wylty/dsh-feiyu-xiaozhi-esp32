@@ -2,28 +2,50 @@
 .fy-root, .fy-panel, .fy-stage, .fy-mem-universe {
   color: var(--fy-ink-1);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-optical-sizing: auto;
   box-sizing: border-box;
 }
 .fy-root *, .fy-panel *, .fy-stage *, .fy-mem-universe * { box-sizing: border-box; }
 .fy-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
-.fy-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.fy-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--fy-fs-xs); font-variant-numeric: tabular-nums; }
+.fy-num { font-variant-numeric: tabular-nums; }
+
+/* Accessible Focus Rings across all interactive controls */
+.fy-btn:focus-visible,
+.fy-switch:focus-visible,
+.fy-seg-opt:focus-visible,
+.fy-seg-btn:focus-visible,
+.fy-pill:focus-visible,
+.fy-preset-chip:focus-visible,
+.fy-rb-btn:focus-visible,
+.fy-dk-pill:focus-visible,
+.fy-dk-mic:focus-visible,
+.fy-dk-send:focus-visible,
+.fy-shell-btn:focus-visible,
+.fy-desk-prop:focus-visible,
+.fy-wb-cat:focus-visible,
+.fy-drw-tab:focus-visible,
+.fy-island-pill:focus-visible {
+  outline: none;
+  box-shadow: var(--fy-focus-ring);
+}
 
 /* Buttons */
 .fy-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 32px; padding: 0 12px; border-radius: var(--fy-radius-sm);
   border: 1px solid var(--fy-border-subtle); background: var(--fy-surface-well);
-  color: var(--fy-ink-1); font-size: 12.5px; font-weight: 500; cursor: pointer;
+  color: var(--fy-ink-1); font-size: var(--fy-fs-sm); font-weight: 500; cursor: pointer;
   white-space: nowrap; transition: background .15s, border-color .15s, transform .15s var(--fy-ease-spring);
 }
 .fy-btn:hover:not(:disabled) { border-color: var(--fy-border-strong); background: color-mix(in srgb, var(--fy-accent) 9%, var(--fy-surface-well)); }
 .fy-btn:active:not(:disabled) { transform: scale(0.96); }
 .fy-btn:disabled { opacity: 0.48; cursor: not-allowed; }
-.fy-btn.primary { background: var(--fy-accent); border-color: var(--fy-accent); color: #ffffff; }
+.fy-btn.primary { background: var(--fy-accent); border-color: var(--fy-accent); color: var(--fy-on-accent); }
 .fy-btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
-.fy-btn.danger { color: var(--fy-danger); border-color: color-mix(in srgb, var(--fy-danger) 42%, transparent); background: color-mix(in srgb, var(--fy-danger) 10%, transparent); }
+.fy-btn.danger { color: var(--fy-status-danger-fg); border-color: color-mix(in srgb, var(--fy-danger) 42%, transparent); background: var(--fy-status-danger-bg); }
 .fy-btn.ghost { background: transparent; border-color: transparent; }
-.fy-btn.sm { height: 26px; padding: 0 9px; font-size: 11.5px; }
+.fy-btn.sm { height: 26px; padding: 0 9px; font-size: var(--fy-fs-xs); }
 
 /* Optical Card */
 .fy-card {
@@ -37,17 +59,18 @@
 /* Fields & Inputs */
 .fy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fy-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 34px; }
-.fy-label { flex: 0 0 112px; font-size: 12.5px; color: var(--fy-ink-2); font-weight: 500; }
-.fy-suffix { font-size: 12px; color: var(--fy-ink-3); }
+.fy-label { flex: 0 0 112px; font-size: var(--fy-fs-sm); color: var(--fy-ink-2); font-weight: 500; }
+.fy-suffix { font-size: var(--fy-fs-xs); color: var(--fy-ink-3); font-variant-numeric: tabular-nums; }
 .fy-input {
   height: 32px; padding: 0 10px; border-radius: var(--fy-radius-sm);
   border: 1px solid var(--fy-border-subtle); background: var(--fy-surface-well);
-  color: var(--fy-ink-1); font-size: 13px; outline: none; min-width: 0; max-width: 100%;
+  color: var(--fy-ink-1); font-size: var(--fy-fs-sm); outline: none; min-width: 0; max-width: 100%;
+  font-variant-numeric: tabular-nums;
   transition: border-color .15s, box-shadow .15s;
 }
 select.fy-input { min-width: 0; max-width: 100%; }
 .fy-input.fy-flash { border-color: var(--fy-ok); box-shadow: 0 0 0 3px var(--fy-ok-glow); }
-.fy-input:focus { border-color: var(--fy-accent); box-shadow: 0 0 0 3px var(--fy-accent-glow); }
+.fy-input:focus, .fy-input:focus-visible { border-color: var(--fy-accent); box-shadow: 0 0 0 3px var(--fy-accent-glow); }
 .fy-input.fy-w-xs { width: 72px; }
 .fy-input.fy-w-sm { width: 120px; }
 .fy-input.fy-w-md { width: 220px; max-width: 100%; }
@@ -55,9 +78,9 @@ select.fy-input { min-width: 0; max-width: 100%; }
 .fy-textarea {
   width: 100%; min-height: 110px; padding: 10px 12px; border-radius: var(--fy-radius-md);
   border: 1px solid var(--fy-border-subtle); background: var(--fy-surface-well);
-  color: var(--fy-ink-1); font-size: 13px; line-height: 1.65; resize: vertical; outline: none;
+  color: var(--fy-ink-1); font-size: var(--fy-fs-base); line-height: 1.6; resize: vertical; outline: none;
 }
-.fy-textarea:focus { border-color: var(--fy-accent); box-shadow: 0 0 0 3px var(--fy-accent-glow); }
+.fy-textarea:focus, .fy-textarea:focus-visible { border-color: var(--fy-accent); box-shadow: 0 0 0 3px var(--fy-accent-glow); }
 
 /* Toggle Switch (.fy-switch contract preserved) */
 .fy-switch {
@@ -69,12 +92,12 @@ select.fy-input { min-width: 0; max-width: 100%; }
 .fy-switch.fy-danger.on, .fy-switch.danger.on { background: var(--fy-danger); }
 .fy-switch:disabled { opacity: 0.45; cursor: not-allowed; }
 .fy-switch-thumb {
-  width: 18px; height: 18px; border-radius: 50%; background: #ffffff;
+  width: 18px; height: 18px; border-radius: 50%; background: var(--fy-on-accent);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); transition: transform .2s var(--fy-ease-spring);
 }
 .fy-switch.on .fy-switch-thumb { transform: translateX(18px); }
 .fy-unl { display: inline-flex; align-items: center; gap: 5px; margin-left: 4px; }
-.fy-unl-label { font-size: 11.5px; color: var(--fy-ink-2); }
+.fy-unl-label { font-size: var(--fy-fs-xs); color: var(--fy-ink-2); }
 
 /* Segmented Control */
 .fy-seg {
@@ -83,11 +106,11 @@ select.fy-input { min-width: 0; max-width: 100%; }
 }
 .fy-seg-opt, .fy-seg-btn {
   height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent;
-  color: var(--fy-ink-2); font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
+  color: var(--fy-ink-2); font-size: var(--fy-fs-xs); font-weight: 500; cursor: pointer; white-space: nowrap;
   transition: background .15s, color .15s;
 }
-.fy-seg-opt.on, .fy-seg-btn.on { background: var(--fy-accent); color: #ffffff; }
-.fy-seg-opt.danger.on, .fy-seg-btn.danger.on { background: var(--fy-danger); color: #ffffff; }
+.fy-seg-opt.on, .fy-seg-btn.on { background: var(--fy-accent); color: var(--fy-on-accent); }
+.fy-seg-opt.danger.on, .fy-seg-btn.danger.on { background: var(--fy-danger); color: var(--fy-on-accent); }
 
 /* StatusDot */
 .fy-dot-ok, .fy-dot-warn, .fy-dot-off, .fy-dot-idle, .fy-dot-unknown {
@@ -109,55 +132,55 @@ select.fy-input { min-width: 0; max-width: 100%; }
   position: absolute; left: 50%; bottom: calc(100% + 7px); transform: translateX(-50%);
   z-index: 60; min-width: 160px; max-width: 280px; padding: 7px 10px; border-radius: 9px;
   background: var(--fy-surface-elevated); color: var(--fy-ink-1); border: 1px solid var(--fy-border-strong);
-  box-shadow: var(--fy-shadow-lg); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap;
+  box-shadow: var(--fy-shadow-lg); font-size: var(--fy-fs-xs); line-height: 1.5; white-space: pre-wrap;
   pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .14s;
 }
 .fy-tip:hover .fy-tip-pop, .fy-tip:focus-within .fy-tip-pop { opacity: 1; visibility: visible; }
 
 /* Notice & DangerZone */
 .fy-notice {
-  padding: 8px 12px; border-radius: var(--fy-radius-sm); font-size: 12.5px;
+  padding: 8px 12px; border-radius: var(--fy-radius-sm); font-size: var(--fy-fs-sm);
   background: color-mix(in srgb, var(--fy-accent) 10%, var(--fy-surface-1));
   border: 1px solid color-mix(in srgb, var(--fy-accent) 26%, transparent); color: var(--fy-ink-1);
 }
 .fy-notice.err {
-  background: color-mix(in srgb, var(--fy-danger) 10%, var(--fy-surface-1));
-  border-color: color-mix(in srgb, var(--fy-danger) 35%, transparent); color: var(--fy-danger);
+  background: var(--fy-status-danger-bg);
+  border-color: color-mix(in srgb, var(--fy-danger) 35%, transparent); color: var(--fy-status-danger-fg);
 }
 .fy-zone, .fy-danger-zone { border: 1px solid color-mix(in srgb, var(--fy-danger) 28%, transparent); border-radius: var(--fy-radius-md); padding: 10px 12px; }
 .fy-zone-head, .fy-danger-head {
   display: flex; align-items: center; justify-content: space-between; width: 100%;
-  border: 0; background: transparent; color: var(--fy-danger); font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 0;
+  border: 0; background: transparent; color: var(--fy-status-danger-fg); font-size: var(--fy-fs-sm); font-weight: 600; cursor: pointer; padding: 0;
 }
-.fy-zone-summary { font-size: 11.5px; color: var(--fy-ink-2); font-weight: 500; }
+.fy-zone-summary { font-size: var(--fy-fs-xs); color: var(--fy-ink-2); font-weight: 500; }
 .fy-zone-body, .fy-danger-body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed color-mix(in srgb, var(--fy-danger) 24%, transparent); }
 .fy-card-act { display: flex; align-items: center; gap: 6px; }
 
 /* Release Gate Dialog & Command Palette */
 .fy-modal-bg, .fy-cmd-bg {
   position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center;
-  padding: 16px; background: rgba(3, 8, 22, 0.56);
+  padding: 16px; background: var(--fy-backdrop);
 }
 .fy-modal, .fy-cmd {
   width: min(440px, 100%); border-radius: var(--fy-radius-lg); background: var(--fy-surface-elevated);
   border: 1px solid var(--fy-border-strong); box-shadow: var(--fy-shadow-lg); padding: 18px;
   animation: fy-enter .18s var(--fy-ease-expo);
 }
-.fy-modal-title { font-size: 15px; font-weight: 700; margin-bottom: 8px; }
-.fy-modal-desc { font-size: 13px; line-height: 1.6; color: var(--fy-ink-2); margin-bottom: 16px; }
+.fy-modal-title { font-size: var(--fy-fs-base); font-weight: 700; margin-bottom: 8px; }
+.fy-modal-desc { font-size: var(--fy-fs-sm); line-height: 1.6; color: var(--fy-ink-2); margin-bottom: 16px; }
 .fy-modal-act { display: flex; justify-content: flex-end; gap: 8px; }
 
 .fy-cmd { padding: 10px; width: min(520px, 100%); }
 .fy-cmd-input {
   width: 100%; height: 38px; padding: 0 12px; border: 0; border-bottom: 1px solid var(--fy-border-subtle);
-  background: transparent; color: var(--fy-ink-1); font-size: 14px; outline: none;
+  background: transparent; color: var(--fy-ink-1); font-size: var(--fy-fs-base); outline: none;
 }
 .fy-cmd-list { max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
 .fy-cmd-item {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   width: 100%; padding: 8px 10px; border: 0; border-radius: 9px; background: transparent;
-  color: var(--fy-ink-1); font-size: 13px; text-align: left; cursor: pointer;
+  color: var(--fy-ink-1); font-size: var(--fy-fs-sm); text-align: left; cursor: pointer;
 }
-.fy-cmd-item:hover, .fy-cmd-item.on { background: color-mix(in srgb, var(--fy-accent) 14%, transparent); color: var(--fy-accent); }
-.fy-cmd-item.danger { color: var(--fy-danger); }
-.fy-cmd-tag { font-size: 11px; color: var(--fy-ink-3); }
+.fy-cmd-item:hover, .fy-cmd-item.on { background: color-mix(in srgb, var(--fy-accent) 14%, transparent); color: var(--fy-accent-ink); }
+.fy-cmd-item.danger { color: var(--fy-status-danger-fg); }
+.fy-cmd-tag { font-size: var(--fy-fs-xs); color: var(--fy-ink-3); }

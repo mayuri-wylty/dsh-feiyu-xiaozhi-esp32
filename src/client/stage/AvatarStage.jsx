@@ -1,7 +1,7 @@
 // 三轨无缝形象舞台（AvatarStage）
-//   Track 1（默认）：大肥鱼 DeepSeek 拟人化蓝鲸女仆立绘（FeiyuMaidRig，零外链秒开 + 21 情绪动效）
-//   Track 2：2.5D 本地自定义立绘（~/.feiyu-ai/avatar/portraits/，无框羽化 + 视差呼吸）
-//   Track 3：桌面 GPU 60fps Live2D（懒加载本机已授权 ~/.feiyu-ai/avatar/cache/，彻底告别 120×120 白底 GIF）
+//   Track 1（默认）：大肥鱼 DeepSeek 拟人化蓝鲸女仆活体立绘（五元音真口型 + 自然眨眼 + 弹簧呆毛）
+//   Track 2：2.5D 本地自定义立绘
+//   Track 3：桌面 GPU 60fps Live2D
 import { useEffect, useRef, useState } from '../lib/react.js'
 import { API, api } from '../lib/api.js'
 import { clampNum, unrefTimer } from '../lib/utils.js'
@@ -22,7 +22,7 @@ function loadScriptOnce(src) {
   })
 }
 
-function Live2DWebCanvas({ mouthOpen, emotion, onFallback }) {
+function Live2DWebCanvas({ mouthOpen, viseme, emotion, onFallback }) {
   const canvasRef = useRef(null)
   const modelRef = useRef(null)
 
@@ -75,9 +75,11 @@ function Live2DWebCanvas({ mouthOpen, emotion, onFallback }) {
       const core = modelRef.current?.internalModel?.coreModel
       if (core && typeof core.setParameterValueById === 'function') {
         core.setParameterValueById('ParamMouthOpenY', clampNum(mouthOpen, 0, 1))
+        const form = viseme === 'i' ? 0.8 : (viseme === 'u' || viseme === 'o' ? -0.6 : 0)
+        core.setParameterValueById('ParamMouthForm', form)
       }
     } catch {}
-  }, [mouthOpen, emotion])
+  }, [mouthOpen, viseme, emotion])
 
   return <canvas ref={canvasRef} className="fy-live2d-canvas" width={360} height={300} />
 }
@@ -90,8 +92,11 @@ export function AvatarStage({
   live2dReady = false,
   speaking = false,
   mouthOpen = 0,
+  viseme = 'rest',
   voiceState = 'idle',
   fedPulse = false,
+  telemetry = null,
+  swumAway = false,
   onPet,
   onPoke,
 }) {
@@ -167,7 +172,13 @@ export function AvatarStage({
 
   return (
     <div
-      className={'fy-performer-wrap' + (isActive ? ' is-active' : '') + (petting ? ' is-petting' : '') + (wobble ? ' is-wobble' : '')}
+      className={
+        'fy-performer-wrap'
+        + (isActive ? ' is-active' : '')
+        + (petting ? ' is-petting' : '')
+        + (wobble ? ' is-wobble' : '')
+        + (swumAway ? ' is-swum-away' : '')
+      }
       data-avatar-track={activeTrack}
       data-emotion={shown}
       onPointerMove={onMove}
@@ -177,7 +188,7 @@ export function AvatarStage({
       {combo.n > 1 ? <div className="fy-combo">摸头 ×{combo.n}</div> : null}
 
       {activeTrack === 'live2d' ? (
-        <Live2DWebCanvas mouthOpen={mouthOpen} emotion={shown} onFallback={() => setL2dFailed(true)} />
+        <Live2DWebCanvas mouthOpen={mouthOpen} viseme={viseme} emotion={shown} onFallback={() => setL2dFailed(true)} />
       ) : activeTrack === 'portrait' ? (
         <img
           className="fy-portrait-img"
@@ -186,7 +197,16 @@ export function AvatarStage({
           onError={() => setImgErr((prev) => Object.assign({}, prev, { [portraitName]: true }))}
         />
       ) : (
-        <FeiyuMaidRig emotion={shown} speaking={speaking} mouthOpen={mouthOpen} voiceState={voiceState} fedPulse={fedPulse} />
+        <FeiyuMaidRig
+          emotion={shown}
+          speaking={speaking}
+          mouthOpen={mouthOpen}
+          viseme={viseme}
+          voiceState={voiceState}
+          fedPulse={fedPulse}
+          telemetry={telemetry}
+          ahogeBounce={petting || combo.n > 0}
+        />
       )}
 
       {/* 上半区揉搓摸头 */}

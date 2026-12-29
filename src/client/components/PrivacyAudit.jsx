@@ -1,14 +1,14 @@
-// 隐私防火墙模拟（View-As Simulator，M6）：
-// 直接调用后端生产级隔离过滤器（POST /dsh-feiyu/api/memory/simulate-view），高亮展示“对方可见”与“已隔离保护”。
+// 隐私防火墙模拟（View-As Simulator，M6 + V3 T10 社交关系面具联动展示）：
+// 直接调用后端生产级隔离过滤器（POST /dsh-feiyu/api/memory/simulate-view），高亮展示“对方可见”、“已隔离保护”与当前生效社交面具。
 import { useCallback, useEffect, useState } from '../lib/react.js'
 import { api } from '../lib/api.js'
 
 const PERSPECTIVES = [
-  { id: 'bilibili:public', label: 'B 站公开评论', platform: 'bilibili', scope: 'public' },
-  { id: 'douyin:public', label: '抖音公开区', platform: 'douyin', scope: 'public' },
-  { id: 'wechat:contact', label: '微信陌生/某联系人', platform: 'wechat', scope: 'contact' },
-  { id: 'qq:group', label: 'QQ 群聊视角', platform: 'qq', scope: 'group' },
-  { id: 'esp32:owner', label: '小智 ESP32（主人）', platform: 'esp32', scope: 'owner' },
+  { id: 'bilibili:public', label: 'B 站公开评论', platform: 'bilibili', scope: 'public', defaultMask: '公开评论 · 有梗防引战' },
+  { id: 'douyin:public', label: '抖音公开区', platform: 'douyin', scope: 'public', defaultMask: '公开评论 · 有梗防引战' },
+  { id: 'wechat:contact', label: '微信陌生/某联系人', platform: 'wechat', scope: 'contact', defaultMask: '职场长辈 · 克制礼貌' },
+  { id: 'qq:group', label: 'QQ 群聊视角', platform: 'qq', scope: 'group', defaultMask: '多人社群 · 简短接梗' },
+  { id: 'esp32:owner', label: '小智 ESP32（主人）', platform: 'esp32', scope: 'owner', defaultMask: '主人私域 · 亲昵放飞' },
 ]
 
 export function PrivacyAudit({ demo }) {
@@ -18,6 +18,8 @@ export function PrivacyAudit({ demo }) {
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState(null)
   const [err, setErr] = useState('')
+
+  const activePerspective = PERSPECTIVES.find((x) => x.id === picked) || PERSPECTIVES[0]
 
   const runSim = useCallback(async (pId, vId, q) => {
     const p = PERSPECTIVES.find((x) => x.id === pId) || PERSPECTIVES[0]
@@ -97,6 +99,7 @@ export function PrivacyAudit({ demo }) {
       {result ? (
         <div className="fy-audit-summary">
           <span>受众令牌：<code>{result.audienceCtx?.id}</code></span>
+          <span>🎭 面具：<b>{activePerspective.defaultMask}</b></span>
           <span>扫描 {result.totalScanned} 条</span>
           <span className="fy-tag-ok">对方可见 {result.visibleCount} 条</span>
           <span className="fy-tag-shield">已隔离保护 {result.redactedCount} 条</span>
@@ -112,7 +115,7 @@ export function PrivacyAudit({ demo }) {
             ) : (result.visibleItems || []).map((it) => (
               <div key={it.id} className="fy-audit-item is-visible">
                 <div className="fy-audit-meta"><span>{it.platform}</span><span>{it.scope}</span></div>
-                <div>{it.summary}</div>
+                <div className="fy-drw-prose">{it.summary}</div>
               </div>
             ))}
           </div>
@@ -123,7 +126,7 @@ export function PrivacyAudit({ demo }) {
             ) : (result.redactedItems || []).map((it) => (
               <div key={it.id} className="fy-audit-item is-blocked">
                 <div className="fy-audit-meta"><span>{it.platform}</span><span>{it.scope}</span></div>
-                <div>{it.summary}</div>
+                <div className="fy-drw-prose">{it.summary}</div>
                 <div className="fy-audit-reason">{it.reason}</div>
               </div>
             ))}

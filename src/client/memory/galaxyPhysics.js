@@ -1,4 +1,4 @@
-// 记忆天文台纯物理引擎（零 DOM、确定性哈希、速度 Verlet + 收敛自动休眠 0 rAF）
+// 记忆天文台纯物理引擎（零 DOM、确定性哈希、速度 Verlet + 收敛自动休眠 0 rAF + T09 艾宾浩斯新陈代谢离心漂移）
 import { clampNum } from '../lib/utils.js'
 
 export const GAL_FIELDS = [
@@ -27,13 +27,27 @@ export function galUnit(seed, salt = 0) {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
 
-// 天文星图克制尺寸（消灭 260 节点“糖豆散点环”视觉拥挤）
-export function galNodeRadius(n) {
+/**
+ * T09：艾宾浩斯新陈代谢生命力（0.16–1.0）：综合 strength 巩固强度与时间衰减。
+ * 被反复提及或刚唤醒巩固的星体更明亮并聚拢核心恒星带，快遗忘的旧琐事柔和退居星系外缘。
+ */
+export function galNodeVitality(n, now = Date.now()) {
+  if (!n) return 0.65
+  if (n.kind === 'topic') return 1
+  const baseStrength = clampNum(n.strength == null ? 0.82 : Number(n.strength), 0.1, 1)
+  const ageDays = Number(n.at) > 0 ? Math.max(0, (now - Number(n.at)) / 86400000) : 7
+  const timeFactor = Math.exp(-ageDays / 95)
+  const raw = baseStrength * (0.62 + 0.38 * timeFactor) - (n.due ? 0.12 : 0)
+  return clampNum(raw, 0.16, 1)
+}
+
+export function galNodeRadius(n, now = Date.now()) {
   const k = n && n.kind
   if (k === 'topic') return clampNum(10 + Math.sqrt(Math.max(0, Number(n.epCount) || 0)) * 1.9, 10, 19)
-  if (k === 'dream') return 7.5
-  if (k === 'fact' || k === 'entity') return 5.5
-  return 3.4 + clampNum(n?.salience ?? 0.5, 0, 1) * 2.2
+  const vit = galNodeVitality(n, now)
+  if (k === 'dream') return 6.2 + vit * 1.8
+  if (k === 'fact' || k === 'entity') return 4.6 + vit * 1.4
+  return 2.8 + vit * 1.8 + clampNum(n?.salience ?? 0.5, 0, 1) * 1.6
 }
 
 export function galCreateSim(nodes = [], edges = [], field = 'constellation', now = Date.now()) {
@@ -41,9 +55,11 @@ export function galCreateSim(nodes = [], edges = [], field = 'constellation', no
   const topicNodes = nodes.filter((n) => n && n.kind === 'topic')
   const simNodes = nodes.map((n, i) => {
     const a = galUnit(n.id, 1) * Math.PI * 2
-    const rad = n.kind === 'topic' ? 95 + galUnit(n.id, 2) * 85 : 140 + galUnit(n.id, 2) * 195
+    const vit = galNodeVitality(n, now)
+    const rad = n.kind === 'topic' ? 95 + galUnit(n.id, 2) * 85 : 135 + (1 - vit) * 70 + galUnit(n.id, 2) * 170
     const obj = Object.assign({}, n, {
-      r: galNodeRadius(n),
+      vitality: vit,
+      r: galNodeRadius(n, now),
       x: Math.cos(a) * rad,
       y: Math.sin(a) * rad,
       vx: 0, vy: 0, tx: 0, ty: 0,
@@ -63,7 +79,6 @@ export function galCreateSim(nodes = [], edges = [], field = 'constellation', no
 
   const sim = { nodes: simNodes, edges: simEdges, map, field, now, alpha: 1, settled: false, topicCount: topicNodes.length }
   galComputeTargets(sim, field)
-  // 初始预热 28 步，使首帧即呈清晰星座拓扑（无剧烈炸散）
   for (let i = 0; i < 28; i++) galStepSim(sim, 0.032)
   return sim
 }
@@ -80,10 +95,11 @@ export function galComputeTargets(sim, field) {
 
   for (const n of sim.nodes) {
     const a = galUnit(n.id, 'ang') * Math.PI * 2
+    const vit = clampNum(n.vitality ?? galNodeVitality(n, sim.now), 0.15, 1)
     if (sim.field === 'platforms') {
       const w = wells[n.platform]
       if (w) {
-        const rr = 22 + galUnit(n.id, 'r') * 56
+        const rr = (18 + galUnit(n.id, 'r') * 52) * (1.28 - 0.35 * vit)
         n.tx = w.x + Math.cos(a) * rr
         n.ty = w.y + Math.sin(a) * rr
       } else {
@@ -97,12 +113,11 @@ export function galComputeTargets(sim, field) {
       n.tx = Math.cos(th) * r
       n.ty = Math.sin(th) * r
     } else if (sim.field === 'ebbinghaus') {
-      const s = clampNum(n.strength == null ? 1 : n.strength, 0, 1)
-      const r = 72 + 275 * Math.pow(1 - s, 0.85) + (n.due ? 32 : 0)
+      const s = clampNum(n.strength == null ? vit : n.strength, 0, 1)
+      const r = 64 + 285 * Math.pow(1 - s, 0.85) + (n.due ? 34 : 0)
       n.tx = Math.cos(a) * r
       n.ty = Math.sin(a) * r
     } else {
-      // 星座凝聚：话题均匀分布在主环，子节点围绕所属话题聚集
       if (n.kind === 'topic') {
         const ang = -Math.PI / 2 + ((Math.max(0, n.tidx)) / Math.max(1, sim.topicCount)) * Math.PI * 2
         const ring = sim.topicCount <= 6 ? 155 : 195
@@ -111,13 +126,15 @@ export function galComputeTargets(sim, field) {
       } else {
         const anchorId = (n.topics && n.topics[0]) || (n.epIds && n.epIds[0]) || (n.prov && n.prov[0])
         const anchor = anchorId ? sim.map.get(anchorId) : null
-        const rr = 38 + galUnit(n.id, 'c') * 72
+        const driftScale = 0.72 + (1 - vit) * 0.85 + (n.due ? 0.22 : 0)
+        const rr = (34 + galUnit(n.id, 'c') * 68) * driftScale
         if (anchor) {
           n.tx = anchor.tx + Math.cos(a) * rr
           n.ty = anchor.ty + Math.sin(a) * rr
         } else {
-          n.tx = Math.cos(a) * (130 + rr)
-          n.ty = Math.sin(a) * (130 + rr)
+          const outer = 128 + (1 - vit) * 115 + (n.due ? 28 : 0)
+          n.tx = Math.cos(a) * (outer + rr * 0.65)
+          n.ty = Math.sin(a) * (outer + rr * 0.65)
         }
       }
     }
@@ -139,7 +156,6 @@ export function galStepSim(sim, dt = 0.016) {
     n.vy += (n.ty - n.y) * pull * step * alpha
   }
 
-  // 局部弹簧与网格斥力（O(N) 空间分桶，260 节点 < 0.4ms）
   const cell = 64
   const grid = new Map()
   for (let i = 0; i < nodes.length; i++) {
@@ -204,7 +220,6 @@ export function galToScreen(cam, w, h, wx, wy) {
   return { x: (wx - cam.x) * cam.zoom + w / 2, y: (wy - cam.y) * cam.zoom + h / 2 }
 }
 
-// 屏幕空间四象限碰撞剔除标签算法（260 节点零叠字）
 export function galSelectLabels(nodes, { cam = { x: 0, y: 0, zoom: 1 }, w = 1000, h = 640, selectedId = '', hoverId = '', matches = new Set(), maxLabels = 22 } = {}) {
   const z = Math.max(0.1, cam.zoom || 1)
   const cands = []
@@ -234,7 +249,6 @@ export function galSelectLabels(nodes, { cam = { x: 0, y: 0, zoom: 1 }, w = 1000
     if (p.x < -40 || p.x > w + 40 || p.y < -30 || p.y > h + 30) continue
     const tw = Math.max(36, c.text.length * c.size * 0.92)
     const rad = Math.max(5, (c.node.r || 5) * z)
-    // 尝试下/上/右/左四个象限放置，避免叠字与遮挡星体
     const slots = [
       [p.x, p.y + rad + c.size + 4],
       [p.x, p.y - rad - 6],

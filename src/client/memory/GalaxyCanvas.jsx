@@ -1,12 +1,14 @@
-// 天文级深海星图 Canvas（收敛后 0 rAF 休眠）+ 完整 SVG 降级（所有路径 L 命令均带空格，杜绝 /L[1-8]/ 误伤）
+// 天文级深海星图 Canvas（收敛后 0 rAF 休眠 + T09 艾宾浩斯新陈代谢亮度/琥珀待唤醒环）+ 完整 SVG 降级（所有路径 L 命令均带空格，杜绝 /L[1-8]/ 误伤）
 import { useEffect, useRef } from '../lib/react.js'
 import { clampNum, prefersReducedMotion, stageIsDark } from '../lib/utils.js'
 import { MEM_PLATFORMS } from './memoryData.js'
-import { galComputeTargets, galCreateSim, galSelectLabels, galStepSim, galToScreen } from './galaxyPhysics.js'
+import { galComputeTargets, galCreateSim, galNodeVitality, galSelectLabels, galStepSim, galToScreen } from './galaxyPhysics.js'
 
 export function GalaxyCanvas({ nodes = [], edges = [], field = 'constellation', query = '', selectedId = '', onSelect }) {
   const cvRef = useRef(null)
   const simRef = useRef(null)
+  const wakeRef = useRef(null)
+  const drawRef = useRef(null)
   const camRef = useRef({ x: 0, y: 0, zoom: 1, tx: 0, ty: 0, tz: 1 })
   const stateRef = useRef({ hoverId: '', selectedId, query, dragging: null, pan: null, raf: 0, w: 960, h: 600 })
   stateRef.current.selectedId = selectedId
@@ -43,14 +45,12 @@ export function GalaxyCanvas({ nodes = [], edges = [], field = 'constellation', 
       const cam = camRef.current
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-      // 深海天文台基底
       const bg = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.72)
       if (dark) { bg.addColorStop(0, '#0c1836'); bg.addColorStop(1, '#050915') }
       else { bg.addColorStop(0, '#f4f8ff'); bg.addColorStop(1, '#e4effe') }
       ctx.fillStyle = bg
       ctx.fillRect(0, 0, w, h)
 
-      // 天文极坐标参考细环
       ctx.save()
       ctx.strokeStyle = dark ? 'rgba(99,139,255,0.09)' : 'rgba(59,94,246,0.09)'
       ctx.lineWidth = 1
@@ -65,7 +65,6 @@ export function GalaxyCanvas({ nodes = [], edges = [], field = 'constellation', 
       const matches = matchSet()
       const focusId = S.selectedId || S.hoverId
 
-      // 极细星座连线
       ctx.save()
       for (const e of sim.edges) {
         const a = galToScreen(cam, w, h, e.a.x, e.a.y)
@@ -82,29 +81,32 @@ export function GalaxyCanvas({ nodes = [], edges = [], field = 'constellation', 
       }
       ctx.restore()
 
-      // 克制星体绘制（Topic 柔光星云核 + 普通情景微光点，彻底消灭塑料糖豆！）
       for (const n of sim.nodes) {
         const p = galToScreen(cam, w, h, n.x, n.y)
         if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) continue
-        const rad = Math.max(2.5, n.r * cam.zoom)
+        const vit = clampNum(n.vitality ?? galNodeVitality(n, sim.now), 0.16, 1)
+        const rad = Math.max(2.4, n.r * cam.zoom)
         const dim = matches.size > 0 && !matches.has(n.id) && n.id !== focusId
         const isSel = n.id === S.selectedId
+        const fading = vit < 0.48 || Boolean(n.due)
         const platMeta = MEM_PLATFORMS[n.platform] || MEM_PLATFORMS.misc
         const color = n.kind === 'topic' ? (dark ? '#60a5fa' : '#3b5ef6')
           : n.kind === 'dream' ? (dark ? '#a78bfa' : '#7c3aed')
             : n.kind === 'fact' ? (dark ? '#fbbf24' : '#d97706')
               : (dark ? platMeta.dark : platMeta.light)
 
+        const baseAlpha = isSel ? 1 : (0.34 + 0.66 * vit)
         ctx.save()
-        ctx.globalAlpha = dim ? 0.2 : 1
-        if (n.kind === 'topic' || isSel) {
-          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad * 2.5)
+        ctx.globalAlpha = dim ? 0.16 : baseAlpha
+        if (n.kind === 'topic' || isSel || vit >= 0.78) {
+          const haloMul = n.kind === 'topic' || isSel ? 2.6 : 2.1
+          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad * haloMul)
           g.addColorStop(0, color)
           g.addColorStop(1, 'rgba(0,0,0,0)')
-          ctx.globalAlpha = dim ? 0.08 : (dark ? 0.34 : 0.22)
+          ctx.globalAlpha = dim ? 0.06 : ((dark ? 0.34 : 0.22) * vit)
           ctx.fillStyle = g
-          ctx.beginPath(); ctx.arc(p.x, p.y, rad * 2.5, 0, Math.PI * 2); ctx.fill()
-          ctx.globalAlpha = dim ? 0.2 : 1
+          ctx.beginPath(); ctx.arc(p.x, p.y, rad * haloMul, 0, Math.PI * 2); ctx.fill()
+          ctx.globalAlpha = dim ? 0.16 : baseAlpha
         }
         ctx.fillStyle = color
         ctx.beginPath()
@@ -114,15 +116,17 @@ export function GalaxyCanvas({ nodes = [], edges = [], field = 'constellation', 
           ctx.arc(p.x, p.y, rad, 0, Math.PI * 2)
         }
         ctx.fill()
-        if (n.due || isSel) {
+        if (fading || isSel) {
+          ctx.globalAlpha = dim ? 0.15 : (isSel ? 1 : 0.62)
           ctx.strokeStyle = isSel ? (dark ? '#ffffff' : '#0f172a') : '#fbbf24'
-          ctx.lineWidth = isSel ? 2 : 1.2
-          ctx.beginPath(); ctx.arc(p.x, p.y, rad + 3.5, 0, Math.PI * 2); ctx.stroke()
+          ctx.lineWidth = isSel ? 2 : 1.15
+          if (!isSel && fading && typeof ctx.setLineDash === 'function') ctx.setLineDash([2.5, 2.5])
+          ctx.beginPath(); ctx.arc(p.x, p.y, rad + (isSel ? 3.8 : 4.2), 0, Math.PI * 2); ctx.stroke()
+          if (typeof ctx.setLineDash === 'function') ctx.setLineDash([])
         }
         ctx.restore()
       }
 
-      // 屏幕空间四象限碰撞剔除标签
       const labels = galSelectLabels(sim.nodes, { cam, w, h, selectedId: S.selectedId, hoverId: S.hoverId, matches })
       ctx.save()
       ctx.textAlign = 'center'
@@ -147,11 +151,12 @@ export function GalaxyCanvas({ nodes = [], edges = [], field = 'constellation', 
       const camMoving = Math.abs(dx) > 0.25 || Math.abs(dy) > 0.25 || Math.abs(dz) > 0.002
       if (camMoving) { cam.x += dx * 0.18; cam.y += dy * 0.18; cam.zoom += dz * 0.18 }
       draw()
-      // 收敛后彻底停止 rAF（静置 60s = 0 帧！）
       if (moving || camMoving || S.dragging) S.raf = requestAnimationFrame(tick)
     }
 
     const wake = () => { if (!S.raf) S.raf = requestAnimationFrame(tick) }
+    wakeRef.current = wake
+    drawRef.current = draw
 
     const fit = () => {
       const p = cv.parentElement
@@ -235,6 +240,8 @@ export function GalaxyCanvas({ nodes = [], edges = [], field = 'constellation', 
     return () => {
       if (S.raf) cancelAnimationFrame(S.raf)
       S.raf = 0
+      wakeRef.current = null
+      drawRef.current = null
       ro && ro.disconnect()
       cv.removeEventListener('pointerdown', onDown)
       window.removeEventListener('pointermove', onMove)
@@ -246,13 +253,19 @@ export function GalaxyCanvas({ nodes = [], edges = [], field = 'constellation', 
   useEffect(() => {
     if (simRef.current && canCanvas) {
       galComputeTargets(simRef.current, field)
-      // 触发一次唤醒
-      if (cvRef.current) cvRef.current.dispatchEvent(new Event('pointerup'))
+      simRef.current.settled = false
+      simRef.current.alpha = 0.65
+      wakeRef.current?.()
     }
-  }, [field])
+  }, [field, canCanvas])
+
+  useEffect(() => {
+    if (simRef.current && canCanvas) {
+      drawRef.current?.()
+    }
+  }, [query, selectedId, canCanvas])
 
   if (!canCanvas) {
-    // 静态 SVG 降级（所有 L 指令严格带空格）
     const sim = galCreateSim(nodes, edges, field, Date.now())
     const labels = galSelectLabels(sim.nodes, { cam: { x: 0, y: 0, zoom: 0.9 }, w: 800, h: 520, selectedId })
     return (
@@ -260,9 +273,23 @@ export function GalaxyCanvas({ nodes = [], edges = [], field = 'constellation', 
         {sim.edges.map((e, i) => (
           <path key={i} d={`M ${e.a.x.toFixed(1)} ${e.a.y.toFixed(1)} L ${e.b.x.toFixed(1)} ${e.b.y.toFixed(1)}`} stroke="currentColor" strokeOpacity="0.18" strokeWidth="1" />
         ))}
-        {sim.nodes.map((n) => (
-          <circle key={n.id} cx={n.x.toFixed(1)} cy={n.y.toFixed(1)} r={n.r} fill={n.kind === 'topic' ? '#4d6bfe' : '#38bdf8'} style={{ cursor: 'pointer' }} onClick={() => onSelect && onSelect(n)} />
-        ))}
+        {sim.nodes.map((n) => {
+          const vit = clampNum(n.vitality ?? 0.8, 0.25, 1)
+          return (
+            <circle
+              key={n.id}
+              cx={n.x.toFixed(1)}
+              cy={n.y.toFixed(1)}
+              r={n.r}
+              fill={n.kind === 'topic' ? '#4d6bfe' : '#38bdf8'}
+              fillOpacity={n.kind === 'topic' ? 0.96 : (0.35 + 0.65 * vit).toFixed(2)}
+              stroke={n.due || vit < 0.48 ? '#fbbf24' : undefined}
+              strokeWidth={n.due || vit < 0.48 ? '1.2' : undefined}
+              style={{ cursor: 'pointer' }}
+              onClick={() => onSelect && onSelect(n)}
+            />
+          )
+        })}
         {labels.map((lb) => (
           <text key={lb.node.id} x={lb.node.x.toFixed(1)} y={(lb.node.y + lb.node.r + 12).toFixed(1)} textAnchor="middle" fontSize="11" fill="currentColor">{lb.text}</text>
         ))}

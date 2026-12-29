@@ -1,11 +1,11 @@
-// 按需唤醒 · 零空转深海粒子与涟漪引擎（Demand-Driven Sanctuary Canvas）
-// 核心突破：静置时 0 rAF（主线程 CPU 忙时从 23.05% 骤降至 <0.3%）；
-// 仅在交互爆发（摸头爱心、添白饭米粒、水波涟漪、语音声波）时瞬时拉满 60fps，2.5 秒收敛后自动停帧休眠！
+// 按需唤醒 · 零空转深海粒子与本机硬件环境物理共鸣引擎（V3 T06）
+// 支持 envMood: 'hotspring'（算力温泉琥珀蒸汽泡）| 'deepnight'（深夜荧光水母）| 'mist'（海雾轻浮）| 'serene'
+// 以及 'levelup' 金色星尘羁绊升级庆祝爆发，保持静置 0 rAF 省电契约！
 import { clampNum } from '../lib/utils.js'
 import { emotionPalette } from './stageData.js'
 
-const POOL_SIZE = 96
-const RIPPLE_SIZE = 10
+const POOL_SIZE = 108
+const RIPPLE_SIZE = 12
 
 export function createSanctuaryEngine(canvas, opts = {}) {
   let ctx = null
@@ -16,9 +16,9 @@ export function createSanctuaryEngine(canvas, opts = {}) {
     w: 0, h: 0, dpr: 1, dark: !!opts.dark, reduced: !!opts.reduced,
     raf: 0, last: 0, activeUntil: 0, destroyed: false, frameCount: 0,
     pal: emotionPalette('neutral'),
+    envMood: opts.envMood || 'serene',
   }
 
-  // 静态环境微尘（只在尺寸变化/活跃帧绘一次，不驱动空转循环）
   const motes = []
   for (let i = 0; i < 28; i++) {
     const s1 = Math.sin(i * 12.9898) * 43758.5453
@@ -26,7 +26,7 @@ export function createSanctuaryEngine(canvas, opts = {}) {
     motes.push({ u: s1 - Math.floor(s1), v: s2 - Math.floor(s2), r: 1 + (i % 3) * 0.75, a: 0.16 + (i % 4) * 0.08 })
   }
 
-  const ripples = Array.from({ length: RIPPLE_SIZE }, () => ({ on: false, x: 0, y: 0, t: 0, max: 1.1, str: 1 }))
+  const ripples = Array.from({ length: RIPPLE_SIZE }, () => ({ on: false, x: 0, y: 0, t: 0, max: 1.1, str: 1, gold: false }))
   const pool = Array.from({ length: POOL_SIZE }, () => ({ on: false, kind: '', x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, size: 4, hue: 210 }))
   let cursor = 0
 
@@ -55,11 +55,12 @@ export function createSanctuaryEngine(canvas, opts = {}) {
     p.life = 0; p.max = max; p.size = size; p.hue = hue
   }
 
-  function addRipple(x, y, str = 1) {
+  function addRipple(x, y, str = 1, gold = false) {
     for (let i = 0; i < ripples.length; i++) {
       if (!ripples[i].on) {
-        ripples[i].on = true; ripples[i].x = x; ripples[i].y = y; ripples[i].t = 0; ripples[i].max = 1.05; ripples[i].str = str
-        wake(1600)
+        ripples[i].on = true; ripples[i].x = x; ripples[i].y = y
+        ripples[i].t = 0; ripples[i].max = gold ? 1.45 : 1.05; ripples[i].str = str; ripples[i].gold = gold
+        wake(1800)
         return
       }
     }
@@ -70,9 +71,12 @@ export function createSanctuaryEngine(canvas, opts = {}) {
     ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0)
     ctx.clearRect(0, 0, S.w, S.h)
 
-    // 极轻柔和深海斜光柱（仅在绘制帧执行，平时静态驻留显存 = 0% CPU！）
     ctx.save()
-    const rayColor = S.dark ? 'rgba(99, 139, 255, 0.055)' : 'rgba(59, 94, 246, 0.045)'
+    const rayColor = S.envMood === 'hotspring'
+      ? (S.dark ? 'rgba(251, 146, 60, 0.08)' : 'rgba(245, 158, 11, 0.065)')
+      : S.envMood === 'deepnight'
+        ? 'rgba(56, 189, 248, 0.045)'
+        : (S.dark ? 'rgba(99, 139, 255, 0.055)' : 'rgba(59, 94, 246, 0.045)')
     ctx.fillStyle = rayColor
     for (let i = 0; i < 3; i++) {
       const rx = S.w * (0.16 + i * 0.32)
@@ -84,13 +88,34 @@ export function createSanctuaryEngine(canvas, opts = {}) {
       ctx.closePath()
       ctx.fill()
     }
-    // 28 枚星渊荧光微尘
-    ctx.fillStyle = S.dark ? 'rgba(147, 197, 253, 0.45)' : 'rgba(59, 94, 246, 0.24)'
+
+    // 算力温泉底部琥珀暖光 或 断网/高内存柔光薄雾
+    if (S.envMood === 'hotspring') {
+      const g = ctx.createLinearGradient(0, S.h * 0.58, 0, S.h)
+      g.addColorStop(0, 'rgba(251, 146, 60, 0)')
+      g.addColorStop(1, S.dark ? 'rgba(251, 146, 60, 0.20)' : 'rgba(245, 158, 11, 0.14)')
+      ctx.fillStyle = g
+      ctx.fillRect(0, S.h * 0.58, S.w, S.h * 0.42)
+    } else if (S.envMood === 'mist') {
+      const g = ctx.createLinearGradient(0, S.h * 0.5, 0, S.h)
+      g.addColorStop(0, 'rgba(148, 163, 184, 0)')
+      g.addColorStop(1, S.dark ? 'rgba(148, 163, 184, 0.18)' : 'rgba(100, 116, 139, 0.12)')
+      ctx.fillStyle = g
+      ctx.fillRect(0, S.h * 0.5, S.w, S.h * 0.5)
+    }
+
+    // 28 枚深海星渊微尘（deepnight 下化为幽蓝荧光水母点）
+    ctx.fillStyle = S.envMood === 'hotspring'
+      ? (S.dark ? 'rgba(253, 186, 116, 0.55)' : 'rgba(217, 119, 6, 0.35)')
+      : S.envMood === 'deepnight'
+        ? 'rgba(103, 232, 249, 0.55)'
+        : (S.dark ? 'rgba(147, 197, 253, 0.45)' : 'rgba(59, 94, 246, 0.24)')
     for (let i = 0; i < motes.length; i++) {
       const m = motes[i]
       ctx.globalAlpha = m.a
+      const rad = S.envMood === 'deepnight' ? m.r * 1.35 : m.r
       ctx.beginPath()
-      ctx.arc(m.u * S.w, m.v * S.h, m.r, 0, Math.PI * 2)
+      ctx.arc(m.u * S.w, m.v * S.h, rad, 0, Math.PI * 2)
       ctx.fill()
     }
     ctx.restore()
@@ -102,9 +127,11 @@ export function createSanctuaryEngine(canvas, opts = {}) {
       const r = ripples[i]
       if (!r.on) continue
       const u = r.t / r.max
-      const rad = 10 + u * 96 * r.str
-      ctx.strokeStyle = S.dark ? `rgba(56, 189, 248, ${(1 - u) * 0.48})` : `rgba(59, 94, 246, ${(1 - u) * 0.35})`
-      ctx.lineWidth = 1.6 * (1 - u) + 0.4
+      const rad = 10 + u * 108 * r.str
+      ctx.strokeStyle = r.gold
+        ? `rgba(251, 191, 36, ${(1 - u) * 0.65})`
+        : (S.dark ? `rgba(56, 189, 248, ${(1 - u) * 0.48})` : `rgba(59, 94, 246, ${(1 - u) * 0.35})`)
+      ctx.lineWidth = (r.gold ? 2.4 : 1.6) * (1 - u) + 0.4
       ctx.beginPath()
       ctx.arc(r.x, r.y, rad, 0, Math.PI * 2)
       ctx.stroke()
@@ -128,8 +155,14 @@ export function createSanctuaryEngine(canvas, opts = {}) {
         ctx.beginPath()
         ctx.ellipse(p.x, p.y, p.size * 0.85, p.size * 0.5, u * 4, 0, Math.PI * 2)
         ctx.fill()
+      } else if (p.kind === 'steam') {
+        ctx.strokeStyle = S.dark ? 'rgba(253, 186, 116, 0.7)' : 'rgba(217, 119, 6, 0.5)'
+        ctx.lineWidth = 1.4
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
+        ctx.stroke()
       } else {
-        ctx.fillStyle = `hsl(${p.hue} 90% ${S.dark ? 72 : 52}%)`
+        ctx.fillStyle = `hsl(${p.hue} 92% ${S.dark ? 72 : 52}%)`
         ctx.beginPath()
         ctx.arc(p.x, p.y, p.size * (0.5 + 0.5 * alpha), 0, Math.PI * 2)
         ctx.fill()
@@ -152,7 +185,7 @@ export function createSanctuaryEngine(canvas, opts = {}) {
       if (p.life >= p.max) { p.on = false; continue }
       p.x += p.vx * dt
       p.y += p.vy * dt
-      p.vy += (p.kind === 'rice' ? 95 : -18) * dt
+      p.vy += (p.kind === 'rice' ? 95 : (p.kind === 'steam' ? -28 : -18)) * dt
     }
   }
 
@@ -166,7 +199,6 @@ export function createSanctuaryEngine(canvas, opts = {}) {
     step(dt)
     drawStaticBackdrop()
     drawEffects()
-    // 无活跃特效且超活跃窗口 → 立刻休眠停止 rAF（静置 CPU = 0%！）
     if (hasLiveEffects() || now < S.activeUntil) {
       if (hasRaf()) S.raf = requestAnimationFrame(loop)
     }
@@ -189,6 +221,20 @@ export function createSanctuaryEngine(canvas, opts = {}) {
       drawStaticBackdrop()
     },
     setEmotion(emo) { S.pal = emotionPalette(emo); drawStaticBackdrop(); drawEffects() },
+    setEnvMood(mood) {
+      const next = mood || 'serene'
+      if (S.envMood === next) return
+      S.envMood = next
+      drawStaticBackdrop()
+      if (next === 'hotspring' && S.w > 0 && S.h > 0) {
+        for (let i = 0; i < 10; i++) {
+          spawn('steam', S.w * (0.15 + (i / 10) * 0.7), S.h - 16, (i % 2 ? 8 : -8), -45 - (i % 4) * 12, 3.5 + (i % 3) * 1.6, 1.6, 32)
+        }
+        wake(2200)
+      } else {
+        drawEffects()
+      }
+    },
     ripple(x, y, str) { addRipple(x, y, str) },
     splash(x, y) {
       addRipple(x, y, 1)
@@ -201,6 +247,16 @@ export function createSanctuaryEngine(canvas, opts = {}) {
     burst(kind, x, y) {
       const cx = x != null ? x : S.w * 0.5
       const cy = y != null ? y : S.h * 0.42
+      if (kind === 'levelup') {
+        for (let i = 0; i < 20; i++) {
+          const a = (i / 20) * Math.PI * 2
+          const sp = 68 + (i % 5) * 22
+          spawn('spark', cx, cy, Math.cos(a) * sp, Math.sin(a) * sp - 28, 5.2, 1.55, 44)
+        }
+        addRipple(cx, cy, 1.35, true)
+        wake(2600)
+        return
+      }
       const mapped = kind === 'crumbs' ? 'rice' : (kind === 'hearts' ? 'heart' : 'spark')
       for (let i = 0; i < 12; i++) {
         const a = -Math.PI * 0.85 + (i / 11) * Math.PI * 0.7
@@ -210,12 +266,12 @@ export function createSanctuaryEngine(canvas, opts = {}) {
       addRipple(cx, cy + 20, 0.9)
       wake(2000)
     },
-    start() { drawStaticBackdrop() }, // 静置不盲目启动 rAF！
+    start() { drawStaticBackdrop() },
     pause() {
       if (S.raf && typeof cancelAnimationFrame === 'function') { try { cancelAnimationFrame(S.raf) } catch {} }
       S.raf = 0
     },
-    stats() { return { frames: S.frameCount, sleeping: !S.raf, motes: motes.length } },
+    stats() { return { frames: S.frameCount, sleeping: !S.raf, motes: motes.length, envMood: S.envMood } },
     destroy() {
       S.destroyed = true
       if (S.raf && typeof cancelAnimationFrame === 'function') { try { cancelAnimationFrame(S.raf) } catch {} }

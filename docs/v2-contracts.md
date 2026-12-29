@@ -236,4 +236,40 @@
 57. `/dsh-feiyu/api/handoff/trigger`
 58. `/dsh-feiyu/api/esp32/ambient`
 
-> 注：实际为 43 + 15 = **58 条 exact 路由**，将在 `M15` 精确同步至 `test/host-routes-test.mjs` 的 `EXPECTED` 快照数组。
+> 注：V2 阶段冻结为 43 + 15 = **58 条 exact 路由**；V3 共生体演进在第 58 条之后追加 9 条 exact 路由（59–67，总计 **67 条 exact 路由**，详见第 7 章，并精确同步至 `test/host-routes-test.mjs` 的 `EXPECTED` 快照数组）。
+
+---
+
+## 7. V3「本机数字共生体」扩展路由与数据结构契约（T01–T14）
+
+### 7.1 宿主 & Magpie 本地网关模型零配置自动发现（`lib/host-llm-discovery.js`）
+
+- 解析优先级：
+  1. 环境变量 `DEEPSEEK_API_KEY` / `LLM_API_KEY`（`source: "env"`）；
+  2. `feiyu.config.json` 中显式配置的 `llm.api_key` 或回环网关 `llm.base_url`（`source: "feiyu_config"`）；
+  3. 自动扫描 `DSH_HOME`（默认 `~/.dsh`）下的 `profiles/desktop/cordis.patch.yml` 与 `settings.yaml`，解析 `llm-pi-ai.providers` / `llm.providers` 与 `agent-default-model`（`source: "dsh_host"`，支持本机回环免密网关及 `openai` / `anthropic` 双协议流式与 `thinking` 推理块透传，缓存 TTL `15s`）。
+- 安全脱敏契约：下发给前端的摘要一律经 `sanitizeEffectiveLlm()` 剥离 `apiKey`，仅暴露 `{ configured, ready, source, providerName, baseUrl, model, protocol, hasKey, displayLabel }`。
+- 长对话与诚实降级契约：`/dsh-feiyu/api/interact` 的 `whisper` 输入上限提升至 `2000` 字，回复上限提升至 `1200` 字（随 `behaviorPolicy.rice.maxReplyChars` 动态调节），流式空闲超时 `45_000ms`；当未接入真实模型或上游异常回退本地规则时，显式返回 `source: "offline_fallback"` 与可读 `fallbackReason`。
+
+### 7.2 V3 新增 HTTP API（Loopback 独占，编号 59–67）
+
+所有 V3 路由统一封装于 `lib/routes/v3-symbiote.js`，挂载于第 58 条路由之后，**100% 经过同一个 `route(pathname, handler)` 包装器继承回环校验与宿主信任栅栏（非回环请求一律 `403`）**：
+
+| 序号 | 路径 | 方法 | 请求参数 | 响应与不变量契约 |
+| :--- | :--- | :--- | :--- | :--- |
+| 59 | `/dsh-feiyu/api/vision/analyze` | `POST` | `{ imageDataUrl, prompt?, mode?: "single"\|"cowatch", saveToJournal?: boolean }` | 校验 `data:image/(jpeg\|png\|webp);base64,` 且解码体积 `<= 2.5MB`（超限 `413 E_IMAGE_TOO_LARGE`，非法协议 `400`）；**零原图落盘**，仅在内存送入多模态模型（优先 `cfg.vision`），文字摘要写入记忆并广播 SSE `vision:reply` |
+| 60 | `/dsh-feiyu/api/brain/forage` | `GET` / `POST` | `GET ?limit=20&unreadOnly=0\|1`；`POST { limit?, memoryOverview?, recentBiliDouyinLog? }` | 读取或主动触发基于近期记忆的灵感拾遗匣（`dataPath('brain', 'forage-box.jsonl')`），生成 `whyForYou` 记忆关联与角色批注 |
+| 61 | `/dsh-feiyu/api/brain/forage/feedback` | `POST` | `{ itemId, action: "like"\|"chat"\|"dislike", tags? }` | 更新 `dataPath('brain', 'taste-profile.json')` 双向话题品味权重（`like +0.35` / `chat +0.20` / `dislike -0.45`，带边界归一化与同项重复幂等保护） |
+| 62 | `/dsh-feiyu/api/brain/dream-bottle` | `GET` | 无 | 读取最近一次多模态「昨夜梦境漂流瓶」（第一人称梦呓散文 + 确定性深海超现实 SVG 明信片，**全串零匹配 `/L[1-8]/`**） |
+| 63 | `/dsh-feiyu/api/brain/dream-bottle/synthesize` | `POST` | `{ motifs?, memories?, save? }` 或 `{ action: "save_journal", bottleId }` | 即时凝结新梦境漂流瓶，或按 `bottleId` 将服务端已生成漂流瓶明信片收藏写入图文手账（拒绝未校验客户端对象注入） |
+| 64 | `/dsh-feiyu/api/social/masks` | `GET` / `POST` | `POST { platform, targetId, maskId }` | 查询或绑定联系人专属社交关系面具（`owner_intimate` / `close_friend` / `polite_work` / `group_witty` / `public_comment`） |
+| 65 | `/dsh-feiyu/api/outbox/learned-rules` | `GET` / `POST` | `GET ?platform=&targetId=&enabledOnly=1`；`POST { id, enabled?, delete? }` | 查询、启停或移除 Outbox 改稿/驳回 Diff 自动提炼的联系人社交分寸红线（`dataPath('outbox', 'learned-rules.jsonl')`） |
+| 66 | `/dsh-feiyu/api/esp32/presence-report` | `GET` / `POST` | `POST { desktopIdleSec?, desktopActive?, esp32Signal?, deviceId?, reason? }` | 空间感知自动灵魂接力：桌面连续闲置达阈值（默认 `180s`）且 ESP32 活跃时自动 `desktop_to_esp32` 并注入最近 4 轮话题摘要；桌面恢复键鼠活跃时自动 `esp32_to_desktop` |
+| 67 | `/dsh-feiyu/api/esp32/tactile` | `POST` | `{ kind: "touch_pet"\|"imu_shake"\|"knob_turn", intensity?, deviceId? }` | 硬件物理触觉状态流转：`touch_pet` 增羁绊 XP 并回 `loving`；`imu_shake` 8 秒内连续摇晃由 `confused` 升级为 `angry` 鼓腮抗议 |
+
+### 7.3 硬件体征共鸣、声学副语言与 SSE 扩展事件
+
+- **本机硬件体征遥测（`lib/system-telemetry.js`）**：随 `GET /dsh-feiyu/api/world?view=core` 与 15s SSE `heartbeat` 附带 `telemetry: { cpuLoad, memRatio, envMood: "hotspring"|"deepnight"|"mist"|"serene", caption }`，驱动前端算力温泉蒸汽粒子、深夜水母与柔雾视觉共鸣。
+- **声学副语言感知（`prosody`）**：前端全双工 VAD（`createDuplexVoiceSession`）与 `POST /dsh-feiyu/api/voice/listen`（请求头 `X-Feiyu-Prosody`）、`POST /dsh-feiyu/api/interact` 支持 `prosody ∈ { "sigh_tired", "rapid_excited", "gentle_low", "normal" }`；纯长叹气（无词且 `sigh_tired`）自动转化为 `[声学感知：主人刚对着屏幕长叹了一口气]` 温柔共情事件。
+- **空间接力与触觉 SSE 事件**：新增 `spatial_handoff`（`{ direction, activePlane, swumToEsp32, deviceId, summary }`）与 `esp32:tactile`（`{ kind, emotion, reply, bondXpDelta, deviceId }`）；ESP32 WebSocket 上行原生兼容 `{ type: "tactile", kind, intensity }`，晨间到期闹钟在线设备优先轻柔唤醒，90 秒无确认再回退 QQ 补发。
+

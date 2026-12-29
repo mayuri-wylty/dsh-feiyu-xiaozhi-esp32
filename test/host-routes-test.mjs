@@ -171,15 +171,25 @@ const EXPECTED = [
   '/dsh-feiyu/api/world/recall-trace',
   '/dsh-feiyu/api/handoff/trigger',
   '/dsh-feiyu/api/esp32/ambient',
+  // V3 共生体演进 9 条新增 exact 路由（多模态共赏 / 灵感拾遗 / 梦境漂流瓶 / 社交面具与自学习分寸 / 空间存在与触觉）
+  '/dsh-feiyu/api/vision/analyze',
+  '/dsh-feiyu/api/brain/forage',
+  '/dsh-feiyu/api/brain/forage/feedback',
+  '/dsh-feiyu/api/brain/dream-bottle',
+  '/dsh-feiyu/api/brain/dream-bottle/synthesize',
+  '/dsh-feiyu/api/social/masks',
+  '/dsh-feiyu/api/outbox/learned-rules',
+  '/dsh-feiyu/api/esp32/presence-report',
+  '/dsh-feiyu/api/esp32/tactile',
 ]
 
 const { default: plugin } = await import('../lib/index.js')
 
-test('apply：注册 58 条 exact 路由，顺序与路径逐条相等', () => {
+test('apply：注册 67 条 exact 路由，顺序与路径逐条相等', () => {
   plugin.apply(ctx)
   assert.deepEqual(registered.map((r) => r.kind), EXPECTED.map(() => 'exact'))
   assert.deepEqual(registered.map((r) => r.path), EXPECTED)
-  assert.equal(registered.length, 58)
+  assert.equal(registered.length, 67)
   for (const r of registered) {
     assert.equal(typeof r.handler, 'function', r.path + ' 缺 handler')
     byPath.set(r.path, r)
@@ -240,6 +250,9 @@ test('信任栅栏：DSH 0.2.2+ 缺 requestRejection 时仅对已验证本机回
     const badOrigin = await call('/dsh-feiyu/api/config', { remoteAddress: '127.0.0.1', origin: lanOrigin })
     assert.equal(badOrigin.statusCode, 403)
     assert.deepEqual(bodyOf(badOrigin), { ok: false, error: '拒绝跨源访问' })
+    const nullOriginPost = await call('/dsh-feiyu/api/config', { method: 'POST', remoteAddress: '127.0.0.1', origin: 'null', body: '{}' })
+    assert.equal(nullOriginPost.statusCode, 403)
+    assert.deepEqual(bodyOf(nullOriginPost), { ok: false, error: '拒绝跨源访问' })
     const spoofed = await call('/dsh-feiyu/api/config', { host: '127.0.0.1:3080', remoteAddress: '192.168.1.99' })
     assert.equal(spoofed.statusCode, 403)
     assert.deepEqual(bodyOf(spoofed), { ok: false, error: '只接受本机回环访问' })
@@ -268,6 +281,8 @@ test('GET /api/config：esp32.token 与 llm.api_key 不进响应，其余段保�
   assert.equal(b.config.esp32.tokenSet, true, '应告诉面板 token 已配置')
   assert.equal(b.config.llm.hasKey, true)
   assert.equal(b.config.llm.model, 'test-model')
+  assert.ok(b.llmDiscovery && typeof b.llmDiscovery.configured === 'boolean', 'GET /api/config 应同步返回脱敏 llmDiscovery')
+  assert.equal('apiKey' in b.llmDiscovery, false)
   assert.equal(b.configPath, process.env.FEIYU_CONFIG)
 })
 
