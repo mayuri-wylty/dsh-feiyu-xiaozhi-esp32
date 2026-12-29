@@ -313,18 +313,29 @@ export function DesktopParasite({
     if (surfaceMode === 'document-pip') return
     if (e.target?.tagName === 'BUTTON' || e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return
     dragRef.current = { startX: e.clientX || 0, startY: e.clientY || 0, right: pos.right, bottom: pos.bottom }
+    if (dockRef.current && dockRef.current.dataset) dockRef.current.dataset.dragging = 'true'
     try { e.currentTarget?.setPointerCapture?.(e.pointerId) } catch {}
   }
   const onDragMove = (e) => {
     if (!dragRef.current) return
     const dx = (e.clientX || 0) - dragRef.current.startX
     const dy = (e.clientY || 0) - dragRef.current.startY
+    const vw = typeof window !== 'undefined' ? (window.innerWidth || 1280) : 1280
+    const vh = typeof window !== 'undefined' ? (window.innerHeight || 800) : 800
+    const w = (dockRef.current && dockRef.current.offsetWidth) || 292
+    const h = (dockRef.current && dockRef.current.offsetHeight) || 280
+    const maxR = Math.max(8, vw - w - 8)
+    const maxB = Math.max(8, vh - h - 8)
     setPos({
-      right: Math.max(8, dragRef.current.right - dx),
-      bottom: Math.max(8, dragRef.current.bottom - dy),
+      right: Math.min(maxR, Math.max(8, dragRef.current.right - dx)),
+      bottom: Math.min(maxB, Math.max(8, dragRef.current.bottom - dy)),
     })
   }
-  const onDragUp = () => { dragRef.current = null }
+  const onDragUp = (e) => {
+    dragRef.current = null
+    if (dockRef.current && dockRef.current.dataset) delete dockRef.current.dataset.dragging
+    try { e?.currentTarget?.releasePointerCapture?.(e.pointerId) } catch {}
+  }
 
   const envMood = snap.telemetry?.envMood || 'serene'
 
@@ -340,6 +351,7 @@ export function DesktopParasite({
         onPointerDown={onDragDown}
         onPointerMove={onDragMove}
         onPointerUp={onDragUp}
+        onPointerCancel={onDragUp}
       >
         <div className="fy-row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
           <span style={{ fontSize: 12.5, fontWeight: 650, color: 'var(--fy-ink-1)' }}>

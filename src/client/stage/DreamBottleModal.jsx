@@ -85,8 +85,8 @@ export function DreamBottleModal({ open, demo = false, speaking = false, onSpeak
   }
 
   return (
-    <div className="fy-drawer-backdrop" role="dialog" aria-modal="true" aria-label="昨夜梦境漂流瓶">
-      <div className="fy-card" style={{ width: 'min(540px, 92vw)', padding: 20, background: 'var(--fy-surface-elevated)', boxShadow: 'var(--fy-shadow-lg)' }}>
+    <div className="fy-modal-backdrop" role="dialog" aria-modal="true" aria-label="昨夜梦境漂流瓶">
+      <div className="fy-modal-card" style={{ width: 'min(540px, 92vw)', padding: 20 }}>
         <div className="fy-row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
           <div>
             <strong style={{ fontSize: 16 }}>🍾 昨夜梦境漂流瓶</strong>
@@ -96,11 +96,11 @@ export function DreamBottleModal({ open, demo = false, speaking = false, onSpeak
         </div>
 
         {loading && !bottle ? (
-          <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--fy-ink-3)' }}>正在打捞深海漂流瓶…</div>
+          <div className="fy-loading-pulse" style={{ padding: '24px 0', textAlign: 'center', color: 'var(--fy-ink-3)' }}>正在打捞深海漂流瓶…</div>
         ) : null}
 
         {bottle ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="fy-view-pane" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {bottle.svg ? (
               <div
                 className="fy-dream-postcard"

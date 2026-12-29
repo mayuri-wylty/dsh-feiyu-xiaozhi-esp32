@@ -185,7 +185,7 @@ export function AvatarStage({
       onPointerLeave={onLeave}
     >
       <div className="fy-performer-aura" aria-hidden="true" />
-      {combo.n > 1 ? <div className="fy-combo">摸头 ×{combo.n}</div> : null}
+      {combo.n > 1 ? <div key={'combo-' + combo.n} className="fy-combo">摸头 ×{combo.n}</div> : null}
 
       {activeTrack === 'live2d' ? (
         <Live2DWebCanvas mouthOpen={mouthOpen} viseme={viseme} emotion={shown} onFallback={() => setL2dFailed(true)} />

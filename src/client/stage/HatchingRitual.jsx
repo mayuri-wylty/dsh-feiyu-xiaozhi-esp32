@@ -64,10 +64,11 @@ export function HatchingRitual({ open, demo = false, onComplete, onClose, onPlay
         {err ? <div className="fy-risk-banner" role="alert" style={{ marginBottom: 8 }}>{err}</div> : null}
 
         {step === 1 ? (
-          <div className="fy-egg-stage">
+          <div key="step-1" className="fy-egg-stage fy-view-pane">
             <button
+              key={'egg-' + taps}
               type="button"
-              className="fy-egg-orb"
+              className={'fy-egg-orb' + (taps > 0 ? ' is-tapped' : '')}
               aria-label="轻敲深海鲸蛋"
               onClick={tapEgg}
             >
@@ -78,7 +79,7 @@ export function HatchingRitual({ open, demo = false, onComplete, onClose, onPlay
             </div>
           </div>
         ) : step === 2 ? (
-          <div className="fy-egg-stage">
+          <div key="step-2" className="fy-egg-stage fy-view-pane">
             <div style={{ fontSize: 28 }}>🐋✨</div>
             <div style={{ fontSize: 15, fontWeight: 600 }}>「唔…第一眼看到的人就是你啦！我该怎么称呼你？」</div>
             <input
@@ -95,7 +96,7 @@ export function HatchingRitual({ open, demo = false, onComplete, onClose, onPlay
             </div>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div key="step-3" className="fy-view-pane" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ fontSize: 15, fontWeight: 600 }}>选一种你最舒服的相处节奏（随时可在顶栏切换）：</div>
             {RHYTHM_PRESETS.map((p) => (
               <button

@@ -113,8 +113,42 @@ export function Toggle({ on, onChange, disabled, danger, name, dataKey, label })
 }
 
 export function Segmented({ options = [], value, onChange, disabled }) {
+  const wrapRef = useRef(null)
+  const [ind, setInd] = useState(null)
+  const activeOpt = options.find((o) => value === o.value)
+  const optSig = options.map((o) => String(o.value) + ':' + String(o.label || '')).join('|')
+
+  useEffect(() => {
+    const wrap = wrapRef && wrapRef.current
+    if (!wrap || typeof wrap.querySelector !== 'function') return
+    const measure = () => {
+      try {
+        const btn = wrap.querySelector('.fy-seg-opt.on')
+        if (!btn || !btn.offsetWidth) { setInd(null); return }
+        setInd({ x: btn.offsetLeft || 0, w: btn.offsetWidth })
+      } catch {}
+    }
+    measure()
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(measure)
+      ro.observe(wrap)
+      return () => ro.disconnect()
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', measure)
+      return () => window.removeEventListener('resize', measure)
+    }
+  }, [value, optSig])
+
   return (
-    <div className="fy-seg" role="radiogroup">
+    <div ref={wrapRef} className={'fy-seg' + (ind ? ' has-indicator' : '')} role="radiogroup">
+      {ind ? (
+        <span
+          className={'fy-seg-indicator' + (activeOpt && activeOpt.danger ? ' is-danger' : '')}
+          aria-hidden="true"
+          style={{ width: ind.w + 'px', transform: 'translate3d(' + ind.x + 'px, 0, 0)' }}
+        />
+      ) : null}
       {options.map((o) => {
         const active = value === o.value
         return (
@@ -216,7 +250,8 @@ export function ChannelCard({ id, title, icon, state, statusTitle, channel, enab
             aria-expanded={isCollapsed ? 'false' : 'true'}
             onClick={() => setManualExpanded((v) => !v)}
           >
-            {isCollapsed ? '展开预配 ▾' : '收起预配 ▴'}
+            <span className={'fy-chevron' + (isCollapsed ? '' : ' is-open')} aria-hidden="true">▸</span>
+            {isCollapsed ? '展开预配' : '收起预配'}
           </button>
         </div>
       ) : null}
@@ -230,7 +265,7 @@ export function DangerZone({ title, summary, active, defaultOpen = false, childr
   return (
     <div className={'fy-zone' + (active ? ' is-active' : '')} data-active={active ? 'true' : undefined}>
       <button type="button" className="fy-zone-head" aria-expanded={open ? 'true' : 'false'} onClick={() => setOpen((v) => !v)}>
-        <span>{open ? '▾ ' : '▸ '}{title}</span>
+        <span><span className={'fy-chevron' + (open ? ' is-open' : '')} aria-hidden="true">▸</span>{title}</span>
         {summary ? <span className="fy-zone-summary">{summary}</span> : null}
       </button>
       <div className="fy-zone-body" style={{ display: open ? 'flex' : 'none' }}>{children}</div>

@@ -296,6 +296,7 @@ export function FreedomZone({ draft, setDraft, save }) {
       moved: mode === 'jump',
     }
     dragRef.current = init
+    if (mode !== 'jump' && railRef.current && railRef.current.dataset) railRef.current.dataset.dragging = 'true'
     if (mode === 'jump') {
       const next = computeScheduleRailDrag({
         mode: 'jump',
@@ -317,6 +318,7 @@ export function FreedomZone({ draft, setDraft, save }) {
     const ratio = ratioFromEvent(e, railRef.current || e?.currentTarget)
     if (!st.moved && Math.abs(ratio - st.anchorRatio) < 0.008) return
     st.moved = true
+    if (railRef.current && railRef.current.dataset) railRef.current.dataset.dragging = 'true'
     const dragMode = st.mode === 'jump' ? 'move' : st.mode
     const baseStart = st.mode === 'jump' ? st.latestStart : st.origStart
     const baseEnd = st.mode === 'jump' ? st.latestEnd : st.origEnd
@@ -339,6 +341,7 @@ export function FreedomZone({ draft, setDraft, save }) {
     const st = dragRef.current
     if (!st) return
     dragRef.current = null
+    if (railRef.current && railRef.current.dataset) delete railRef.current.dataset.dragging
     try { (railRef.current || e?.currentTarget)?.releasePointerCapture?.(e.pointerId) } catch {}
     setDraft((prev) => Object.assign({}, prev, { nightStart: st.origStart, nightEnd: st.origEnd }))
   }
@@ -348,6 +351,7 @@ export function FreedomZone({ draft, setDraft, save }) {
     if (!st) return
     if (st.pointerId !== undefined && e?.pointerId !== undefined && e.pointerId !== st.pointerId) return
     dragRef.current = null
+    if (railRef.current && railRef.current.dataset) delete railRef.current.dataset.dragging
     try { (railRef.current || e?.currentTarget)?.releasePointerCapture?.(e.pointerId) } catch {}
     if (!st.moved || (st.latestStart === st.origStart && st.latestEnd === st.origEnd && st.mode !== 'jump')) return
     applyPreset(st.latestStart, st.latestEnd, '作息窗口已更新：' + st.latestStart + '–' + st.latestEnd)

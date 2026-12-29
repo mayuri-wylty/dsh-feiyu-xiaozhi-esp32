@@ -175,7 +175,7 @@ export function StageDrawer({
           <button key={k} type="button" className={'fy-drw-tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>{lbl}</button>
         ))}
       </div>
-      <div className="fy-drw-body">
+      <div key={tab} className="fy-drw-body fy-view-pane">
         {tab === 'clock' ? (
           <>
             <div className="fy-drw-card">
