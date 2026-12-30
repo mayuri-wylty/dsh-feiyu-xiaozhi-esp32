@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url'
 
 const REPO = path.dirname(new URL('.', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
 const { createChannelRegistry } = await import(pathToFileURL(path.join(REPO, 'lib', 'channels.js')).href)
-const { PLATFORM_KEYS } = await import(pathToFileURL(path.join(REPO, 'tools', 'lib', 'platforms.mjs')).href)
+const { PLATFORM_KEYS } = await import(pathToFileURL(path.join(REPO, 'core', 'lib', 'platforms.mjs')).href)
 
 let pass = 0, fail = 0
 const ok = (name, cond, extra = '') => {

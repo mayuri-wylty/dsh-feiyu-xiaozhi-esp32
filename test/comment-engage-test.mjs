@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { classifyComment, replyable, stickerFallback, plainText } from '../tools/lib/comment-kind.mjs'
+import { classifyComment, replyable, stickerFallback, plainText } from '../core/lib/comment-kind.mjs'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (p) => fs.readFileSync(path.isAbsolute(p) ? p : path.join(ROOT, p), 'utf8')
@@ -97,7 +97,7 @@ await ok('抖音 comment-reply 支持按昵称/序号定位（纯表情包评论
 })
 
 await ok('B站 有"自己作品评论区"的读接口，且不筛空文本', () => {
-  const s = read('tools/lib/bili-write.mjs')
+  const s = read('core/lib/bili-write.mjs')
   assert.match(s, /export async function listOwnVideos/)
   assert.match(s, /export async function listCommentsOf/)
   assert.match(s, /classifyComment/)
@@ -116,7 +116,7 @@ await ok('B站 replies 有 ⓪ 自己作品评论区这一档，且表情/图片
 })
 
 await ok('B站 投稿列表有归属校验（别人的 BV 不许回）+ space 接口默认关', () => {
-  const s = read('tools/lib/bili-write.mjs')
+  const s = read('core/lib/bili-write.mjs')
   assert.match(s, /不属于自己的 BV/, '缺归属校验提示')
   assert.match(s, /info\.ownerMid/, '没有比对 ownerMid')
   // space 接口会 412 → 必须走 soft（不熔断整条通道）；10-27 起**默认开**

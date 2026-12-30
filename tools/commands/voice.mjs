@@ -10,10 +10,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { config } from '../lib/config.mjs'
-import { synth } from '../lib/tts.mjs'
-import { compactRef } from '../lib/refclean.mjs'
-import { dataPath, configPath } from '../lib/paths.mjs'
+import { config } from '../../core/lib/config.mjs'
+import { synth } from '../../core/lib/tts.mjs'
+import { compactRef } from '../../core/lib/refclean.mjs'
+import { dataPath, configPath } from '../../core/lib/paths.mjs'
 import { createConfigStore } from '../../lib/config-store.js'
 
 // 读-改-写走 lib/config-store.js：锁内读-改-写 + 原子写 + 写前 .bak。
@@ -60,7 +60,7 @@ export async function run(argv = []) {
   const voices = listVoices()
 
   if (sub === 'models') {
-    const rvc = await import('../lib/rvc.mjs')
+    const rvc = await import('../../core/lib/rvc.mjs')
     const { current, models } = rvc.listVoiceModels()
     const names = Object.keys(models)
     console.log(`RVC 音色模型（她自己的声音，唱歌/换声用）共 ${names.length} 个：`)
@@ -70,7 +70,7 @@ export async function run(argv = []) {
   }
 
   if (sub === 'train') {
-    const rvc = await import('../lib/rvc.mjs')
+    const rvc = await import('../../core/lib/rvc.mjs')
     const name = arg(argv, '--name', 'feiyu-sunshine')
     const epochs = Number(arg(argv, '--epochs', 150)) || 150
     const batch = Number(arg(argv, '--batch', 8)) || 8
@@ -107,7 +107,7 @@ export async function run(argv = []) {
   }
 
   if (sub === 'use-model') {
-    const rvc = await import('../lib/rvc.mjs')
+    const rvc = await import('../../core/lib/rvc.mjs')
     rvc.setCurrentVoice(arg(argv, '--name'))
     console.log(`✓ 唱歌音色已切到「${arg(argv, '--name')}」`)
     return
@@ -258,9 +258,9 @@ export async function run(argv = []) {
     // 情绪参考音色库（L2）：参考音频的起伏就是输出的天花板 —— 实测 yinlang（起伏 4.78）带出来的
     // 语音 4.82；sunshine_girl（3.45）带出来只有 2.83。所以要给每种情绪准备一段"她自己的声音 +
     // 有情绪的韵律"当参考。做法：用同一句话多合几条（温度调高），按韵律分挑最活的那条存下来。
-    const { EMOTIONS, emotionProfile } = await import('../lib/emotion.mjs')
-    const { scoreWavs } = await import('../lib/prosody.mjs')
-    const tts = await import('../lib/tts.mjs')
+    const { EMOTIONS, emotionProfile } = await import('../../core/lib/emotion.mjs')
+    const { scoreWavs } = await import('../../core/lib/prosody.mjs')
+    const tts = await import('../../core/lib/tts.mjs')
     const act = argv[1] || 'list'
     const EMO_DIR = tts.EMO_DIR()
     const MANIFEST = tts.EMO_MANIFEST()

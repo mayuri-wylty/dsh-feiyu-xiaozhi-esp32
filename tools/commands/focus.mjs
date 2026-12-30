@@ -11,11 +11,11 @@
 //   node feiyu.mjs focus rest     --min 40 --note "吃饱了犯困"   # 歇着也是正经事
 //   node feiyu.mjs focus off                          # 收工，回到没安排的自由时间
 import { createConfigStore } from '../../lib/config-store.js'
-import { configPath } from '../lib/config.mjs'
+import { configPath } from '../../core/lib/config.mjs'
 import {
   FOCUS_PATH, LOOP_ACTIVITIES, focusSnapshot, isLoopActivity,
   labelOf, normActivity, readFocus, syncSwitches, writeFocus,
-} from '../lib/focus.mjs'
+} from '../../core/lib/focus.mjs'
 
 const arg = (argv, name) => {
   const i = argv.indexOf(name)

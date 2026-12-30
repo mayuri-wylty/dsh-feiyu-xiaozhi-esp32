@@ -19,8 +19,8 @@ import { fileURLToPath } from 'node:url'
 import { createDoctor, DEFAULT_PROBES } from '../../lib/doctor/index.js'
 import { createFixes } from '../../lib/doctor/fixes.js'
 import { createConfigStore } from '../../lib/config-store.js'
-import { config } from '../lib/config.mjs'
-import { configPath, dataDir, dataPath } from '../lib/paths.mjs'
+import { config } from '../../core/lib/config.mjs'
+import { configPath, dataDir, dataPath } from '../../core/lib/paths.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const pkg = JSON.parse(fs.readFileSync(path.join(HERE, '..', '..', 'package.json'), 'utf8'))

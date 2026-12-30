@@ -17,21 +17,21 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { buildEncodeArgs, resolveFfmpeg, toFfmpegPath } from '../tools/avatar/encode.mjs'
-import { sha256Buffer, verifyVendorFile, loadVendorLock } from '../tools/avatar/setup.mjs'
+import { buildEncodeArgs, resolveFfmpeg, toFfmpegPath } from '../core/avatar/encode.mjs'
+import { sha256Buffer, verifyVendorFile, loadVendorLock } from '../core/avatar/setup.mjs'
 import {
   PIPELINE_STAGES,
   pack,
   runPipeline,
   statusReport,
   syntheticStock,
-} from '../tools/avatar/index.mjs'
-import { planEmotions, findChromeBinary } from '../tools/avatar/render.mjs'
+} from '../core/avatar/index.mjs'
+import { planEmotions, findChromeBinary } from '../core/avatar/render.mjs'
 import { humanStatus } from '../tools/commands/avatar.mjs'
-import { writeFramesMode } from '../tools/avatar/fingerprint.mjs'
-import { buildAssetsBin, parseAssetsBin } from '../tools/avatar/pack.mjs'
-import { config } from '../tools/lib/config.mjs'
-import { dataPath } from '../tools/lib/paths.mjs'
+import { writeFramesMode } from '../core/avatar/fingerprint.mjs'
+import { buildAssetsBin, parseAssetsBin } from '../core/avatar/pack.mjs'
+import { config } from '../core/lib/config.mjs'
+import { dataPath } from '../core/lib/paths.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 
@@ -133,7 +133,7 @@ test('buildEncodeArgs：窗口从第 0 帧开始也要 trim（否则会把导入
 })
 
 test('pickLoopWindow：在整段帧里挑末帧→首帧帧差最小的窗口', async () => {
-  const { pickLoopWindow, adjacentStats, madGray } = await import('../tools/avatar/seam.mjs')
+  const { pickLoopWindow, adjacentStats, madGray } = await import('../core/avatar/seam.mjs')
   const loop = [0, 10, 20, 30, 40, 30, 20, 10, 0, 1, 2, 3].map((v) => Uint8Array.of(v))
 
   // 接缝 = |frames[start+3] - frames[start]|：0→30，1→30，2→10，3→10，4→30，5→30，6→19，7→8，8→3（最优）
@@ -282,7 +282,7 @@ test('pack：映射缺键的警告写进 manifest（面板能看到）', async (
   for (const name of names) fs.writeFileSync(path.join(gifDir, `${name}.gif`), animatedGif())
 
   // 只写 20 个键：silly 缺 → 应回退 neutral 并记一条警告
-  const mapping = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'tools', 'avatar', 'emotions.example.json'), 'utf8'))
+  const mapping = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'core', 'avatar', 'emotions.example.json'), 'utf8'))
   delete mapping.emotions.silly
   const mappingPath = path.join(root, 'emotions.json')
   fs.writeFileSync(mappingPath, JSON.stringify(mapping))
@@ -452,7 +452,7 @@ test('statusReport：--mapping 生效（自定义 spec / 缺键警告），锁�
   }
 
   const mappingFile = path.join(root, 'emotions.json')
-  const raw = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'tools', 'avatar', 'emotions.example.json'), 'utf8'))
+  const raw = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'core', 'avatar', 'emotions.example.json'), 'utf8'))
   raw.spec = { ...raw.spec, maxBytesPerGif: 64 }
   delete raw.emotions.sleepy
   fs.writeFileSync(mappingFile, JSON.stringify(raw))
@@ -582,8 +582,8 @@ test(
     timeout: 15 * 60_000,
   },
   async () => {
-    const { render } = await import('../tools/avatar/render.mjs')
-    const { encode } = await import('../tools/avatar/encode.mjs')
+    const { render } = await import('../core/avatar/render.mjs')
+    const { encode } = await import('../core/avatar/encode.mjs')
     // 产物写临时目录，依赖仍用真实缓存 —— 别把测试帧和 GIF 混进 ~/.feiyu-ai/avatar。
     const root = tempDir('avatar-e2e-')
     const cacheDir = path.join(dataPath('avatar'), 'cache')

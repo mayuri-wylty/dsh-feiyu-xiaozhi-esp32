@@ -22,12 +22,12 @@ fs.writeFileSync(process.env.FEIYU_CONFIG, JSON.stringify({
 
 const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
 const R = 'file:///' + path.join(HERE, '..').replace(/\\/g, '/') + '/'
-const memory = await import(R + 'tools/lib/memory.mjs')
-const store = await import(R + 'tools/brain/episode-store.mjs')
-const compat = await import(R + 'tools/brain/compat.mjs')
-const migrate = await import(R + 'tools/brain/migrate.mjs')
-const tail = await import(R + 'tools/brain/wechat-tail.mjs')
-const episode = await import(R + 'tools/brain/episode.mjs')
+const memory = await import(R + 'core/lib/memory.mjs')
+const store = await import(R + 'core/brain/episode-store.mjs')
+const compat = await import(R + 'core/brain/compat.mjs')
+const migrate = await import(R + 'core/brain/migrate.mjs')
+const tail = await import(R + 'core/brain/wechat-tail.mjs')
+const episode = await import(R + 'core/brain/episode.mjs')
 
 let pass = 0, fail = 0
 const ok = (name, cond, extra = '') => {
@@ -100,7 +100,7 @@ const mk = (id, t, gist) => ({
 })
 store.all()   // 本进程先把当前文件读进索引
 const child = `
-  const store = await import(${JSON.stringify(R + 'tools/brain/episode-store.mjs')})
+  const store = await import(${JSON.stringify(R + 'core/brain/episode-store.mjs')})
   store.append(${JSON.stringify(mk('ep-child', Date.now() - 1000, '别的进程写的'))})
 `
 const r = spawnSync(process.execPath, ['--input-type=module', '-e', child], { env: process.env, encoding: 'utf8' })
@@ -111,9 +111,9 @@ ok('本进程能看到子进程写的行', ids.includes('ep-child'), ids.join(',
 ok('没有多出重复行', ids.filter((x) => x === 'ep-child').length === 1 && new Set(ids).size === ids.length)
 
 console.log('\n[6] 写路径副作用：working / attention / 主人事实')
-const working = await import(R + 'tools/brain/working.mjs')
-const attention = await import(R + 'tools/brain/attention.mjs')
-const facts = await import(R + 'tools/brain/facts.mjs')
+const working = await import(R + 'core/brain/working.mjs')
+const attention = await import(R + 'core/brain/attention.mjs')
+const facts = await import(R + 'core/brain/facts.mjs')
 const t6 = Date.now()
 memory.remember('qq', 'qq:7', 'u_owner', 'user', '我明天要去看牙医，记得提醒我', { at: t6, msgId: 'S1' })
 ok('working 记下了这条的话题', /看牙/.test(String(working.render('qq:7') || '')), String(working.render('qq:7')))

@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { configPath, dataPath } from '../lib/paths.mjs'
+import { configPath, dataPath } from '../../core/lib/paths.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const REPO = path.join(HERE, '..', '..')

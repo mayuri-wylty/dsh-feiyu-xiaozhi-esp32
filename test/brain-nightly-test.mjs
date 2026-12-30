@@ -20,17 +20,17 @@ const ok = (name, pass, detail = '') => {
 }
 const setCfg = (obj) => fs.writeFileSync(CONFIG, JSON.stringify(obj))
 
-const wire = await import('../tools/brain/wire.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const paths = await import('../tools/brain/paths.mjs')
-const story = await import('../tools/brain/story.mjs')
-const nightly = await import('../tools/brain/nightly.mjs')
-const { appendJsonl } = await import('../tools/brain/json.mjs')
+const wire = await import('../core/brain/wire.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const story = await import('../core/brain/story.mjs')
+const nightly = await import('../core/brain/nightly.mjs')
+const { appendJsonl } = await import('../core/brain/json.mjs')
 
 const D = (d, h = 23, m = 0) => new Date(2026, 10, d, h, m, 0, 0).getTime()      // 2026-11-dd
 const DEC = (d, h = 23, m = 0) => new Date(2026, 11, d, h, m, 0, 0).getTime()   // 2026-12-dd
 const AT26 = D(26)
-const { config } = await import('../tools/lib/config.mjs')
+const { config } = await import('../core/lib/config.mjs')
 const nightlyAt = () => String(config().brain?.nightly?.at || '23:00')
 /** 与 nightly 同一口径：某天的夜间时刻（读 brain.nightly.at）。 */
 const slotAt = (day) => {

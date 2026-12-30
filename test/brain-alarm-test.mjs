@@ -19,11 +19,11 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const alarms = await import('../tools/brain/alarms.mjs')
-const wins = await import('../tools/brain/wins.mjs')
-const intents = await import('../tools/brain/intents.mjs')
-const paths = await import('../tools/brain/paths.mjs')
-const { readJsonl, appendJsonl } = await import('../tools/brain/json.mjs')
+const alarms = await import('../core/brain/alarms.mjs')
+const wins = await import('../core/brain/wins.mjs')
+const intents = await import('../core/brain/intents.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const { readJsonl, appendJsonl } = await import('../core/brain/json.mjs')
 
 const MIN = 60_000
 const HOUR = 3600_000
@@ -185,7 +185,7 @@ fs.writeFileSync(CONFIG, '{}')
 
 /* 时间解析：上午/下午/晚上要调整小时（旧 bug：今晚9点→09:00、下午3点→明天03:00） */
 {
-  const clock = await import('../tools/brain/clock.mjs')
+  const clock = await import('../core/brain/clock.mjs')
   const base = new Date(2026, 5, 10, 8, 0, 0).getTime()   // 当天 08:00
   const hm = (r) => { const d = new Date(r.from); return `${d.getDate()}日${d.getHours()}:${d.getMinutes()}` }
   const tonight = clock.resolveRelative('今晚9点', base)

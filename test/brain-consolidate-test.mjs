@@ -18,11 +18,11 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const event = await import('../tools/brain/event.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const facts = await import('../tools/brain/facts.mjs')
-const consolidate = await import('../tools/brain/consolidate.mjs')
-const paths = await import('../tools/brain/paths.mjs')
+const event = await import('../core/brain/event.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const facts = await import('../core/brain/facts.mjs')
+const consolidate = await import('../core/brain/consolidate.mjs')
+const paths = await import('../core/brain/paths.mjs')
 
 const now = Date.now()
 const lines = [

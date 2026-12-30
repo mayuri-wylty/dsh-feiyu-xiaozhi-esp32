@@ -25,7 +25,7 @@ fs.mkdirSync(process.env.FEIYU_DATA_DIR, { recursive: true })
 fs.writeFileSync(process.env.FEIYU_CONFIG, '{}')
 
 const store = await import('../lib/esp32/avatar-store.js')
-const { buildAssetsBin } = await import('../tools/avatar/pack.mjs')
+const { buildAssetsBin } = await import('../core/avatar/pack.mjs')
 const { FIRMWARE_EMOTIONS } = await import('../lib/esp32/contracts.js')
 
 test.after(() => {

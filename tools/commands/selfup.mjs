@@ -7,8 +7,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { config } from '../lib/config.mjs'
-import { dataPath, configPath } from '../lib/paths.mjs'
+import { config } from '../../core/lib/config.mjs'
+import { dataPath, configPath } from '../../core/lib/paths.mjs'
 
 const BACKUP_ROOT = () => dataPath('selfup-backups')
 const LOG = () => dataPath('selfup-log.md')

@@ -14,7 +14,7 @@ import {
   buildProvidersView, handleProvidersTest, maskConfigForGet, deepMerge,
 } from '../../lib/esp32/providers/http.js'
 import { writePcmWav } from '../../lib/esp32/audio/wav.js'
-import { config as readToolConfig } from '../../tools/lib/config.mjs'
+import { config as readToolConfig } from '../../core/lib/config.mjs'
 import { createConfigStore } from '../../lib/config-store.js'
 
 // 假密钥（非真实凭据）：只验证请求头透传与「不回显」，端点全指向本地 mock。

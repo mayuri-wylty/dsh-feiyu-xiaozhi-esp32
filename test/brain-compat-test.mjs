@@ -18,10 +18,10 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const memory = await import('../tools/lib/memory.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const compat = await import('../tools/brain/compat.mjs')
-const visibility = await import('../tools/brain/visibility.mjs')
+const memory = await import('../core/lib/memory.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const compat = await import('../core/brain/compat.mjs')
+const visibility = await import('../core/brain/visibility.mjs')
 
 const setMode = (mode) => fs.writeFileSync(process.env.FEIYU_CONFIG, JSON.stringify({ brain: { compat: { mode } } }))
 const legacyFile = path.join(tmp, 'qq', 'episodes.jsonl')

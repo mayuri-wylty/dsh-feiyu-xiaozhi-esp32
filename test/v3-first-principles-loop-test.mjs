@@ -348,7 +348,7 @@ test('FP-P1-#4 & P2-#10 梦境明信片 + 陪看色卡落盘 -> memory/v2?view=j
 test('FP-P1-#5 默认 shadow 模式下 Outbox 改稿学习红线与社交面具在 persona.buildMessages 全平台真实生效且严密隔离', async () => {
   const { createOutbox } = await import('../lib/outbox.js')
   const { setMaskBinding } = await import('../lib/social-masks.js')
-  const persona = await import('../tools/lib/persona.mjs')
+  const persona = await import('../core/lib/persona.mjs')
 
   const outbox = createOutbox({
     deliver: async () => ({ ok: true, delivered: true }),
@@ -493,7 +493,7 @@ test('FP-P1-#6 ESP32 触觉交互与双级闹钟：100% 遵守固件 21 表情�
 test('FP-P1-#7 & P2-#9 & P2-#10 破壳唤醒真实预设切换、后台窗口不虚报 180s 闲置、以及夜间觅食接入八层记忆主题闭环', async () => {
   const { createPresetManager } = await import('../lib/presets.js')
   const { registerV3SymbioteRoutes } = await import('../lib/routes/v3-symbiote.js')
-  const brain = await import('../tools/brain/index.mjs')
+  const brain = await import('../core/brain/index.mjs')
 
   // 1. P1-#7：HatchingRitual 第 3 步发出的 /presets/apply 请求体能被真实 createPresetManager + ConfigStore 成功执行，零 404 回退
   let savedPatch = null

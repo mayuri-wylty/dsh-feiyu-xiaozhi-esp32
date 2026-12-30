@@ -10,7 +10,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { checkGif, inspectGif } from '../tools/avatar/gif-check.mjs'
+import { checkGif, inspectGif } from '../core/avatar/gif-check.mjs'
 
 function u16(value) {
   const buffer = Buffer.alloc(2)

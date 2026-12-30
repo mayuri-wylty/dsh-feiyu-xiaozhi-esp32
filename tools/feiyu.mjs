@@ -14,8 +14,8 @@
 //   node feiyu.mjs mem stats         # 记忆库
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { config } from './lib/config.mjs'
-import { PLATFORM_LABELS, platformKeyOf, platformOn } from './lib/platforms.mjs'
+import { config } from '../core/lib/config.mjs'
+import { PLATFORM_LABELS, platformKeyOf, platformOn } from '../core/lib/platforms.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 

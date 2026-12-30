@@ -31,8 +31,8 @@ fs.writeFileSync(cfgFile, JSON.stringify({
 }))
 process.env.FEIYU_CONFIG = cfgFile
 
-const memory = await import('../tools/lib/memory.mjs')
-const { dropCardMistakes, cardMistake, buildMessages } = await import('../tools/lib/persona.mjs')
+const memory = await import('../core/lib/memory.mjs')
+const { dropCardMistakes, cardMistake, buildMessages } = await import('../core/lib/persona.mjs')
 
 let pass = 0, fail = 0
 function ok(name, cond, extra = '') {
@@ -72,7 +72,7 @@ ok('装配 → 上下文里没有"念标题给我听"', !joined.includes('念标
 ok('装配 → 卡片描述进得了对话区', joined.includes('主人分享的视频卡片'))
 
 // ③ 卡片占位符归一（normalize.mjs）：裸 [分享视频] 要变成"读不到是正常的"
-const norm = await import('../tools/lib/normalize.mjs')
+const norm = await import('../core/lib/normalize.mjs')
 const n1 = norm.normalizeCard ? norm.normalizeCard('[分享视频]') : null
 if (n1 !== null) {
   ok('归一 → 裸占位符带上说明', n1 !== '[分享视频]' && n1.length > 8)
@@ -82,7 +82,7 @@ if (n1 !== null) {
 
 // ④ 10-26 升级：她现在已经能"看完"视频（card-open 抽帧 + 视觉）。
 //    所以 speechfix 的兜底不许再把她推回"问标题"——那是上一版的病根。
-const sf = await import('../tools/lib/speechfix.mjs')
+const sf = await import('../core/lib/speechfix.mjs')
 ok('兜底 → 识别"要标题"句式', sf.looksAsking('勾指起誓？主人念标题给我听听'))
 ok('兜底 → 识别"发我标题"', sf.looksAsking('发我标题呗'))
 ok('兜底 → 识别"分享的哪个呀"', sf.looksAsking('分享的哪个呀，我这边一片空'))

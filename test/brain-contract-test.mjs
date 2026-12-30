@@ -17,10 +17,10 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const wire = await import('../tools/brain/wire.mjs')
-const vis = await import('../tools/brain/visibility.mjs')
-const paths = await import('../tools/brain/paths.mjs')
-const { DEFAULTS } = await import('../tools/lib/config.mjs')
+const wire = await import('../core/brain/wire.mjs')
+const vis = await import('../core/brain/visibility.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const { DEFAULTS } = await import('../core/lib/config.mjs')
 
 /* ① 确定性事件 id --------------------------------------------------------- */
 const a = wire.makeEventId({ proc: 'qq', platform: 'qq', chatId: 'qq:1', msgId: 'm-1', at: 1, text: '甲' })

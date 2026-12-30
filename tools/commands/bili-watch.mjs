@@ -6,12 +6,12 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { config } from '../lib/config.mjs'
-import * as llm from '../lib/llm.mjs'
-import * as memory from '../lib/memory.mjs'
-import { ensureSelfSticker } from '../lib/stickers.mjs'
-import { dataPath } from '../lib/paths.mjs'
-import { acquire } from '../lib/lock.mjs'
+import { config } from '../../core/lib/config.mjs'
+import * as llm from '../../core/lib/llm.mjs'
+import * as memory from '../../core/lib/memory.mjs'
+import { ensureSelfSticker } from '../../core/lib/stickers.mjs'
+import { dataPath } from '../../core/lib/paths.mjs'
+import { acquire } from '../../core/lib/lock.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const FEIYU = path.join(HERE, '..', 'feiyu.mjs')
@@ -155,7 +155,7 @@ export async function run(argv = []) {
       // 弹幕：LLM 觉得值得才发（danmaku.enabled + 日额度在 bili-write 里把关）
       if (danmaku && dry === false && hc.danmaku?.enabled === true) {
         try {
-          const w = await import('../lib/bili-write.mjs')
+          const w = await import('../../core/lib/bili-write.mjs')
           const r = await w.sendDanmaku(bvid, danmaku, { go: true })
           if (r.ok) log('  💬 ' + r.why)
         } catch {}
@@ -163,7 +163,7 @@ export async function run(argv = []) {
       // 投币：评分很高才投（react.coin 显式开 + 每日额度）
       if (score >= 16 && hc.react?.coin === true && dry === false) {
         try {
-          const w = await import('../lib/bili-write.mjs')
+          const w = await import('../../core/lib/bili-write.mjs')
           const r = await w.coinVideo(bvid, { go: true, num: 1 })
           if (r.ok) log('  🪙 ' + r.why)
         } catch {}
@@ -171,7 +171,7 @@ export async function run(argv = []) {
       // 关注好 UP：评分高的视频作者值得关注（follow 显式开）
       if (score >= 16 && hc.follow?.enabled === true && dry === false) {
         try {
-          const w = await import('../lib/bili-write.mjs')
+          const w = await import('../../core/lib/bili-write.mjs')
           const r = await w.followUser(String(it.ownerMid || ''), { go: true })
           if (r.ok) log('  ➕ 已关注 UP：' + (it.owner || ''))
         } catch {}
@@ -182,7 +182,7 @@ export async function run(argv = []) {
         try {
           let pic = null
           if (cfg.imageGen?.enabled !== false) {
-            const { generateStickerImage } = await import('../lib/imggen.mjs')
+            const { generateStickerImage } = await import('../../core/lib/imggen.mjs')
             pic = await generateStickerImage(sticker)
             if (pic) log('  🎨 AI 表情包已生成：' + pic.split(/[\\/]/).pop())
           }

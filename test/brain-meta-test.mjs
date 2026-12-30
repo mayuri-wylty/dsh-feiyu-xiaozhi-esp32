@@ -17,11 +17,11 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const facts = await import('../tools/brain/facts.mjs')
-const schema = await import('../tools/brain/schema.mjs')
-const competence = await import('../tools/brain/competence.mjs')
-const intents = await import('../tools/brain/intents.mjs')
-const tasks = await import('../tools/brain/taskqueue.mjs')
+const facts = await import('../core/brain/facts.mjs')
+const schema = await import('../core/brain/schema.mjs')
+const competence = await import('../core/brain/competence.mjs')
+const intents = await import('../core/brain/intents.mjs')
+const tasks = await import('../core/brain/taskqueue.mjs')
 
 const now = Date.now()
 const DAY = 86400_000

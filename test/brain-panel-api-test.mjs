@@ -71,8 +71,8 @@ function snapshot(dir) {
   return out
 }
 
-const paths = await import('../tools/brain/paths.mjs')
-const panel = await import('../tools/brain/panel-api.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const panel = await import('../core/brain/panel-api.mjs')
 const memoryApi = await import('../lib/memory-api.js')
 
 const NOW = Date.now()

@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { simulateMemoryView } from '../lib/view-as.js'
-import { allowed, contextOf } from '../tools/brain/visibility.mjs'
+import { allowed, contextOf } from '../core/brain/visibility.mjs'
 import { snapshotPersona, listPersonaHistory, diffPersona, revertPersona } from '../lib/persona-history.js'
 import { createRecallTracer } from '../lib/recall-trace.js'
 

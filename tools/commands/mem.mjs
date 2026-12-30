@@ -5,9 +5,9 @@
 //   node feiyu.mjs mem lore    --tag origin --text "第一次见到主人是在下雨的下午"
 //   node feiyu.mjs mem recall  --query "上次说想养猫"
 //   node feiyu.mjs mem old | stats
-import * as memory from '../lib/memory.mjs'
-import * as backup from '../brain/backup.mjs'
-import { config } from '../lib/config.mjs'
+import * as memory from '../../core/lib/memory.mjs'
+import * as backup from '../../core/brain/backup.mjs'
+import { config } from '../../core/lib/config.mjs'
 
 function arg(argv, name) {
   const i = argv.indexOf(name)

@@ -16,9 +16,9 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const event = await import('../tools/brain/event.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const assemble = await import('../tools/brain/assemble.mjs')
+const event = await import('../core/brain/event.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const assemble = await import('../core/brain/assemble.mjs')
 
 const now = Date.now()
 // 私聊里的一条暗号（群聊里绝不能出现）

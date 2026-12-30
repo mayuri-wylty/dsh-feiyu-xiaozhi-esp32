@@ -24,11 +24,11 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const alarms = await import('../tools/brain/alarms.mjs')
-const taskqueue = await import('../tools/brain/taskqueue.mjs')
-const paths = await import('../tools/brain/paths.mjs')
-const { readJsonl } = await import('../tools/brain/json.mjs')
-const { createBrainRunner } = await import('../tools/brain/runner.mjs')
+const alarms = await import('../core/brain/alarms.mjs')
+const taskqueue = await import('../core/brain/taskqueue.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const { readJsonl } = await import('../core/brain/json.mjs')
+const { createBrainRunner } = await import('../core/brain/runner.mjs')
 
 const MIN = 60_000
 const now = Date.now()
@@ -101,7 +101,7 @@ const fires = () => readJsonl(paths.alarmFiresPath())
 
 // ⑤ 未知 kind 不执行命令，直接判失败（白名单是铁律）
 {
-  const tq = await import('../tools/brain/taskqueue.mjs')
+  const tq = await import('../core/brain/taskqueue.mjs')
   const bad1 = tq.enqueue({ kind: 'rm-rf', args: ['/'], now })
   // enqueue 本身可能就拒了；拒不了的话由 argvOf 兜
   const ran = []

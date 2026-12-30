@@ -8,15 +8,15 @@
 //   node feiyu.mjs replies [--go] [--max 3]      # ⓪①② 一次跑完
 //   node feiyu.mjs replies --own-only            # 只回自己作品下面的评论
 import fs from 'node:fs'
-import { scanReplies, postReply, capOk, actStats, listOwnVideos, listCommentsOf, replyVisibility } from '../lib/bili-write.mjs'
-import { config } from '../lib/config.mjs'
-import * as llm from '../lib/llm.mjs'
-import * as memory from '../lib/memory.mjs'
-import { classifyComment, replyable, stickerFallback } from '../lib/comment-kind.mjs'
-import { chooseKind, decorateText, pickCommentImage, describeKind } from '../lib/reply-style.mjs'
-import { apiGet, makeHeaders } from '../lib/bili-api.mjs'
-import { loadCred } from '../lib/cred.mjs'
-import { dataPath } from '../lib/paths.mjs'
+import { scanReplies, postReply, capOk, actStats, listOwnVideos, listCommentsOf, replyVisibility } from '../../core/lib/bili-write.mjs'
+import { config } from '../../core/lib/config.mjs'
+import * as llm from '../../core/lib/llm.mjs'
+import * as memory from '../../core/lib/memory.mjs'
+import { classifyComment, replyable, stickerFallback } from '../../core/lib/comment-kind.mjs'
+import { chooseKind, decorateText, pickCommentImage, describeKind } from '../../core/lib/reply-style.mjs'
+import { apiGet, makeHeaders } from '../../core/lib/bili-api.mjs'
+import { loadCred } from '../../core/lib/cred.mjs'
+import { dataPath } from '../../core/lib/paths.mjs'
 
 const STATE = dataPath('replies-state.json')
 const OWN_STATE = dataPath('bili-own-engage.json')
@@ -97,7 +97,7 @@ async function ownWorks(maxLeft, go, log = console.log) {
     const tag = n.kind === 'text' ? '' : ` 〔${n.kind === 'image' ? '图片评论' : n.kind === 'emote' ? '只有表情' : n.kind}〕`
     log(`    · ${n.uname}：${String(n.label || n.text).slice(0, 40)}${tag}`)
   }
-  const { personaText } = await import('../lib/persona.mjs')
+  const { personaText } = await import('../../core/lib/persona.mjs')
   const persona = personaText()
   let planned = new Map()
   try {
@@ -168,7 +168,7 @@ async function ownWorks(maxLeft, go, log = console.log) {
 
 /** ② 主动出击：在最近互动过的视频评论区找人搭话。返回处理条数。 */
 async function outreach(maxLeft, go) {
-  const { personaText } = await import('../lib/persona.mjs')
+  const { personaText } = await import('../../core/lib/persona.mjs')
   const persona = personaText()
   const cred = loadCred()
   const H = makeHeaders(cred)
@@ -308,7 +308,7 @@ export async function run(argv = []) {
       console.log(`  「${it.reply.uname}」：${it.reply.text.slice(0, 60)}`)
       let replyText = ''
       try {
-        const { personaText } = await import('../lib/persona.mjs')
+        const { personaText } = await import('../../core/lib/persona.mjs')
         const persona = personaText()
         const msgs = [
           { role: 'system', content: (persona ? persona.slice(0, 800) + '\n\n' : '')

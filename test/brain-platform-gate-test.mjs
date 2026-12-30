@@ -35,13 +35,13 @@ const ok = (name, pass, detail = '') => {
 
 // 先 memory 再 record：record → owner-facts → memory 是一条既有循环，
 // 反过来 import 会在 record 模块求值完成前触发 setLegacyProjector（_project TDZ）。
-const memory = await import('../tools/lib/memory.mjs')
-const record = await import('../tools/brain/record.mjs')
-const event = await import('../tools/brain/event.mjs')
-const tail = await import('../tools/brain/wechat-tail.mjs')
-const paths = await import('../tools/brain/paths.mjs')
-const { dataPath } = await import('../tools/lib/paths.mjs')
-const { closeAllStateDbs } = await import('../lib/state-db.js')
+const memory = await import('../core/lib/memory.mjs')
+const record = await import('../core/brain/record.mjs')
+const event = await import('../core/brain/event.mjs')
+const tail = await import('../core/brain/wechat-tail.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const { dataPath } = await import('../core/lib/paths.mjs')
+const { closeAllStateDbs } = await import('../core/infra/state-db.js')
 
 /** 目录下所有文件（相对路径 → 字节数），用来断言"一个字节都没写"。 */
 function walk(dir, base = dir, out = {}) {

@@ -16,11 +16,11 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const event = await import('../tools/brain/event.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const clock = await import('../tools/brain/clock.mjs')
-const recall = await import('../tools/brain/recall.mjs')
-const visibility = await import('../tools/brain/visibility.mjs')
+const event = await import('../core/brain/event.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const clock = await import('../core/brain/clock.mjs')
+const recall = await import('../core/brain/recall.mjs')
+const visibility = await import('../core/brain/visibility.mjs')
 
 // ① 微信纳入统一脑，但只属于该联系人
 const r = event.emit({ proc: 'i', platform: 'wechat', chatId: 'wx:1', userId: '9', role: 'user', text: '微信暗号QQQ' })

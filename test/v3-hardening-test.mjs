@@ -16,7 +16,7 @@ const { handleAvatarEmotionRequest, MAID_SPRITES } = await import('../lib/world-
 const { readMoodState, writeMoodState, readBondState, bumpBond } = await import('../lib/world-state.js')
 const { loadTasteProfile, runCuriosityForage, recordForageFeedback, listForageBox } = await import('../lib/brain-forager.js')
 const { createOutbox } = await import('../lib/outbox.js')
-const { closeAllStateDbs, resolveStateDbPath } = await import('../lib/state-db.js')
+const { closeAllStateDbs, resolveStateDbPath } = await import('../core/infra/state-db.js')
 
 function makeMockRes() {
   const res = {

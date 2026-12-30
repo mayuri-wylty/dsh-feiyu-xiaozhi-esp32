@@ -21,7 +21,7 @@ process.env.FEIYU_CONFIG = path.join(TMP, 'feiyu.config.json')
 fs.mkdirSync(process.env.FEIYU_DATA_DIR, { recursive: true })
 
 const { prepareSovits, buildSovitsRequest, sanitizeForTts, PASS_THROUGH, synth } =
-  await import('../tools/lib/tts.mjs')
+  await import('../core/lib/tts.mjs')
 const { createTtsQueue, getTtsQueue, TTS_PRIORITY } = await import('../lib/esp32/tts/queue.js')
 const { parseWavToPcm } = await import('../lib/esp32/tts/wav.js')
 const { createSovitsSentenceProvider, sovitsSentenceProvider, SOVITS_SENTENCE_ID } =

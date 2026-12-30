@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { swallow, getSwallowSummary, resetSwallowStats } from '../lib/swallow.js';
+import { swallow, getSwallowSummary, resetSwallowStats } from '../core/infra/swallow.js';
 import { clientSwallow, getClientSwallowLog, clearClientSwallowLog } from '../src/client/lib/swallow.js';
 
 test('T40 swallow: 按 scope 聚合计数并遵守环形缓冲淘汰上限', () => {

@@ -18,9 +18,9 @@ process.env.USERPROFILE = sandbox
 process.env.HOME = sandbox
 process.env.FEIYU_HOME = path.join(sandbox, '.feiyu-ai')
 
-const E = await import('../tools/lib/emotion.mjs')
-const tts = await import('../tools/lib/tts.mjs')
-const prosody = await import('../tools/lib/prosody.mjs')
+const E = await import('../core/lib/emotion.mjs')
+const tts = await import('../core/lib/tts.mjs')
+const prosody = await import('../core/lib/prosody.mjs')
 
 let passed = 0
 function ok(name, fn) {
@@ -203,7 +203,7 @@ ok('她能看懂"方括号不会显示给主人"', () => {
 console.log('源码防线')
 const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8')
 ok('tts.mjs：默认 cut0、候选循环、一句话一个音色', () => {
-  const src = read('tools/lib/tts.mjs')
+  const src = read('core/lib/tts.mjs')
   assert.match(src, /text_split_method: override\.text_split_method \|\| v\.text_split_method \|\| 'cut0'/)
   // 10-27 拍板：候选只换采样运气，不换嗓子 —— 不许再按 pool 下标轮换参考段。
   // 断言的是**行为**（候选数变了、参考段不变），不是源码里某一行长什么样：
@@ -232,7 +232,7 @@ ok('voice 命令有 emo 子命令（建/列/试听情绪参考段）', () => {
   assert.match(src, /voice emo list \| build/)
 })
 ok('persona 只在语音开着时才教她写标签', () => {
-  const src = read('tools/lib/persona.mjs')
+  const src = read('core/lib/persona.mjs')
   assert.match(src, /cfg\.qq\?\.voice_enabled !== false/)
   assert.match(src, /emotionTagPrompt\(platform\)/)
 })

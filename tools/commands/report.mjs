@@ -4,7 +4,7 @@
 //   node feiyu.mjs report [--days 1] [--out <path>]
 import fs from 'node:fs'
 import path from 'node:path'
-import { dataPath } from '../lib/paths.mjs'
+import { dataPath } from '../../core/lib/paths.mjs'
 
 const EP = dataPath('episodes.jsonl')
 

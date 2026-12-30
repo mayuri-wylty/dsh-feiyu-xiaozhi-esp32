@@ -14,13 +14,13 @@ import { resolveDouyinScript } from '../../lib/adapter-paths.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { config } from '../lib/config.mjs'
-import { dataPath } from '../lib/paths.mjs'
-import * as memory from '../lib/memory.mjs'
-import { sanitizeFor, autoTag } from '../lib/stickers.mjs'
-import { classifyComment, replyable, stickerFallback } from '../lib/comment-kind.mjs'
-import { chooseKind, decorateText, pickCommentImage, describeKind } from '../lib/reply-style.mjs'
-import { acquire } from '../lib/lock.mjs'
+import { config } from '../../core/lib/config.mjs'
+import { dataPath } from '../../core/lib/paths.mjs'
+import * as memory from '../../core/lib/memory.mjs'
+import { sanitizeFor, autoTag } from '../../core/lib/stickers.mjs'
+import { classifyComment, replyable, stickerFallback } from '../../core/lib/comment-kind.mjs'
+import { chooseKind, decorateText, pickCommentImage, describeKind } from '../../core/lib/reply-style.mjs'
+import { acquire } from '../../core/lib/lock.mjs'
 
 function arg(argv, name) {
   const i = argv.indexOf(name)
@@ -236,8 +236,8 @@ export function run(argv = []) {
     }
     // ③④ LLM 判断 + 执行（异步段）
     ;(async () => {
-      const { chat } = await import('../lib/llm.mjs')
-      const { buildMessages } = await import('../lib/persona.mjs')
+      const { chat } = await import('../../core/lib/llm.mjs')
+      const { buildMessages } = await import('../../core/lib/persona.mjs')
       const built = buildMessages({ platform: 'douyin', userText: '', chatId: 'douyin:engage-self', userId: 'self', audience: 'public' })
       const renderThread = (n) => {
         if (!n.thread || !n.thread.length) return ''
@@ -546,7 +546,7 @@ export function run(argv = []) {
       const wav = path.join(work, `${stamp}.wav`)
       const mp4 = path.join(work, `${stamp}.mp4`)
       const cover = arg(argv, '--cover') || path.join(work, 'cover.jpg')
-      const { synth } = await import('../lib/tts.mjs')
+      const { synth } = await import('../../core/lib/tts.mjs')
       console.log('  合成语音…')
       await synth(text, wav)
       const ff = cfg.rvc?.ffmpeg || 'D:/AI_Code/小智机器人/GPT-SoVITS/runtime/ffmpeg.exe'
@@ -555,7 +555,7 @@ export function run(argv = []) {
       if (!fs.existsSync(cover)) {
         execFileSync(ff, ['-y', '-f', 'lavfi', '-i', 'color=c=0x1b2430:s=720x1280:d=1', '-frames:v', '1', cover], { stdio: 'ignore' })
       }
-      const { voiceNoteArgs } = await import('../lib/reply-style.mjs')
+      const { voiceNoteArgs } = await import('../../core/lib/reply-style.mjs')
       execFileSync(ff, voiceNoteArgs({ audioPath: wav, coverPath: cover, outPath: mp4 }), { stdio: 'ignore' })
       console.log(`  语音条：${mp4}（${Math.round(fs.statSync(mp4).size / 1024)} KB）`)
       console.log(runPy(['dm-send', '--sec-uid', secUid, '--name', name, '--message', '', '--file', mp4, '--go'], cfg))
@@ -587,8 +587,8 @@ export function run(argv = []) {
 
 // 全流程：feed → 口味过滤 → 读热评 → LLM 生成评论 → 干跑发评论
 async function runInteract(cfg, { dry: forceDry = false } = {}) {
-  const { chat } = await import('../lib/llm.mjs')
-  const persona = await import('../lib/persona.mjs')
+  const { chat } = await import('../../core/lib/llm.mjs')
+  const persona = await import('../../core/lib/persona.mjs')
 
   console.log('[interact] ① 刷 feed 采集视频...')
   const feedOut = runPy(['feed', '--scrolls', '8', ...(forceDry ? [] : ['--headed'])], cfg)

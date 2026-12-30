@@ -16,11 +16,11 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const event = await import('../tools/brain/event.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const rawlog = await import('../tools/brain/rawlog.mjs')
-const wire = await import('../tools/brain/wire.mjs')
-const paths = await import('../tools/brain/paths.mjs')
+const event = await import('../core/brain/event.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const rawlog = await import('../core/brain/rawlog.mjs')
+const wire = await import('../core/brain/wire.mjs')
+const paths = await import('../core/brain/paths.mjs')
 
 /* ① 一条消息 = raw + ep，字段互相指得到 -------------------------------- */
 const sent = event.emit({

@@ -8,12 +8,12 @@ import { execFileSync } from 'node:child_process'
 import { resolveDouyinScript } from '../../lib/adapter-paths.js'
 import os from 'node:os'
 import path from 'node:path'
-import { config } from '../lib/config.mjs'
-import * as memory from '../lib/memory.mjs'
-import * as llm from '../lib/llm.mjs'
-import { sendOwnerQQ } from '../lib/notify.mjs'
-import { dataPath } from '../lib/paths.mjs'
-import { acquire } from '../lib/lock.mjs'
+import { config } from '../../core/lib/config.mjs'
+import * as memory from '../../core/lib/memory.mjs'
+import * as llm from '../../core/lib/llm.mjs'
+import { sendOwnerQQ } from '../../core/lib/notify.mjs'
+import { dataPath } from '../../core/lib/paths.mjs'
+import { acquire } from '../../core/lib/lock.mjs'
 import fs from 'node:fs'
 
 const LOG = dataPath('watch.log')
@@ -182,7 +182,7 @@ export async function run(argv = []) {
     // 画面采样 + 视觉理解（10-25 框架）：vision 配齐才启用；没配静默跳过，老流程不受影响
     let visual = ''
     try {
-      const { visionOn, describeFrames } = await import('../lib/vision.mjs')
+      const { visionOn, describeFrames } = await import('../../core/lib/vision.mjs')
       if (visionOn()) {
         const framesDir = path.join(dataPath('frames'), String(v.vid).replace(/[^\w-]/g, '').slice(0, 40))
         const out = jsonOf(runPy(['frames', '--vid', v.vid, '--out', framesDir, '--n', '3'], cfg))

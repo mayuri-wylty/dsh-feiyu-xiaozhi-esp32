@@ -16,12 +16,12 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const event = await import('../tools/brain/event.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const rawlog = await import('../tools/brain/rawlog.mjs')
-const wire = await import('../tools/brain/wire.mjs')
-const paths = await import('../tools/brain/paths.mjs')
-const json = await import('../tools/brain/json.mjs')
+const event = await import('../core/brain/event.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const rawlog = await import('../core/brain/rawlog.mjs')
+const wire = await import('../core/brain/wire.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const json = await import('../core/brain/json.mjs')
 
 /* ① 两阶段：consume 只读，ingest 成功才 ack ---------------------------- */
 event.emit({ proc: 'a', platform: 'qq', chatId: 'qq:1', userId: '1', role: 'user', text: '第一条', isOwner: true, msgId: 'a1' })
@@ -72,7 +72,7 @@ ok('每条 ep 都有 raw 行（L1 可溯源）', eps.length > 0 && eps.every((e)
 
 /* ⑤ mutateJson：读失败（坏 JSON）不能拿 fallback 覆盖真文件；ENOENT 才用 fallback ------ */
 {
-  const store = await import('../tools/brain/store.mjs')
+  const store = await import('../core/brain/store.mjs')
   const f = path.join(tmp, 'mutate-strict.json')
   const r0 = store.mutateJson(f, { n: 0 }, (cur) => ({ n: cur.n + 1 }))
   ok('文件不存在时用 fallback', r0.n === 1 && JSON.parse(fs.readFileSync(f, 'utf8')).n === 1)

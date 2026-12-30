@@ -15,11 +15,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { GIF_SPEC, loadMapping, resolveEmotion, validateMapping } from '../tools/avatar/mapping.mjs'
+import { GIF_SPEC, loadMapping, resolveEmotion, validateMapping } from '../core/avatar/mapping.mjs'
 import { FIRMWARE_EMOTIONS } from '../lib/esp32/contracts.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const EXAMPLE_FILE = path.join(HERE, '..', 'tools', 'avatar', 'emotions.example.json')
+const EXAMPLE_FILE = path.join(HERE, '..', 'core', 'avatar', 'emotions.example.json')
 
 /** 每次读一份全新的示例，避免用例之间互相污染。 */
 function exampleRaw() {

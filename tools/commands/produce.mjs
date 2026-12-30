@@ -16,16 +16,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 
-import { config } from '../lib/config.mjs'
-import * as memory from '../lib/memory.mjs'
-import * as llm from '../lib/llm.mjs'
-import { synth } from '../lib/tts.mjs'
-import { concatWav } from '../lib/tts.mjs'
-import { scoreWavs } from '../lib/prosody.mjs'
-import { dataPath } from '../lib/paths.mjs'
-import * as debut from '../lib/debut.mjs'
-import * as V from '../lib/video.mjs'
-import * as W from '../lib/wanvid.mjs'
+import { config } from '../../core/lib/config.mjs'
+import * as memory from '../../core/lib/memory.mjs'
+import * as llm from '../../core/lib/llm.mjs'
+import { synth } from '../../core/lib/tts.mjs'
+import { concatWav } from '../../core/lib/tts.mjs'
+import { scoreWavs } from '../../core/lib/prosody.mjs'
+import { dataPath } from '../../core/lib/paths.mjs'
+import * as debut from '../../core/lib/debut.mjs'
+import * as V from '../../core/lib/video.mjs'
+import * as W from '../../core/lib/wanvid.mjs'
 
 const BRAND = '大肥鱼 · 一条住在主人电脑里的蓝鲸鱼娘'
 
@@ -325,7 +325,7 @@ export function extractJson(text) {
 }
 
 async function makePlan({ topic, platform, lockedDebut }) {
-  const { personaText } = await import('../lib/persona.mjs')
+  const { personaText } = await import('../../core/lib/persona.mjs')
   const persona = personaText()
   const interests = memory.loreInterests(4)
   const recent = memory.recent('qq:web-roam-self', 3).map((m) => String(m.content).slice(0, 40))
@@ -386,7 +386,7 @@ async function makePlan({ topic, platform, lockedDebut }) {
 
 // ── 生图（每幕 1~2 帧：两帧才有"动"的感觉）───────────────────────────────────
 async function shootScene({ acting, out, seedNote }) {
-  const { editImage } = await import('../lib/imggen.mjs')
+  const { editImage } = await import('../../core/lib/imggen.mjs')
   await editImage({ instruction: `演绎这一幕：${String(acting).slice(0, 90)}。${seedNote || ''}构图带一点剧情感`, out })
   return out
 }

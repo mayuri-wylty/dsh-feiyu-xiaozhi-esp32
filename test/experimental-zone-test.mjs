@@ -23,7 +23,7 @@ const ok = (name, cond, extra = '') => {
 }
 
 // ── ① 默认值与单一权限函数 ────────────────────────────────────────────────
-const { DEFAULTS, selfUpgradeAllowed } = await import('../tools/lib/config.mjs')
+const { DEFAULTS, selfUpgradeAllowed } = await import('../core/lib/config.mjs')
 ok('默认关闭：web.selfUpgrade.enabled=false', DEFAULTS.web.selfUpgrade.enabled === false)
 ok('默认关闭：qq.sing=false（唱歌属实验区）', DEFAULTS.qq.sing === false)
 ok('默认关闭：web.roam.enabled=false', DEFAULTS.web.roam.enabled === false)
@@ -37,7 +37,7 @@ ok('兼容旧写法 web.selfUpgrade=true → 放行', selfUpgradeAllowed({ web: 
 ok('config() 默认值也拒绝', selfUpgradeAllowed(DEFAULTS) === false)
 
 // ── ② 提示词授权：关闭时不含授权句，开启时含 ──────────────────────────────
-const { capabilityBlock } = await import('../tools/lib/persona.mjs')
+const { capabilityBlock } = await import('../core/lib/persona.mjs')
 const AUTH = /selfup backup[\s\S]*你有这个权限/
 const offPrompt = capabilityBlock({ web: { selfUpgrade: { enabled: false } } })
 const onPrompt = capabilityBlock({ web: { selfUpgrade: { enabled: true } } })
@@ -48,7 +48,7 @@ ok('缺省（无 web 段）按关闭处理', !AUTH.test(capabilityBlock({})))
 
 // ── ③ 执行闸门：web.mjs 只调同一个判定，不再各比布尔值 ────────────────────
 const webSrc = fs.readFileSync(path.join(root, 'tools', 'commands', 'web.mjs'), 'utf8')
-const personaSrc = fs.readFileSync(path.join(root, 'tools', 'lib', 'persona.mjs'), 'utf8')
+const personaSrc = fs.readFileSync(path.join(root, 'core', 'lib', 'persona.mjs'), 'utf8')
 ok('web.mjs 从 config 引入 selfUpgradeAllowed', /import\s*\{[^}]*selfUpgradeAllowed[^}]*\}\s*from\s*'\.\.\/lib\/config\.mjs'/.test(webSrc))
 const gateUses = webSrc.match(/selfUpgradeAllowed\(cfg\)/g) || []
 ok('web.mjs 的执行闸门与提示行都调 selfUpgradeAllowed（≥2 处）', gateUses.length >= 2, '实际 ' + gateUses.length)

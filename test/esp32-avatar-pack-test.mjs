@@ -17,7 +17,7 @@ import {
   buildAssetsBin,
   parseAssetsBin,
   replaceEntries,
-} from '../tools/avatar/pack.mjs'
+} from '../core/avatar/pack.mjs'
 
 /** 无符号字节和取低 16 位（build_default_assets.py compute_checksum 的 JS 等价物） */
 function sum16(buffer) {

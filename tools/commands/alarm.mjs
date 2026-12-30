@@ -9,8 +9,8 @@
 //   node feiyu.mjs alarm stats
 //
 // 不接网络：投递只打印到终端（deliver 注入的 CLI 版本）。
-import * as alarms from '../brain/alarms.mjs'
-import { isoOf } from '../brain/clock.mjs'
+import * as alarms from '../../core/brain/alarms.mjs'
+import { isoOf } from '../../core/brain/clock.mjs'
 
 const FLAGS = new Set(['--at', '--due', '--cue', '--action', '--verify', '--channel', '--evidence', '--state'])
 

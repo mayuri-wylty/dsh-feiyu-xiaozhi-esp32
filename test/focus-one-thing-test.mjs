@@ -24,7 +24,7 @@ const cleanupTmp = () => { try { fs.rmSync(tmpHome, { recursive: true, force: tr
 process.on('exit', cleanupTmp)
 
 const REPO = path.dirname(new URL('.', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
-const focusMod = await import(pathToFileURL(path.join(REPO, 'tools', 'lib', 'focus.mjs')).href)
+const focusMod = await import(pathToFileURL(path.join(REPO, 'core', 'lib', 'focus.mjs')).href)
 const { normActivity, isLoopActivity, syncSwitches, focusSnapshot, labelOf, writeFocus, readFocus, clearFocus, LOOP_ACTIVITIES } = focusMod
 
 let pass = 0, fail = 0

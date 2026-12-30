@@ -10,7 +10,7 @@ import {
   DEFAULT_ESP32_CONFIG, mergeEsp32Config,
   FIRMWARE_EMOTIONS, EMOTION_TO_FIRMWARE, firmwareEmotionOf,
 } from '../lib/esp32/contracts.js'
-import { EMOTIONS, emotionTagPrompt } from '../tools/lib/emotion.mjs'
+import { EMOTIONS, emotionTagPrompt } from '../core/lib/emotion.mjs'
 
 test('契约版本与协议常量', () => {
   assert.equal(CONTRACT_VERSION, 1)

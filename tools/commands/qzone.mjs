@@ -3,8 +3,8 @@
 //
 //   node feiyu.mjs qzone --content "今天吃了三碗白饭…吧" [--image URL] [--permission 1]
 //     permission: 1=所有人可见(默认) 4=好友可见 64=仅自己
-import { config } from '../lib/config.mjs'
-import { platformOn } from '../lib/platforms.mjs'
+import { config } from '../../core/lib/config.mjs'
+import { platformOn } from '../../core/lib/platforms.mjs'
 
 function arg(argv, name) {
   const i = argv.indexOf(name)

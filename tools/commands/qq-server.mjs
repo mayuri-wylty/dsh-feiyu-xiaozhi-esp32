@@ -7,31 +7,31 @@
 //   NapCat WebUI → 网络配置 → 新建 HTTP 服务器(3000) + HTTP 上报 → http://127.0.0.1:8080/onebot
 //   上报格式 messagePostFormat 选 array
 import http from 'node:http'
-import { swallow } from '../../lib/swallow.js'
+import { swallow } from '../../core/infra/swallow.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { dataPath } from '../lib/paths.mjs'
-import { config } from '../lib/config.mjs'
-import { startBriefRefresher } from '../lib/ledger.mjs'
-import * as guard from '../lib/guard.mjs'
-import * as memory from '../lib/memory.mjs'
-import * as qqMemory from '../lib/qq-memory.mjs'
-import * as ownerFacts from '../lib/owner-facts.mjs'
-import * as promises from '../lib/promises.mjs'
-import * as quoteIndex from '../lib/quote.mjs'
-import { fed } from '../lib/mood.mjs'
-import * as llm from '../lib/llm.mjs'
-import { buildMessages, thinkingInstruction, addressesOwner } from '../lib/persona.mjs'
-import { gapText, mentionsDays, sanitizeDayClaims } from '../lib/timefix.mjs'
-import { splitSticker, pickSticker, FACE_FALLBACK, ensureSelfSticker, autoTag } from '../lib/stickers.mjs'
-import { synth } from '../lib/tts.mjs'
-import { parseEmotionTag, splitVoiceParts, emotionProfile, emotionMenu } from '../lib/emotion.mjs'
-import { sing } from '../lib/sing.mjs'
-import { tickMood } from '../lib/mood.mjs'
-import { generateStickerImage } from '../lib/imggen.mjs'
-import { availableTags } from '../lib/stickers.mjs'
-import * as brain from '../brain/index.mjs'
-import { platformOn } from '../lib/platforms.mjs'
+import { dataPath } from '../../core/lib/paths.mjs'
+import { config } from '../../core/lib/config.mjs'
+import { startBriefRefresher } from '../../core/lib/ledger.mjs'
+import * as guard from '../../core/lib/guard.mjs'
+import * as memory from '../../core/lib/memory.mjs'
+import * as qqMemory from '../../core/lib/qq-memory.mjs'
+import * as ownerFacts from '../../core/lib/owner-facts.mjs'
+import * as promises from '../../core/lib/promises.mjs'
+import * as quoteIndex from '../../core/lib/quote.mjs'
+import { fed } from '../../core/lib/mood.mjs'
+import * as llm from '../../core/lib/llm.mjs'
+import { buildMessages, thinkingInstruction, addressesOwner } from '../../core/lib/persona.mjs'
+import { gapText, mentionsDays, sanitizeDayClaims } from '../../core/lib/timefix.mjs'
+import { splitSticker, pickSticker, FACE_FALLBACK, ensureSelfSticker, autoTag } from '../../core/lib/stickers.mjs'
+import { synth } from '../../core/lib/tts.mjs'
+import { parseEmotionTag, splitVoiceParts, emotionProfile, emotionMenu } from '../../core/lib/emotion.mjs'
+import { sing } from '../../core/lib/sing.mjs'
+import { tickMood } from '../../core/lib/mood.mjs'
+import { generateStickerImage } from '../../core/lib/imggen.mjs'
+import { availableTags } from '../../core/lib/stickers.mjs'
+import * as brain from '../../core/brain/index.mjs'
+import { platformOn } from '../../core/lib/platforms.mjs'
 import { execFile, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -239,7 +239,7 @@ export async function run(argv = []) {
       const url = /https?:\/\/[^\s"）)]+/.exec(rec.text)?.[0]
       if (url && rec.who === 'me' && /【发了一张图片】|【图片】/.test(rec.text)) {
         try {
-          const { visionOn, describeFrames } = await import('../lib/vision.mjs')
+          const { visionOn, describeFrames } = await import('../../core/lib/vision.mjs')
           if (visionOn()) {
             const dl = path.join(dataPath('qq-img'), `q-${Date.now()}.jpg`)
             fs.mkdirSync(path.dirname(dl), { recursive: true })
@@ -328,7 +328,7 @@ export async function run(argv = []) {
       let imageDesc = ''
       if (images.length) {
         try {
-          const { visionOn, describeFrames } = await import('../lib/vision.mjs')
+          const { visionOn, describeFrames } = await import('../../core/lib/vision.mjs')
           if (visionOn()) {
             const dl = path.join(dataPath('qq-img'), `img-${Date.now()}-${Math.floor(Math.random() * 1e4)}.jpg`)
             fs.mkdirSync(path.dirname(dl), { recursive: true })
@@ -372,7 +372,7 @@ export async function run(argv = []) {
           // ── 学不会/没配好回落原创说唱（sing()），内容不丢
           let covered = false
           try {
-            const { coverSong, findSong, searchQuotaOk } = await import('../lib/cover.mjs')
+            const { coverSong, findSong, searchQuotaOk } = await import('../../core/lib/cover.mjs')
             const hit = findSong(theme)
             const canSearch = !hit && theme && config().sing?.search !== false && searchQuotaOk()
             if (hit || canSearch) {
@@ -1402,7 +1402,7 @@ export async function run(argv = []) {
       try {
         if (Math.random() < Number(auto.imageChance ?? 0.5)) {
           const caption = String(text).replace(/[，。！？…~～\s]+/g, ' ').trim().split(' ').filter(Boolean).slice(0, 2).join(' ').slice(0, 12) || '今天的心情'
-          const { generateStickerImage } = await import('../lib/imggen.mjs')
+          const { generateStickerImage } = await import('../../core/lib/imggen.mjs')
           const img = await generateStickerImage(caption, {})
           if (img) images = ['file:///' + String(img).replace(/\\/g, '/')]
         }

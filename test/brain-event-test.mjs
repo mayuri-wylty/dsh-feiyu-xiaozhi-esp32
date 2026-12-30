@@ -19,12 +19,12 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const event = await import('../tools/brain/event.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const paths = await import('../tools/brain/paths.mjs')
+const event = await import('../core/brain/event.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const paths = await import('../core/brain/paths.mjs')
 
 const NODE = process.env.FEIYU_NODE || process.execPath
-const EVENT_URL = pathToFileURL(path.join(REPO, 'tools', 'brain', 'event.mjs')).href
+const EVENT_URL = pathToFileURL(path.join(REPO, 'core', 'brain', 'event.mjs')).href
 
 // ① 4 个进程各写 25 条（同一分片名 t）：不丢、不重、id 唯一
 const writer = path.join(tmp, 'writer.mjs')

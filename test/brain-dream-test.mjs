@@ -21,13 +21,13 @@ const ok = (name, pass, detail = '') => {
 }
 const setCfg = (obj) => fs.writeFileSync(CONFIG, JSON.stringify(obj))
 
-const wire = await import('../tools/brain/wire.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const paths = await import('../tools/brain/paths.mjs')
-const story = await import('../tools/brain/story.mjs')
-const journal = await import('../tools/brain/journal.mjs')
-const dream = await import('../tools/brain/dream.mjs')
-const { appendJsonl, readJsonl, ensureDir } = await import('../tools/brain/json.mjs')
+const wire = await import('../core/brain/wire.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const story = await import('../core/brain/story.mjs')
+const journal = await import('../core/brain/journal.mjs')
+const dream = await import('../core/brain/dream.mjs')
+const { appendJsonl, readJsonl, ensureDir } = await import('../core/brain/json.mjs')
 
 const DAY_MS = 86400_000
 const NOW = new Date(2026, 10, 26, 23, 0, 0, 0).getTime()      // 2026-11-26 23:00

@@ -238,7 +238,7 @@ test('T10 Outbox 改稿 Diff 自学习与社交关系面具闭环：删减字数
   const { createOutbox } = await import('../lib/outbox.js')
   const { listLearnedRules } = await import('../lib/outbox-learner.js')
   const { setMaskBinding } = await import('../lib/social-masks.js')
-  const assemble = await import('../tools/brain/assemble.mjs')
+  const assemble = await import('../core/brain/assemble.mjs')
 
   const queueFile = path.join(TMP, 'data', 'outbox', 'queue.jsonl')
   const rulesFile = path.join(TMP, 'data', 'outbox', 'learned-rules.jsonl')

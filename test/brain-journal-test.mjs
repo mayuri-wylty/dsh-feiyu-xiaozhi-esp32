@@ -18,10 +18,10 @@ const ok = (name, pass, detail = '') => {
 }
 const setCfg = (obj) => fs.writeFileSync(process.env.FEIYU_CONFIG, JSON.stringify(obj))
 
-const paths = await import('../tools/brain/paths.mjs')
-const vis = await import('../tools/brain/visibility.mjs')
-const journal = await import('../tools/brain/journal.mjs')
-const { appendJsonl, readJsonl } = await import('../tools/brain/json.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const vis = await import('../core/brain/visibility.mjs')
+const journal = await import('../core/brain/journal.mjs')
+const { appendJsonl, readJsonl } = await import('../core/brain/json.mjs')
 
 const DAY = '2026-11-26'
 const MONTH = '2026-11'

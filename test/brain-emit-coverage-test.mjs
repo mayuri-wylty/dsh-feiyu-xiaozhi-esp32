@@ -17,12 +17,12 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const memory = await import('../tools/lib/memory.mjs')
-const brain = await import('../tools/brain/index.mjs')
-const event = await import('../tools/brain/event.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const rawlog = await import('../tools/brain/rawlog.mjs')
-const paths = await import('../tools/brain/paths.mjs')
+const memory = await import('../core/lib/memory.mjs')
+const brain = await import('../core/brain/index.mjs')
+const event = await import('../core/brain/event.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const rawlog = await import('../core/brain/rawlog.mjs')
+const paths = await import('../core/brain/paths.mjs')
 
 const setCfg = (brainCfg = {}) => fs.writeFileSync(process.env.FEIYU_CONFIG, JSON.stringify({ brain: brainCfg }))
 

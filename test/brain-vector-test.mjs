@@ -18,13 +18,13 @@ const ok = (name, pass, detail = '') => {
 }
 const setCfg = (obj) => fs.writeFileSync(process.env.FEIYU_CONFIG, JSON.stringify(obj))
 
-const wire = await import('../tools/brain/wire.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const paths = await import('../tools/brain/paths.mjs')
-const vis = await import('../tools/brain/visibility.mjs')
-const hash = await import('../tools/brain/vector/hash.mjs')
-const vector = await import('../tools/brain/vector/index.mjs')
-const { appendJsonl } = await import('../tools/brain/json.mjs')
+const wire = await import('../core/brain/wire.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const vis = await import('../core/brain/visibility.mjs')
+const hash = await import('../core/brain/vector/hash.mjs')
+const vector = await import('../core/brain/vector/index.mjs')
+const { appendJsonl } = await import('../core/brain/json.mjs')
 
 const T = (h, m) => new Date(2026, 10, 26, h, m, 0, 0).getTime()
 const eps = []

@@ -287,7 +287,7 @@ test('T02 宿主/Magpie 零配置模型自动发现：空 feiyu.config.json 自�
 })
 
 test('T02 llm.mjs Anthropic 连续同角色消息自动合并 + SSE error 帧抛出触发异常处理 + fallback 严禁继承主通道 Key', async () => {
-  const { chatStream } = await import('../tools/lib/llm.mjs')
+  const { chatStream } = await import('../core/lib/llm.mjs')
   let sentBody = null
   const mockFetchOk = async (_url, init) => {
     sentBody = JSON.parse(String(init.body || '{}'))

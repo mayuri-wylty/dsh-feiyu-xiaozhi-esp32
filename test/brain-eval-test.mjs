@@ -17,12 +17,12 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const wire = await import('../tools/brain/wire.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const paths = await import('../tools/brain/paths.mjs')
-const vis = await import('../tools/brain/visibility.mjs')
-const evalM = await import('../tools/brain/eval.mjs')
-const { appendJsonl } = await import('../tools/brain/json.mjs')
+const wire = await import('../core/brain/wire.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const vis = await import('../core/brain/visibility.mjs')
+const evalM = await import('../core/brain/eval.mjs')
+const { appendJsonl } = await import('../core/brain/json.mjs')
 
 /* ① 指标计算：确定性 fixture ------------------------------------------- */
 const fixture = [

@@ -16,8 +16,8 @@ import {
   appendJournalDb,
   listJournalDb,
   closeAllStateDbs,
-} from '../lib/state-db.js';
-import { normalize as normalizeWireEvent } from '../tools/brain/wire.mjs';
+} from '../core/infra/state-db.js';
+import { normalize as normalizeWireEvent } from '../core/brain/wire.mjs';
 import { synthesizeDreamBottle, saveDreamBottleToJournal } from '../lib/dream-bottle.js';
 
 function makeTempDir(prefix) {

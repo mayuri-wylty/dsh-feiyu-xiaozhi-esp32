@@ -16,8 +16,8 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const intents = await import('../tools/brain/intents.mjs')
-const metrics = await import('../tools/brain/metrics.mjs')
+const intents = await import('../core/brain/intents.mjs')
+const metrics = await import('../core/brain/metrics.mjs')
 
 const now = Date.now()
 const mk = (o) => (intents.create(o).intent || {})

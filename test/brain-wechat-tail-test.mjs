@@ -23,10 +23,10 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const tail = await import('../tools/brain/wechat-tail.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const visibility = await import('../tools/brain/visibility.mjs')
-const paths = await import('../tools/brain/paths.mjs')
+const tail = await import('../core/brain/wechat-tail.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const visibility = await import('../core/brain/visibility.mjs')
+const paths = await import('../core/brain/paths.mjs')
 
 const WX = path.join(tmp, 'wechat')
 const wxFile = (wxid) => path.join(WX, wxid, 'episodes.jsonl')

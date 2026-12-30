@@ -23,12 +23,12 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const migrate = await import('../tools/brain/migrate.mjs')
-const backfill = await import('../tools/brain/backfill.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const paths = await import('../tools/brain/paths.mjs')
-const wire = await import('../tools/brain/wire.mjs')
-const { appendJsonl, shortHash } = await import('../tools/brain/json.mjs')
+const migrate = await import('../core/brain/migrate.mjs')
+const backfill = await import('../core/brain/backfill.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const wire = await import('../core/brain/wire.mjs')
+const { appendJsonl, shortHash } = await import('../core/brain/json.mjs')
 
 const NOW = Date.now()
 const H = 3600_000

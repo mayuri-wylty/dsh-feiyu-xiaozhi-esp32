@@ -14,18 +14,18 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { config } from '../lib/config.mjs'
-import { PLATFORM_LABELS, platformOn } from '../lib/platforms.mjs'
-import { startBriefRefresher } from '../lib/ledger.mjs'
-import * as persona from '../lib/persona.mjs'
-import * as llm from '../lib/llm.mjs'
-import * as guard from '../lib/guard.mjs'
-import * as memory from '../lib/memory.mjs'
-import * as qqMemory from '../lib/qq-memory.mjs'
-import { dataPath } from '../lib/paths.mjs'
-import { gapText, mentionsDays, sanitizeDayClaims } from '../lib/timefix.mjs'
-import { looksBlind, looksAsking, askInstead, noBlindHint } from '../lib/speechfix.mjs'
-import * as brain from '../brain/index.mjs'
+import { config } from '../../core/lib/config.mjs'
+import { PLATFORM_LABELS, platformOn } from '../../core/lib/platforms.mjs'
+import { startBriefRefresher } from '../../core/lib/ledger.mjs'
+import * as persona from '../../core/lib/persona.mjs'
+import * as llm from '../../core/lib/llm.mjs'
+import * as guard from '../../core/lib/guard.mjs'
+import * as memory from '../../core/lib/memory.mjs'
+import * as qqMemory from '../../core/lib/qq-memory.mjs'
+import { dataPath } from '../../core/lib/paths.mjs'
+import { gapText, mentionsDays, sanitizeDayClaims } from '../../core/lib/timefix.mjs'
+import { looksBlind, looksAsking, askInstead, noBlindHint } from '../../core/lib/speechfix.mjs'
+import * as brain from '../../core/brain/index.mjs'
 
 const WM_FILE = dataPath('douyin-dm-watermark.json')
 const CHAT_ID = 'douyin-dm:owner'
@@ -182,7 +182,7 @@ export async function run(argv = []) {
       // 图片消息 → Qwen3-VL 亲眼看（10-25 对齐 QQ 的全类型理解）
       if (pick.img && !text) {
         try {
-          const { visionOn, describeFrames } = await import('../lib/vision.mjs')
+          const { visionOn, describeFrames } = await import('../../core/lib/vision.mjs')
           if (visionOn()) {
             const dl = path.join(dataPath('douyin-img'), `dm-${Date.now()}.jpg`)
             fs.mkdirSync(path.dirname(dl), { recursive: true })
@@ -209,7 +209,7 @@ export async function run(argv = []) {
       // 用户原话：「她根本无法跟刷视频一样真的知道我分享的视频的具体内容」。
       const isCard = !!pick.shot || /\[分享/.test(pick.text)
       if (isCard) {
-        const { visionOn, describeFrames } = await import('../lib/vision.mjs')
+        const { visionOn, describeFrames } = await import('../../core/lib/vision.mjs')
         // ① 先试"点开+抽帧"（有 id → 真内容）；② 失败再退回卡片截图（只有封面/标题）
         let gotVideo = false
         try {

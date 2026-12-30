@@ -3,8 +3,8 @@
 //   node feiyu.mjs sing cover "孙燕姿 天黑黑"           # 翻唱：搜源歌→分离→换她的声音→混伴奏
 //   node feiyu.mjs sing cover "天黑黑" --url <音频直链或本地路径>   # 指定源（不搜索）
 //   node feiyu.mjs sing songs                           # 看她学会了哪些歌（歌单）
-import { sing } from '../lib/sing.mjs'
-import { config } from '../lib/config.mjs'
+import { sing } from '../../core/lib/sing.mjs'
+import { config } from '../../core/lib/config.mjs'
 
 function arg(argv, name, d) { const i = argv.indexOf(name); return i >= 0 ? String(argv[i + 1] ?? d) : d }
 const has = (argv, name) => argv.includes(name)
@@ -33,7 +33,7 @@ export async function run(argv = []) {
   const sub = argv[0]
 
   if (sub === 'songs') {
-    const { listSongs } = await import('../lib/cover.mjs')
+    const { listSongs } = await import('../../core/lib/cover.mjs')
     const songs = listSongs()
     console.log(`她的歌单（${songs.length} 首）：`)
     for (const s of songs) console.log(`  ${s.hasCover ? '🎤' : '⏳'} 《${s.title}》${s.hasCover ? '（会唱了）' : '（学了一半）'}`)
@@ -42,7 +42,7 @@ export async function run(argv = []) {
   }
 
   if (sub === 'cover') {
-    const { coverSong } = await import('../lib/cover.mjs')
+    const { coverSong } = await import('../../core/lib/cover.mjs')
     const name = argv.slice(1).filter((a) => !a.startsWith('-') && a !== arg(argv, '--url') && a !== arg(argv, '--file')).join(' ').trim()
     const url = arg(argv, '--url')
     const file = arg(argv, '--file')

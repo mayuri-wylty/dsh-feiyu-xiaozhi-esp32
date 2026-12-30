@@ -9,7 +9,7 @@
 //   node tools/fix-owner-profile.mjs [--go]
 import fs from 'node:fs'
 import path from 'node:path'
-import { homePath } from './lib/paths.mjs'
+import { homePath } from '../core/lib/paths.mjs'
 
 const GO = process.argv.includes('--go')
 const FILE = homePath('.feiyu-ai', 'qq', 'owner-profile.md')

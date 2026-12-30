@@ -3,9 +3,9 @@
 // 抽帧（ffmpeg）留给 v0.2 —— 没有直链时绝不伪装成"已看完" ✓
 //
 //   node feiyu.mjs debrief --bvid BV1xxxx [--json]
-import { apiGet, makeHeaders, reportWatch } from '../lib/bili-api.mjs'
-import { loadCred } from '../lib/cred.mjs'
-import { config } from '../lib/config.mjs'
+import { apiGet, makeHeaders, reportWatch } from '../../core/lib/bili-api.mjs'
+import { loadCred } from '../../core/lib/cred.mjs'
+import { config } from '../../core/lib/config.mjs'
 
 function arg(argv, name) {
   const i = argv.indexOf(name)
@@ -138,7 +138,7 @@ export async function run(argv = []) {
   // ⑤ 顺手点个赞（react.like 开了才动）：看过的视频真点过赞，账号才像活人
   if (config().bilibili?.react?.like === true) {
     try {
-      const w = await import('../lib/bili-write.mjs')
+      const w = await import('../../core/lib/bili-write.mjs')
       const r = await w.likeVideo(bvid, { go: true })
       if (!r.ok) console.log(json ? '' : `  （点赞没成：${String(r.why ?? '').slice(0, 60)}）`)
       else if (!json) console.log(`  👍 ${r.why}`)

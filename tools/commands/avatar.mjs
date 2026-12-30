@@ -8,10 +8,10 @@
 //
 // 所有子命令都支持 --json（只输出一个 JSON 对象，日志静默）。
 // 许可红线：Cubism Core 与示例模型只进本机缓存（dataPath('avatar/cache')），绝不入库。
-import { setup } from '../avatar/setup.mjs'
-import { render } from '../avatar/render.mjs'
-import { encode, fmtSeam } from '../avatar/encode.mjs'
-import { pack, statusReport } from '../avatar/index.mjs'
+import { setup } from '../../core/avatar/setup.mjs'
+import { render } from '../../core/avatar/render.mjs'
+import { encode, fmtSeam } from '../../core/avatar/encode.mjs'
+import { pack, statusReport } from '../../core/avatar/index.mjs'
 
 const noop = () => {}
 

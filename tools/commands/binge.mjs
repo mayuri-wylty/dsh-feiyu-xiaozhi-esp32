@@ -23,13 +23,13 @@
 // 一晚看一集还是看完一整部，由她自己的兴趣和状态决定。
 import fs from 'node:fs'
 import path from 'node:path'
-import { apiGet, makeHeaders } from '../lib/bili-api.mjs'
-import { loadCred } from '../lib/cred.mjs'
-import { config } from '../lib/config.mjs'
-import { dataPath } from '../lib/paths.mjs'
-import * as memory from '../lib/memory.mjs'
-import * as promises from '../lib/promises.mjs'
-import * as jsontext from '../lib/jsontext.mjs'
+import { apiGet, makeHeaders } from '../../core/lib/bili-api.mjs'
+import { loadCred } from '../../core/lib/cred.mjs'
+import { config } from '../../core/lib/config.mjs'
+import { dataPath } from '../../core/lib/paths.mjs'
+import * as memory from '../../core/lib/memory.mjs'
+import * as promises from '../../core/lib/promises.mjs'
+import * as jsontext from '../../core/lib/jsontext.mjs'
 
 const DIR = dataPath('binge')
 const arg = (argv, name) => {
@@ -202,8 +202,8 @@ async function watchOne(bvid, opt = {}) {
   // ③ 只根据材料写观后感（没有材料就承认没看懂 —— 绝不编剧情）
   let take = { plot: '', feel: '', via: subs.length ? '字幕轨' : '只有简介和热评', understood: false }
   try {
-    const { chat } = await import('../lib/llm.mjs')
-    const persona = await import('../lib/persona.mjs')
+    const { chat } = await import('../../core/lib/llm.mjs')
+    const persona = await import('../../core/lib/persona.mjs')
     const base = persona.buildMessages({ platform: 'qq', userText: '', chatId: 'qq:binge', turnsToday: 0, audience: 'public' })
     const msgs = [
       base[0],

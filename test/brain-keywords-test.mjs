@@ -19,10 +19,10 @@ const ok = (name, pass, detail = '') => {
 }
 const setCfg = (obj) => fs.writeFileSync(process.env.FEIYU_CONFIG, JSON.stringify(obj))
 
-const event = await import('../tools/brain/event.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const paths = await import('../tools/brain/paths.mjs')
-const keywords = await import('../tools/brain/keywords.mjs')
+const event = await import('../core/brain/event.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const keywords = await import('../core/brain/keywords.mjs')
 
 /* ① 空库：四个入口都不抛、不写盘 ---------------------------------------- */
 const s0 = keywords.stats()

@@ -6,9 +6,9 @@
 //   node feiyu.mjs review [--days 1]
 import fs from 'node:fs'
 import path from 'node:path'
-import { dataPath, diaryPath, homePath } from '../lib/paths.mjs'
-import * as llm from '../lib/llm.mjs'
-import { config } from '../lib/config.mjs'
+import { dataPath, diaryPath, homePath } from '../../core/lib/paths.mjs'
+import * as llm from '../../core/lib/llm.mjs'
+import { config } from '../../core/lib/config.mjs'
 
 function arg(argv, name, d) { const i = argv.indexOf(name); return i >= 0 ? (argv[i + 1] ?? d) : d }
 
@@ -96,7 +96,7 @@ export async function run(argv = []) {
   // 潜水日志动态：复盘本身就是最好的动态素材（bilibili.dynamic.enabled 开了才发，含日额度）
   if (config().bilibili?.dynamic?.enabled === true) {
     try {
-      const { postDynamic } = await import('../lib/bili-write.mjs')
+      const { postDynamic } = await import('../../core/lib/bili-write.mjs')
       const r = await postDynamic(`【潜水日志】${text}`.slice(0, 500), { go: true })
       console.log(r.ok ? `[review] 潜水日志动态已发 ✓` : `[review] 动态没发成：${r.why}`)
     } catch (e) { console.error('[review] 动态失败：' + e.message) }

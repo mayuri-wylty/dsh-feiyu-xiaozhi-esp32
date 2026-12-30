@@ -17,8 +17,8 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const memory = await import('../tools/lib/memory.mjs')
-const livecheck = await import('../tools/brain/livecheck.mjs')
+const memory = await import('../core/lib/memory.mjs')
+const livecheck = await import('../core/brain/livecheck.mjs')
 
 const setCfg = (brain) => fs.writeFileSync(process.env.FEIYU_CONFIG, JSON.stringify({ brain }))
 
@@ -43,10 +43,10 @@ ok('strict 下无主人名单被拦', r2.ok === false && r2.checks.find((c) => c
 
 /* 微信行被写成 owner 标签 → 必须失败 */
 setCfg({ ownerIds: ['1'], mode: 'shadow' })
-const ep = (await import('../tools/brain/episode.mjs'))
-const store = (await import('../tools/brain/episode-store.mjs'))
-const paths = (await import('../tools/brain/paths.mjs'))
-const json = (await import('../tools/brain/json.mjs'))
+const ep = (await import('../core/brain/episode.mjs'))
+const store = (await import('../core/brain/episode-store.mjs'))
+const paths = (await import('../core/brain/paths.mjs'))
+const json = (await import('../core/brain/json.mjs'))
 const victim = ep.allEpisodes().find((e) => e.where?.platform === 'wechat')
 json.appendJsonl(paths.epFile(new Date(victim.at)), { ...victim, id: 'ep-bad-wx', vis: { v: 2, cls: 'owner', aud: ['owner'] } })
 store.reset()

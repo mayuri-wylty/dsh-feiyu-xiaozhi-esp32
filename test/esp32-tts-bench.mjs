@@ -21,7 +21,7 @@
 //
 // ⚠️ 不写任何绝对路径/凭据进仓库：参考音频路径只从配置或环境变量读，输出里只打 basename。
 
-import { config } from '../tools/lib/config.mjs'
+import { config } from '../core/lib/config.mjs'
 import { createSovitsSentenceProvider } from '../lib/esp32/tts/sovits-sentence.js'
 import { createSovitsStreamProvider } from '../lib/esp32/tts/sovits-stream.js'
 import { getTtsQueue } from '../lib/esp32/tts/queue.js'

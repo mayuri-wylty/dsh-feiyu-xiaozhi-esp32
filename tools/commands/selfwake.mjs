@@ -10,7 +10,7 @@
 //   node feiyu.mjs selfwake --clear              取消
 import fs from 'node:fs'
 import path from 'node:path'
-import { homePath } from '../lib/paths.mjs'
+import { homePath } from '../../core/lib/paths.mjs'
 
 const FILE = () => path.join(process.env.DSH_HOME || homePath('.dsh'), 'feiyu-next-wake.json')
 const pad = (n) => String(n).padStart(2, '0')

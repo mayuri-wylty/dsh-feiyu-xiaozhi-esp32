@@ -17,11 +17,11 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const memory = await import('../tools/lib/memory.mjs')
-const backup = await import('../tools/brain/backup.mjs')
-const facts = await import('../tools/brain/facts.mjs')
-const intents = await import('../tools/brain/intents.mjs')
-const doctor = await import('../tools/brain/doctor.mjs')
+const memory = await import('../core/lib/memory.mjs')
+const backup = await import('../core/brain/backup.mjs')
+const facts = await import('../core/brain/facts.mjs')
+const intents = await import('../core/brain/intents.mjs')
+const doctor = await import('../core/brain/doctor.mjs')
 
 /* 造一点真数据（走统一写路径，raw/ep/旧投影都有） */
 fs.writeFileSync(process.env.FEIYU_CONFIG, JSON.stringify({ brain: { ownerIds: ['1'], compat: { mode: 'dual' } } }))

@@ -5,7 +5,7 @@
 //   node feiyu.mjs diary --book owner  --show [--tail 20]
 //   node feiyu.mjs diary --path
 import fs from 'node:fs'
-import { diaryPath, WORK_DIR } from '../lib/paths.mjs'
+import { diaryPath, WORK_DIR } from '../../core/lib/paths.mjs'
 
 function arg(argv, name) {
   const i = argv.indexOf(name)

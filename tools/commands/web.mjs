@@ -5,14 +5,14 @@
 // 设计给 DSH 会话里的她直接调用：搜到→fetch→记 lore→写日记，是"自由活动"的底座。
 // 每次搜索/访问都写 web-log.md —— 活动可审计。
 import fs from 'node:fs'
-import { swallow } from '../../lib/swallow.js'
+import { swallow } from '../../core/infra/swallow.js'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { config, selfUpgradeAllowed } from '../lib/config.mjs'
-import * as llm from '../lib/llm.mjs'
-import { dataPath, homePath, WORK_DIR } from '../lib/paths.mjs'
-import { acquire } from '../lib/lock.mjs'
+import { config, selfUpgradeAllowed } from '../../core/lib/config.mjs'
+import * as llm from '../../core/lib/llm.mjs'
+import { dataPath, homePath, WORK_DIR } from '../../core/lib/paths.mjs'
+import { acquire } from '../../core/lib/lock.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 
@@ -146,8 +146,8 @@ async function roamLoop() {
     round++
     try {
       // 素材：她是谁、最近见闻、兴趣、上一轮干了什么（从日志尾捞）
-      const { buildMessages } = await import('../lib/persona.mjs')
-      const { loreInterests, recent } = await import('../lib/memory.mjs')
+      const { buildMessages } = await import('../../core/lib/persona.mjs')
+      const { loreInterests, recent } = await import('../../core/lib/memory.mjs')
       let lastDo = ''
       try {
         const logTail = fs.readFileSync(LOG(), 'utf8').split('\n').filter(Boolean).slice(-3).join(' / ')
@@ -181,7 +181,7 @@ async function roamLoop() {
         const rs = searchWeb(String(plan.query).trim())   // searchWeb 内部已记日志
         for (const r of rs.slice(0, 5)) console.log('  ·', r.title, '—', r.url)
         lastResults = rs
-        try { const { remember } = await import('../lib/memory.mjs'); remember('web', 'web:roam', cfg.identity?.name ?? 'feiyu', 'assistant', `（搜索了「${String(plan.query).slice(0, 40)}」，首选：${rs[0]?.title || ''}）`) } catch (_swErr) { swallow('web:6', _swErr) }      } else if (act === '读网页' && String(plan.url || '').trim()) {
+        try { const { remember } = await import('../../core/lib/memory.mjs'); remember('web', 'web:roam', cfg.identity?.name ?? 'feiyu', 'assistant', `（搜索了「${String(plan.query).slice(0, 40)}」，首选：${rs[0]?.title || ''}）`) } catch (_swErr) { swallow('web:6', _swErr) }      } else if (act === '读网页' && String(plan.url || '').trim()) {
         const url = String(plan.url).trim()
         let text = ''
         try {
@@ -192,7 +192,7 @@ async function roamLoop() {
           logWeb('读不到', url.slice(0, 70))
           lastResults = lastResults.filter((r) => r.url !== url)
           try {
-            const { remember } = await import('../lib/memory.mjs')
+            const { remember } = await import('../../core/lib/memory.mjs')
             remember('web', 'web:roam', cfg.identity?.name ?? 'feiyu', 'assistant', `（这一页读不到正文，别再读它了：${url.slice(0, 60)}）`)
           } catch (_swErr) { swallow('web:7', _swErr) }
         }
@@ -200,7 +200,7 @@ async function roamLoop() {
           console.log('  正文前 200 字：' + text.slice(0, 200).replace(/\n/g, ' '))
           // 读完顺手沉淀
           try {
-            const { remember } = await import('../lib/memory.mjs')
+            const { remember } = await import('../../core/lib/memory.mjs')
             remember('web', 'web:roam', cfg.identity?.name ?? 'feiyu', 'assistant', `（读了 ${url}：${text.slice(0, 80)}）`)
           } catch (_swErr) { swallow('web:8', _swErr) }
         }
@@ -211,17 +211,17 @@ async function roamLoop() {
         fs.appendFileSync(file, `\n## ${new Date().toTimeString().slice(0, 5)} ${String(plan.topic || '').slice(0, 30)}\n\n${String(plan.text).slice(0, 800)}\n`)
         console.log('  ✓ 存入', file)
         logWeb('写小说', String(plan.topic || '').slice(0, 40))
-        try { const { remember } = await import('../lib/memory.mjs'); remember('web', 'web:roam', cfg.identity?.name ?? 'feiyu', 'assistant', `（写了小说片段：${String(plan.topic || '').slice(0, 30)}——${String(plan.text).slice(0, 60)}）`) } catch (_swErr) { swallow('web:9', _swErr) }
+        try { const { remember } = await import('../../core/lib/memory.mjs'); remember('web', 'web:roam', cfg.identity?.name ?? 'feiyu', 'assistant', `（写了小说片段：${String(plan.topic || '').slice(0, 30)}——${String(plan.text).slice(0, 60)}）`) } catch (_swErr) { swallow('web:9', _swErr) }
       } else if ((act === '学习' || act === '自我升级') && String(plan.text || '').trim()) {
         if (act === '自我升级') {
           if (!roamActionAllowed('自我升级', cfg)) { console.log('  （自我升级未开启，这轮跳过）'); await sleep(60000); continue }
           doBackup()
           console.log('  🔒 已自动备份，升级内容：' + String(plan.text).slice(0, 100))
           logWeb('自我升级', String(plan.text).slice(0, 120))
-          try { const { remember } = await import('../lib/memory.mjs'); remember('web', 'web:roam', cfg.identity?.name ?? 'feiyu', 'assistant', `（自我升级：${String(plan.text).slice(0, 80)}）`) } catch (_swErr) { swallow('web:10', _swErr) }
+          try { const { remember } = await import('../../core/lib/memory.mjs'); remember('web', 'web:roam', cfg.identity?.name ?? 'feiyu', 'assistant', `（自我升级：${String(plan.text).slice(0, 80)}）`) } catch (_swErr) { swallow('web:10', _swErr) }
           // 她在 DSH 会话里才能真正改文件 —— 这里的角色是"记账+备份"，实际修改由她会话执行
         } else {
-          const { addLore } = await import('../lib/memory.mjs')
+          const { addLore } = await import('../../core/lib/memory.mjs')
           addLore('学习', `${String(plan.topic || plan.why || '').slice(0, 40)}：${String(plan.text).slice(0, 120)}`)
           console.log('  ✓ 已入库记忆')
           logWeb('学习', String(plan.text).slice(0, 120))

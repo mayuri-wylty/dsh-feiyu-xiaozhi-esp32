@@ -5,8 +5,8 @@
 //   node feiyu.mjs quota record --type share --target BV1xxxx --note "…"
 //   node feiyu.mjs quota show
 import fs from 'node:fs'
-import { dataPath } from '../lib/paths.mjs'
-import { config } from '../lib/config.mjs'
+import { dataPath } from '../../core/lib/paths.mjs'
+import { config } from '../../core/lib/config.mjs'
 
 const QUOTA_FILE = dataPath('quota.json')
 const dayOf = (v = Date.now()) => new Date(v).toLocaleDateString('sv-SE')

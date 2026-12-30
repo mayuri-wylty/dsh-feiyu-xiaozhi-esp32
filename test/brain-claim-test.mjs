@@ -27,8 +27,8 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const claim = await import('../tools/brain/claim.mjs')
-const intents = await import('../tools/brain/intents.mjs')
+const claim = await import('../core/brain/claim.mjs')
+const intents = await import('../core/brain/intents.mjs')
 
 const rewrite = (text) => claim.gate(text, { chat: 'qq:claim-test' })
 const NO_FUTURE = (s) => !/正要接着看|这就去|马上/.test(String(s))

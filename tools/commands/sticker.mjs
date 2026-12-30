@@ -5,9 +5,9 @@
 //   · --tag  → 生成"标签"样式存进标签目录（图库增长，以后 [表情:标签] 直接用）
 //   · --send → 生成完顺手把图发给主人 QQ 看效果
 import fs from 'node:fs'
-import { generateStickerImage } from '../lib/imggen.mjs'
-import { config } from '../lib/config.mjs'
-import { pickSticker } from '../lib/stickers.mjs'
+import { generateStickerImage } from '../../core/lib/imggen.mjs'
+import { config } from '../../core/lib/config.mjs'
+import { pickSticker } from '../../core/lib/stickers.mjs'
 
 function arg(argv, name, d) { const i = argv.indexOf(name); return i >= 0 ? String(argv[i + 1] ?? d) : d }
 const has = (argv, name) => argv.includes(name)

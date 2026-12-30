@@ -25,17 +25,17 @@ const ok = (name, pass, detail = '') => {
   console.log(`${pass ? '  ✓' : '  ✗'} ${name}${detail ? ' —— ' + detail : ''}`)
 }
 
-const wire = await import('../tools/brain/wire.mjs')
-const episode = await import('../tools/brain/episode.mjs')
-const paths = await import('../tools/brain/paths.mjs')
-const recall = await import('../tools/brain/recall.mjs')
-const assemble = await import('../tools/brain/assemble.mjs')
-const facts = await import('../tools/brain/facts.mjs')
-const intents = await import('../tools/brain/intents.mjs')
-const selfM = await import('../tools/brain/self.mjs')
-const schema = await import('../tools/brain/schema.mjs')
-const competence = await import('../tools/brain/competence.mjs')
-const { appendJsonl } = await import('../tools/brain/json.mjs')
+const wire = await import('../core/brain/wire.mjs')
+const episode = await import('../core/brain/episode.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const recall = await import('../core/brain/recall.mjs')
+const assemble = await import('../core/brain/assemble.mjs')
+const facts = await import('../core/brain/facts.mjs')
+const intents = await import('../core/brain/intents.mjs')
+const selfM = await import('../core/brain/self.mjs')
+const schema = await import('../core/brain/schema.mjs')
+const competence = await import('../core/brain/competence.mjs')
+const { appendJsonl } = await import('../core/brain/json.mjs')
 
 const now = Date.now()
 const SECRET = {

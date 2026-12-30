@@ -22,9 +22,9 @@ fs.writeFileSync(cfgPath, JSON.stringify({
 }))
 process.env.FEIYU_CONFIG = cfgPath
 
-const memory = await import('../tools/lib/memory.mjs')
-const qqMemory = await import('../tools/lib/qq-memory.mjs')
-const persona = await import('../tools/lib/persona.mjs')
+const memory = await import('../core/lib/memory.mjs')
+const qqMemory = await import('../core/lib/qq-memory.mjs')
+const persona = await import('../core/lib/persona.mjs')
 
 const dataDir = path.join(tmp, '.feiyu-ai')
 const QQ_EP = path.join(dataDir, 'qq', 'episodes.jsonl')

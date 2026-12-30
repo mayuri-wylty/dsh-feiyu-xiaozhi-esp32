@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url'
 const REPO = path.dirname(new URL('.', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
 const {
   PLATFORM_KEYS, PLATFORM_LABELS, platformKeyOf, legacyDerived, platformOn, migratePlatforms,
-} = await import(pathToFileURL(path.join(REPO, 'tools', 'lib', 'platforms.mjs')).href)
+} = await import(pathToFileURL(path.join(REPO, 'core', 'lib', 'platforms.mjs')).href)
 
 let pass = 0, fail = 0
 const ok = (name, cond, extra = '') => {

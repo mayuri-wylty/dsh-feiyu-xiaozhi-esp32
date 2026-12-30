@@ -20,12 +20,12 @@ const ok = (name, pass, detail = '') => {
 const ms = (t0) => Number(process.hrtime.bigint() - t0) / 1e6
 const timed = (fn) => { const t = process.hrtime.bigint(); const v = fn(); return { v, ms: ms(t) } }
 
-const paths = await import('../tools/brain/paths.mjs')
-const store = await import('../tools/brain/episode-store.mjs')
-const indexInv = await import('../tools/brain/index-inv.mjs')
-const recall = await import('../tools/brain/recall.mjs')
-const event = await import('../tools/brain/event.mjs')
-const episode = await import('../tools/brain/episode.mjs')
+const paths = await import('../core/brain/paths.mjs')
+const store = await import('../core/brain/episode-store.mjs')
+const indexInv = await import('../core/brain/index-inv.mjs')
+const recall = await import('../core/brain/recall.mjs')
+const event = await import('../core/brain/event.mjs')
+const episode = await import('../core/brain/episode.mjs')
 
 /* 造 10 万条：180 天、10 个会话、词表随机但确定 ------------------------ */
 const N = 100_000
