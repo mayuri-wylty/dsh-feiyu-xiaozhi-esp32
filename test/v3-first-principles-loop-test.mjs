@@ -455,9 +455,10 @@ test('FP-P1-#6 ESP32 触觉交互与双级闹钟：100% 遵守固件 21 表情�
   const ttsStates = sentPackets.filter((p) => p.type === 'tts').slice(0, 3).map((p) => p.state)
   assert.deepEqual(ttsStates, ['start', 'sentence_start', 'stop'], '空闲态主动反馈必须发送完整 start -> sentence_start -> stop 状态机帧序')
 
-  // 校验 bond.json 真实涨分落盘 + SSE interact 实时神经流帧推送
-  const bondAfter = JSON.parse(fs.readFileSync(path.join(TMP, 'data', 'bond.json'), 'utf8')).xp
-  assert.ok(bondAfter > bondBefore, `硬件抚摸必须真实累加并持久化 bond.json XP：${bondBefore} -> ${bondAfter}`)
+  // 校验 node:sqlite 状态库真实涨分落盘 + SSE interact 实时神经流帧推送
+  const { readBondState } = await import('../lib/world-state.js')
+  const bondAfter = readBondState().xp
+  assert.ok(bondAfter > bondBefore, `硬件抚摸必须真实累加并持久化 SQLite bond XP：${bondBefore} -> ${bondAfter}`)
   assert.ok(sseFrames.some((f) => f.includes('event: interact') && f.includes('"channel":"esp32"')), 'SSE 客户端必须收到真实 esp32 interact 广播帧')
 
   // 回归：设备会话处于 listening 非 idle 状态时，sendDeviceFeedback 必须拒绝强插 tts 帧

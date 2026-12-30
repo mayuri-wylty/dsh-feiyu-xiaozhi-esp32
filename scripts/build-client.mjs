@@ -54,7 +54,8 @@ async function compile() {
     external: ['react'],
     minify: true,
     legalComments: 'none',
-    loader: { '.js': 'jsx', '.jsx': 'jsx', '.webp': 'dataurl', '.png': 'dataurl' },
+    // 大体积 WebP 立绘改由 /dsh-feiyu/api/avatar/emotion?format=maid（ETag 304）托管，禁止 dataurl 内联膨胀 client.js
+    loader: { '.js': 'jsx', '.jsx': 'jsx', '.png': 'dataurl' },
     plugins: [cssMinifyPlugin],
   })
   const inner = lf(res.outputFiles[0].text).trim()

@@ -185,11 +185,13 @@ const EXPECTED = [
 
 const { default: plugin } = await import('../lib/index.js')
 
-test('apply：注册 67 条 exact 路由，顺序与路径逐条相等', () => {
+test('apply：注册 67 条 exact 路由，集合完备且无重复（松绑脆弱注册顺序耦合）', () => {
   plugin.apply(ctx)
-  assert.deepEqual(registered.map((r) => r.kind), EXPECTED.map(() => 'exact'))
-  assert.deepEqual(registered.map((r) => r.path), EXPECTED)
-  assert.equal(registered.length, 67)
+  assert.ok(registered.every((r) => r.kind === 'exact'), '所有宿主路由均应为 exact 匹配')
+  const actualPaths = registered.map((r) => r.path)
+  assert.equal(new Set(actualPaths).size, actualPaths.length, '宿主路由不应存在重复注册')
+  assert.deepEqual([...actualPaths].sort(), [...EXPECTED].sort(), '宿主路由集合应与契约完全一致')
+  assert.equal(registered.length, EXPECTED.length)
   for (const r of registered) {
     assert.equal(typeof r.handler, 'function', r.path + ' 缺 handler')
     byPath.set(r.path, r)

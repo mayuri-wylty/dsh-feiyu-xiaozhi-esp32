@@ -1,21 +1,15 @@
-// 大肥鱼（DeepSeek 拟人化蓝鲸女仆形象）—— 6 套像素对齐内联 WebP 立绘
+// 大肥鱼（DeepSeek 拟人化蓝鲸女仆形象）—— 6 套像素对齐 WebP 立绘（走后端 ETag 304 路由，不内联进 client.js）
 // 注：静态 WebP 已自带完整五官/表情/呆毛，不在外部强叠固定坐标矢量唇形或眨眼弧，
 // 保持立绘整体呼吸、表情徽章、实时声纹环/声纹条、算力温泉暖雾与桌角白饭碗协同。
 import { clampNum } from '../lib/utils.js'
-import feiyuMaidDefault from '../assets/feiyu-maid-default.webp'
-import feiyuMaidHappy from '../assets/feiyu-maid-happy.webp'
-import feiyuMaidShy from '../assets/feiyu-maid-shy.webp'
-import feiyuMaidAngry from '../assets/feiyu-maid-angry.webp'
-import feiyuMaidSad from '../assets/feiyu-maid-sad.webp'
-import feiyuMaidThinking from '../assets/feiyu-maid-thinking.webp'
 
 export const FEIYU_MAID_SPRITES = {
-  default:  feiyuMaidDefault,
-  happy:    feiyuMaidHappy,
-  shy:      feiyuMaidShy,
-  angry:    feiyuMaidAngry,
-  sad:      feiyuMaidSad,
-  thinking: feiyuMaidThinking,
+  default:  '/dsh-feiyu/api/avatar/emotion?name=default&format=maid',
+  happy:    '/dsh-feiyu/api/avatar/emotion?name=happy&format=maid',
+  shy:      '/dsh-feiyu/api/avatar/emotion?name=shy&format=maid',
+  angry:    '/dsh-feiyu/api/avatar/emotion?name=angry&format=maid',
+  sad:      '/dsh-feiyu/api/avatar/emotion?name=sad&format=maid',
+  thinking: '/dsh-feiyu/api/avatar/emotion?name=thinking&format=maid',
 }
 
 export const WHALE_PLUSH_SPEC = {

@@ -188,9 +188,9 @@ assert.ok(fetchLog.some((c) => c.url === '/dsh-feiyu/api/world?view=core'), '首
 assert.equal(byAttr('data-whale-plush', 'true').length, 1, '默认应渲染大肥鱼 DeepSeek 蓝鲸女仆 FeiyuMaidRig')
 assert.equal(byAttr('data-feiyu-maid', 'true').length, 1, '默认角色应带有 data-feiyu-maid 标识')
 const maidImgs = byCls('fy-maid-img')
-assert.equal(maidImgs.length, 1, '默认角色应渲染内联大肥鱼女仆立绘 img')
-assert.ok(String(maidImgs[0].props.src || '').startsWith('data:image/webp;base64,'), '默认女仆立绘应以内联 WebP Data URI 打包')
-// 校验 6 套情绪差分映射齐全且各具独立内联立绘
+assert.equal(maidImgs.length, 1, '默认角色应渲染大肥鱼女仆立绘 img')
+assert.ok(/^\/dsh-feiyu\/api\/avatar\/emotion\?name=[a-z]+&format=maid$/.test(String(maidImgs[0].props.src || '')), '默认女仆立绘应走后端 ETag 路由，不内联进 client.js')
+// 校验 6 套情绪差分映射齐全且各具独立立绘路由
 const spriteExpect = { neutral: 'default', happy: 'happy', embarrassed: 'shy', angry: 'angry', crying: 'sad', thinking: 'thinking' }
 const spriteSrcSet = new Set()
 for (const [emo, sp] of Object.entries(spriteExpect)) {
@@ -199,7 +199,7 @@ for (const [emo, sp] of Object.entries(spriteExpect)) {
   const bodyAnim = collect(el, (n) => hasCls(n, 'fy-maid-body-anim'))[0]
   assert.equal(bodyAnim?.props?.style?.transform, undefined, '呼吸动画层不应挂内联 transform，避免覆盖摸头或悬停动效')
   const img = collect(el, (n) => hasCls(n, 'fy-maid-img'))[0]
-  assert.ok(String(img?.props?.src || '').startsWith('data:image/webp;base64,'), `差分立绘 ${sp} 应为内联 WebP`)
+  assert.equal(String(img?.props?.src || ''), `/dsh-feiyu/api/avatar/emotion?name=${sp}&format=maid`, `差分立绘 ${sp} 应走 ETag 路由`)
   spriteSrcSet.add(img.props.src)
 }
 assert.equal(spriteSrcSet.size, 6, '6 套常用情绪差分立绘应各不相同')

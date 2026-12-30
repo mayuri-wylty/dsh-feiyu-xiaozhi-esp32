@@ -161,6 +161,8 @@ const TESTS = [
   'v3-esp32-and-parasite-test.mjs',
   // V3 第一性原理审查 10 项跨模块真闭环集成测试套件
   'v3-first-principles-loop-test.mjs',
+  // 架构清淤与底座加固验收套件（client.js 立绘剥离 + 零 spawnSync + node:sqlite 收编）
+  'v3-hardening-test.mjs',
 ]
 
 const filter = process.argv[2] || ''

@@ -20,3 +20,6 @@ tmp-*.mjs
 
 # Agent worktree（各泳道隔离工作区，不入库）
 .claude/worktrees/
+
+# Windows 误生成的 PowerShell 目录（不入库）
+Microsoft/
