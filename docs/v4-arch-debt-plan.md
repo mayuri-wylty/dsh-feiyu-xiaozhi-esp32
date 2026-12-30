@@ -326,7 +326,7 @@ nodes:
     depends_on: ["T40"]
     write_set: ["lib/services.js", "lib/index.js", "lib/scheduler.js", "lib/esp32/gateway.js", "lib/routes/world.js", "lib/routes/next.js"]
     verify_cmd: "node test/host-routes-test.mjs && node tools/run-tests.mjs v3-"
-    status: pending
+    status: done
 
   - id: T42
     wave: 4
@@ -335,7 +335,7 @@ nodes:
     depends_on: ["T40", "T70"]
     write_set: ["src/client/lib/audio.js", "src/client/lib/store.js", "client.js"]
     verify_cmd: "node scripts/build-client.mjs --check && node test/client-stage.mjs"
-    status: pending
+    status: done
 
   - id: T43
     wave: 4
@@ -344,7 +344,7 @@ nodes:
     depends_on: ["T40"]
     write_set: ["tools/commands/qq-server.mjs", "tools/lib/imggen.mjs", "tools/lib/bili-write.mjs", "tools/commands/web.mjs"]
     verify_cmd: "node tools/run-tests.mjs v3-"
-    status: pending
+    status: done
 
   - id: T51
     wave: 5
@@ -353,7 +353,7 @@ nodes:
     depends_on: ["T50"]
     write_set: ["tools/brain/paths.mjs", "tools/brain/event.mjs", "tools/lib/memory.mjs", "lib/dream-bottle.js", "lib/outbox-learner.js", "lib/routes/memory.js"]
     verify_cmd: "node tools/run-tests.mjs v3- && node test/state-db-brain-test.mjs"
-    status: pending
+    status: done
 
   - id: T61
     wave: 6
@@ -362,7 +362,7 @@ nodes:
     depends_on: ["T60"]
     write_set: ["firmware/xiaozhi-esp32/**", ".gitignore", "test/ui-shots/before/**"]
     verify_cmd: "node tools/run-tests.mjs v3-"
-    status: pending
+    status: done
 
   - id: T52
     wave: 5
@@ -371,7 +371,7 @@ nodes:
     depends_on: ["T51", "T41", "T43"]
     write_set: ["lib/scheduler.js", "lib/config-store.js", "tools/commands/qq-server.mjs"]
     verify_cmd: "node tools/run-tests.mjs v3-"
-    status: pending
+    status: done
 
   - id: T71
     wave: 7
@@ -380,7 +380,7 @@ nodes:
     depends_on: ["T41", "T62"]
     write_set: ["lib/routes/world.js", "lib/esp32/gateway.js", "lib/index.js"]
     verify_cmd: "node test/host-routes-test.mjs && node test/esp32-gateway-test.mjs && node tools/run-tests.mjs v3-"
-    status: pending
+    status: done
 
   - id: T72
     wave: 7
@@ -389,7 +389,7 @@ nodes:
     depends_on: ["T52", "T71", "T62"]
     write_set: ["runtime/**", "tools/**", "lib/**", "package.json"]
     verify_cmd: "node tools/run-tests.mjs"
-    status: pending
+    status: done
 
   - id: T80
     wave: 8
@@ -398,7 +398,7 @@ nodes:
     depends_on: ["T61", "T62"]
     write_set: ["tools/run-tests.mjs", "package.json"]
     verify_cmd: "npm run test:fast"
-    status: pending
+    status: done
 
   - id: T81
     wave: 8
@@ -407,5 +407,5 @@ nodes:
     depends_on: ["T42", "T72", "T80"]
     write_set: ["scripts/arch-lint.mjs", "tools/run-tests.mjs", "package.json"]
     verify_cmd: "node scripts/arch-lint.mjs && npm run test:fast"
-    status: pending
+    status: done
 ```

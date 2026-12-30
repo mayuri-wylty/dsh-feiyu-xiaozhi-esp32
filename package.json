@@ -30,6 +30,7 @@
   },
   "files": [
     "lib",
+    "runtime",
     "tools",
     "adapters",
     "client.js",
@@ -43,6 +44,10 @@
   ],
   "scripts": {
     "test": "node tools/run-tests.mjs",
+    "test:fast": "node scripts/arch-lint.mjs && node tools/run-tests.mjs --tier=fast",
+    "test:integration": "node tools/run-tests.mjs --tier=integration",
+    "test:hardware": "node tools/run-tests.mjs --tier=hardware",
+    "lint:arch": "node scripts/arch-lint.mjs",
     "test:e2e": "node test/esp32-sim/run.mjs",
     "build:client": "node scripts/build-client.mjs",
     "check:client": "node scripts/build-client.mjs --check",

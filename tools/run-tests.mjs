@@ -168,10 +168,37 @@ const TESTS = [
   'state-db-brain-test.mjs',
 ]
 
-const filter = process.argv[2] || ''
-const picked = filter ? TESTS.filter((t) => t.includes(filter)) : TESTS
+// T80 三档测试分层（fast < 15s 核心契约 / integration 跨模块与状态迁移 / hardware ESP32与重型媒体）
+const FAST_SUITES = new Set([
+  'client-stage.mjs',
+  'swallow-test.mjs',
+  'state-db-brain-test.mjs',
+  'v3-theme-and-llm-test.mjs',
+  'v3-vision-and-stage-test.mjs',
+  'v3-brain-and-outbox-test.mjs',
+  'v3-esp32-and-parasite-test.mjs',
+  'v3-first-principles-loop-test.mjs',
+  'v3-hardening-test.mjs',
+  'host-routes-test.mjs',
+])
+const HARDWARE_RE = /(esp32|audio|video|wanvid|avatar|sovits|tts|rvc|asr|ui-shots)/i
+
+const rawArg = process.argv[2] || ''
+let picked = TESTS
+if (rawArg.startsWith('--tier=')) {
+  const tier = rawArg.slice('--tier='.length).trim().toLowerCase()
+  if (tier === 'fast') picked = TESTS.filter((t) => FAST_SUITES.has(t))
+  else if (tier === 'hardware') picked = TESTS.filter((t) => !FAST_SUITES.has(t) && HARDWARE_RE.test(t))
+  else if (tier === 'integration') picked = TESTS.filter((t) => !FAST_SUITES.has(t) && !HARDWARE_RE.test(t))
+  else {
+    console.error(`未知测试分层「${tier}」，可选：fast / integration / hardware`)
+    process.exit(1)
+  }
+} else if (rawArg) {
+  picked = TESTS.filter((t) => t.includes(rawArg))
+}
 if (!picked.length) {
-  console.error(`没找到匹配「${filter}」的测试；可选：${TESTS.join(' / ')}`)
+  console.error(`没找到匹配「${rawArg}」的测试；可选：${TESTS.join(' / ')}`)
   process.exit(1)
 }
 
