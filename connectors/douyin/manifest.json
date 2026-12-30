@@ -1,0 +1,8 @@
+{
+  "name": "douyin-connector",
+  "platform": "douyin",
+  "runtime": "python",
+  "entry": "worker.py",
+  "args": [],
+  "health_timeout_ms": 90000
+}

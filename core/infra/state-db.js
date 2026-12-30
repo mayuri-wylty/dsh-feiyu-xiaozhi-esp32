@@ -110,11 +110,11 @@ function initSchema(db) {
 /**
  * 存储边界契约（V5 冻结）：
  * - sqlite: 跨进程共享状态、可修改队列、记忆索引与统一事件流；
- * - appendOnlyJsonl: 仅限跨语言单向管道（wechat_tail_pipe 待 N40 移除）与只追加审计归档。
+ * - appendOnlyJsonl: 仅限只追加审计归档（微信管道已在 N40 迁移至 Local Connector Protocol）。
  */
 export const STORAGE_BOUNDARY_POLICY = Object.freeze({
   sqlite: Object.freeze(['kv_state', 'outbox_items', 'forage_items', 'journal_entries', 'brain_events']),
-  appendOnlyJsonl: Object.freeze(['wechat_tail_pipe', 'raw_audit_archive']),
+  appendOnlyJsonl: Object.freeze(['raw_audit_archive']),
 })
 
 export function resolveStateDbPath(customDbPath) {

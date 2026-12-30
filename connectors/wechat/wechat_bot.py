@@ -44,6 +44,7 @@ except AttributeError:
 
 from wechatauto import WeChat
 from wechatauto.db import WeChatDB, Listener
+from connector_client import ConnectorClient
 
 # ── 路径 ────────────────────────────────────────────────────────────────────
 # FEIYU_CONFIG 与 Node 侧 tools/lib/paths.mjs 一致：配置可被环境变量指到别处（测试/多份配置）。
@@ -558,6 +559,7 @@ class Bot:
         self.wm = {}
         self._wm_dirty = False
         self._load_wm()
+        self.connector = ConnectorClient(platform="wechat")
 
     def _load_wm(self):
         try:
@@ -655,6 +657,17 @@ class Bot:
         cfg, wcfg, _ident = self.cfg()
         chat_id = f"wechat:{wxid}"
         self.mem.add(wxid, "user", content)   # 按联系人分文件
+        try:
+            self.connector.post_inbound({
+                "event_id": f"wechat:{key}",
+                "kind": "message",
+                "sender": wxid,
+                "content": content,
+                "ts": int(time.time() * 1000),
+                "raw_ref": {"chat_id": chat_id, "sort_seq": seq},
+            })
+        except Exception as e:
+            log(f"[connector] inbound 上报失败：{str(e)[:100]}")
 
         now = time.time()
         with self.lock:
@@ -907,6 +920,28 @@ class Bot:
                 log(f"[ERR] send: {str(e)[:150]}")
                 time.sleep(0.5)
 
+    def connector_outbox_loop(self):
+        """轮询 Local Connector Protocol 的 approved outbox 任务并回执 ack。"""
+        while True:
+            try:
+                if self.connector.enabled():
+                    items = self.connector.poll_outbox(limit=5)
+                    for item in items:
+                        item_id = item.get("id") or ""
+                        target = item.get("targetId") or item.get("targetLabel") or ""
+                        wxid = target[7:] if str(target).startswith("wechat:") else str(target)
+                        text = str(item.get("editedText") or item.get("draftText") or item.get("finalText") or "").strip()
+                        if not item_id or not wxid or not text:
+                            if item_id:
+                                self.connector.ack_outbox(item_id, False, error="invalid_outbox_payload")
+                            continue
+                        title = self.title_of(wxid)
+                        ok = self.deliver(title, text)
+                        self.connector.ack_outbox(item_id, ok, error="" if ok else "wechat_deliver_failed")
+            except Exception as e:
+                log(f"[connector] outbox 轮询异常：{str(e)[:120]}")
+            time.sleep(3)
+
     def deliver(self, title, text):
         """真正的一次发送（含每分钟限速）。拆出来是为了单测能直接调。
         返回 True = 确实发出去了；False = 失败 / 干跑 / 无内容（调用方据此决定记不记账）。"""
@@ -1058,6 +1093,7 @@ def main():
     lst.add_all(bot.on_message, discover=True)
 
     threading.Thread(target=bot.brain_loop, name="brain", daemon=True).start()
+    threading.Thread(target=bot.connector_outbox_loop, name="connector-outbox", daemon=True).start()
     threading.Thread(target=bot.send_loop, name="sender", daemon=True).start()
     lst.start()
     log("[启动] 监听已开（私聊才回；合并 %.0fs 窗口）" % float(wcfg.get("merge_window_sec") or 3.0))
@@ -1069,7 +1105,11 @@ def main():
                 print("平台开关关着：微信 —— 机器人退出（feiyu.config.json → platforms.wechat = false）", flush=True)
                 sys.exit(0)
             heartbeat("connected", {"nickname": wx.nickname})  # 定期刷新，面板才不会报"心跳停了"
-            time.sleep(15)
+            try:
+                bot.connector.send_heartbeat("running", account=str(wx.nickname or ""))
+            except Exception as e:
+                log(f"[connector] heartbeat 上报失败：{str(e)[:80]}")
+            time.sleep(30)
     except KeyboardInterrupt:
         pass
     finally:

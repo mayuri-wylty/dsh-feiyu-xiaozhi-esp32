@@ -1,0 +1,8 @@
+{
+  "name": "qq-connector",
+  "platform": "qq",
+  "runtime": "node",
+  "entry": "index.mjs",
+  "args": [],
+  "health_timeout_ms": 90000
+}

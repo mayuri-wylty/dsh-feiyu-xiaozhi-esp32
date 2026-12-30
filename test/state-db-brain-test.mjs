@@ -24,9 +24,10 @@ function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test('T50 state-db: 冻结 SQLite vs JSONL 边界契约', () => {
+test('T50 state-db: 冻结 SQLite vs JSONL 边界契约（N40 已移除 wechat_tail_pipe）', () => {
   assert.ok(STORAGE_BOUNDARY_POLICY.sqlite.includes('brain_events'));
-  assert.ok(STORAGE_BOUNDARY_POLICY.appendOnlyJsonl.includes('wechat_tail_pipe'));
+  assert.ok(!STORAGE_BOUNDARY_POLICY.appendOnlyJsonl.includes('wechat_tail_pipe'));
+  assert.ok(STORAGE_BOUNDARY_POLICY.appendOnlyJsonl.includes('raw_audit_archive'));
 });
 
 test('T50 state-db: brain_events 支持历史 JSONL 单次透明迁移、幂等写入与平台/时间过滤', () => {
