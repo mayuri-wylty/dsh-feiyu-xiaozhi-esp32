@@ -27,3 +27,5 @@ Microsoft/
 # T61：上游 ESP32 固件源码树与重型视觉基线快照（保留本机副本，不污染主仓 Git 跟踪）
 firmware/xiaozhi-esp32/
 test/ui-shots/before/
+test/ui-shots/out/
+deps/napcat-old/
