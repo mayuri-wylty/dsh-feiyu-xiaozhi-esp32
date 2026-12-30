@@ -1,6 +1,7 @@
 // 跨槽位全局共享 Store（世界 · 记忆 · 设置 · 全局伴随微件共享同一套热缓存与单例 SSE 连接）
 // 切页 20 轮零重复 SSE 开关、零全量冷重拉；支持跨屏带上下文跳转、屏幕陪看句柄与 ESP32 空间游动状态同步。
 import { useEffect, useState } from './react.js'
+import { clientSwallow } from './swallow.js'
 import { API, api } from './api.js'
 import { unrefTimer } from './utils.js'
 
@@ -55,7 +56,7 @@ let presenceDetach = null
 
 function emit() {
   for (const fn of Array.from(listeners)) {
-    try { fn(state) } catch {}
+    try { fn(state) } catch (_swErr) { clientSwallow('store:1', _swErr) }
   }
 }
 
@@ -71,7 +72,7 @@ export function patchStore(patch) {
 function stopPresenceImmediate() {
   clearInterval(presenceTimer); presenceTimer = 0
   if (presenceDetach) {
-    try { presenceDetach() } catch {}
+    try { presenceDetach() } catch (_swErr) { clientSwallow('store:2', _swErr) }
     presenceDetach = null
   }
   presenceUsers = 0
@@ -101,7 +102,7 @@ function stopSseImmediate() {
   clearTimeout(sseRetryTimer); sseRetryTimer = 0
   clearTimeout(sseCloseGrace); sseCloseGrace = 0
   if (sse) {
-    try { sse.close() } catch {}
+    try { sse.close() } catch (_swErr) { clientSwallow('store:3', _swErr) }
     sse = null
   }
 }
@@ -150,29 +151,29 @@ function connectSse() {
     es.addEventListener('hello', (ev) => {
       sseAttempt = 0
       patchStore({ link: 'live' })
-      try { applyCoreMerge(JSON.parse(ev.data)) } catch {}
+      try { applyCoreMerge(JSON.parse(ev.data)) } catch (_swErr) { clientSwallow('store:4', _swErr) }
     })
     es.addEventListener('heartbeat', (ev) => {
       patchStore({ link: 'live' })
-      try { applyCoreMerge(JSON.parse(ev.data)) } catch {}
+      try { applyCoreMerge(JSON.parse(ev.data)) } catch (_swErr) { clientSwallow('store:5', _swErr) }
     })
     es.addEventListener('voice', (ev) => {
       try {
         const d = JSON.parse(ev.data)
         patchStore({ voiceState: d.voiceState || 'idle' })
-      } catch {}
+      } catch (_swErr) { clientSwallow('store:6', _swErr) }
     })
     es.addEventListener('thinking_delta', (ev) => {
       try {
         const d = JSON.parse(ev.data)
         if (d && d.delta) patchStore((s) => ({ thinkingStream: (s.thinkingStream || '') + d.delta }))
-      } catch {}
+      } catch (_swErr) { clientSwallow('store:7', _swErr) }
     })
     es.addEventListener('reply_delta', (ev) => {
       try {
         const d = JSON.parse(ev.data)
         if (d && d.sentence) patchStore((s) => ({ replyStream: (s.replyStream || '') + d.sentence }))
-      } catch {}
+      } catch (_swErr) { clientSwallow('store:8', _swErr) }
     })
     es.addEventListener('interact', (ev) => {
       try {
@@ -191,7 +192,7 @@ function connectSse() {
           worldCore: s.worldCore ? Object.assign({}, s.worldCore, { activityFeed: nextFeed }) : s.worldCore,
           worldFull: s.worldFull ? Object.assign({}, s.worldFull, { activityFeed: nextFeed }) : s.worldFull,
         }))
-      } catch {}
+      } catch (_swErr) { clientSwallow('store:9', _swErr) }
     })
     es.addEventListener('vision:reply', (ev) => {
       try {
@@ -203,22 +204,22 @@ function connectSse() {
               : s.worldCore,
           }))
         }
-      } catch {}
+      } catch (_swErr) { clientSwallow('store:10', _swErr) }
     })
     es.addEventListener('outbox:updated', (ev) => {
       try {
         const d = JSON.parse(ev.data)
         if (d && typeof d.pendingCount === 'number') patchStore({ outboxPendingCount: d.pendingCount })
-      } catch {}
+      } catch (_swErr) { clientSwallow('store:11', _swErr) }
     })
     es.addEventListener('handoff:offer', (ev) => {
-      try { patchStore({ lastHandoff: JSON.parse(ev.data) }) } catch {}
+      try { patchStore({ lastHandoff: JSON.parse(ev.data) }) } catch (_swErr) { clientSwallow('store:12', _swErr) }
     })
     es.addEventListener('handoff:accepted', (ev) => {
       try {
         const d = JSON.parse(ev.data)
         patchStore((s) => ({ lastHandoff: Object.assign({}, s.lastHandoff || {}, d) }))
-      } catch {}
+      } catch (_swErr) { clientSwallow('store:13', _swErr) }
     })
     es.addEventListener('spatial_handoff', (ev) => {
       try {
@@ -227,17 +228,17 @@ function connectSse() {
           spatialHandoff: d,
           swumToEsp32: Boolean(d?.swumToEsp32 ?? d?.activePlane === 'esp32'),
         })
-      } catch {}
+      } catch (_swErr) { clientSwallow('store:14', _swErr) }
     })
     es.addEventListener('recall:trace', (ev) => {
-      try { patchStore({ lastRecallTrace: JSON.parse(ev.data) }) } catch {}
+      try { patchStore({ lastRecallTrace: JSON.parse(ev.data) }) } catch (_swErr) { clientSwallow('store:15', _swErr) }
     })
     es.addEventListener('ambient:state', (ev) => {
-      try { patchStore({ ambientFrame: JSON.parse(ev.data) }) } catch {}
+      try { patchStore({ ambientFrame: JSON.parse(ev.data) }) } catch (_swErr) { clientSwallow('store:16', _swErr) }
     })
     es.onerror = () => {
       if (sse !== es) return
-      try { es.close() } catch {}
+      try { es.close() } catch (_swErr) { clientSwallow('store:17', _swErr) }
       sse = null
       if (sseUsers <= 0) return
       sseAttempt += 1

@@ -15,6 +15,8 @@ import { bump } from './metrics.mjs'
 import { mutateJson as lockMutate } from './store.mjs'
 import { normalize as wireNormalize, ACTS, SCOPES, EVENT_VERSION } from './wire.mjs'
 import { platformKeyOf, platformOn, liveConfig } from '../lib/platforms.mjs'
+import { appendBrainEventDb } from '../../lib/state-db.js'
+import { swallow } from '../../lib/swallow.js'
 
 export { ACTS, SCOPES, EVENT_VERSION }
 
@@ -77,6 +79,9 @@ export function emit(input = {}) {
     if (!n.ok) return n
     const file = inboxFile(n.event.src.proc, new Date(n.event.at))
     const ok = appendJsonl(file, n.event)
+    if (ok) {
+      try { appendBrainEventDb('inbox', n.event) } catch (err) { swallow('brain-event:db-mirror', err) }
+    }
     bump(ok ? 'eventsIn' : 'eventsLost')
     return ok ? { ok: true, event: n.event } : { ok: false, reason: 'append-failed' }
   } catch (e) {

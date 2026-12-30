@@ -1,3 +1,4 @@
+import { clientSwallow } from './swallow.js'
 // WebAudio 深海水声合成 + 双频带五元音真口型播放器 + 自适应 VAD 全双工打断与叹气声学情绪感知
 
 const PENTATONIC = [523.25, 587.33, 659.25, 783.99, 880, 1046.5]
@@ -160,7 +161,7 @@ export function createHydroSynth() {
     const c = ensure()
     if (!c || !master) return null
     if (c.state === 'suspended' && typeof c.resume === 'function') {
-      try { c.resume() } catch {}
+      try { c.resume() } catch (_swErr) { clientSwallow('audio:1', _swErr) }
     }
     return c
   }
@@ -179,7 +180,7 @@ export function createHydroSynth() {
     osc.start(t)
     osc.stop(t + dur + 0.04)
   }
-  const guard = (fn) => () => { try { const c = ready(); if (c) fn(c) } catch {} }
+  const guard = (fn) => () => { try { const c = ready(); if (c) fn(c) } catch (_swErr) { clientSwallow('audio:2', _swErr) } }
 
   return {
     supported: () => audioCtor() !== null,
@@ -198,7 +199,7 @@ export function createHydroSynth() {
     pop: guard((c) => { tone(c, 'sine', 300, 880, 0.018, 0.55) }),
     destroy() {
       on = false
-      if (ctx && typeof ctx.close === 'function') { try { ctx.close() } catch {} }
+      if (ctx && typeof ctx.close === 'function') { try { ctx.close() } catch (_swErr) { clientSwallow('audio:3', _swErr) } }
       ctx = null; master = null
     },
   }
@@ -214,7 +215,7 @@ export function createVoicePlayer() {
 
   const stop = (onLevel, onEnd, onViseme) => {
     if (raf && typeof cancelAnimationFrame === 'function') {
-      try { cancelAnimationFrame(raf) } catch {}
+      try { cancelAnimationFrame(raf) } catch (_swErr) { clientSwallow('audio:4', _swErr) }
     }
     raf = 0
     const hooks = activeHooks
@@ -222,9 +223,9 @@ export function createVoicePlayer() {
     activeHooks = null
     activeResolve = null
     if (currentSrc) {
-      try { currentSrc.onended = null } catch {}
-      try { currentSrc.stop() } catch {}
-      try { currentSrc.disconnect() } catch {}
+      try { currentSrc.onended = null } catch (_swErr) { clientSwallow('audio:5', _swErr) }
+      try { currentSrc.stop() } catch (_swErr) { clientSwallow('audio:6', _swErr) }
+      try { currentSrc.disconnect() } catch (_swErr) { clientSwallow('audio:7', _swErr) }
       currentSrc = null
     }
     const lvCb = onLevel || hooks?.onLevel
@@ -304,7 +305,7 @@ export function createVoicePlayer() {
     stop: () => stop(),
     destroy() {
       stop()
-      if (ctx && typeof ctx.close === 'function') { try { ctx.close() } catch {} }
+      if (ctx && typeof ctx.close === 'function') { try { ctx.close() } catch (_swErr) { clientSwallow('audio:8', _swErr) } }
       ctx = null
     },
   }
@@ -368,7 +369,7 @@ export function createMicRecorder() {
       if (!C || !navigator?.mediaDevices?.getUserMedia) throw new Error('当前环境不支持麦克风录音')
       const gotStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } })
       if (abortedStart) {
-        try { gotStream.getTracks().forEach((t) => t.stop()) } catch {}
+        try { gotStream.getTracks().forEach((t) => t.stop()) } catch (_swErr) { clientSwallow('audio:9', _swErr) }
         return
       }
       stream = gotStream
@@ -387,8 +388,8 @@ export function createMicRecorder() {
         proc.connect(ctx.destination)
         active = true
       } catch (e) {
-        try { stream.getTracks().forEach((t) => t.stop()) } catch {}
-        try { ctx && ctx.close() } catch {}
+        try { stream.getTracks().forEach((t) => t.stop()) } catch (_swErr) { clientSwallow('audio:10', _swErr) }
+        try { ctx && ctx.close() } catch (_swErr) { clientSwallow('audio:11', _swErr) }
         stream = null; ctx = null; proc = null
         throw e
       }
@@ -397,9 +398,9 @@ export function createMicRecorder() {
       abortedStart = true
       if (!active) return null
       active = false
-      try { proc && proc.disconnect() } catch {}
-      try { stream && stream.getTracks().forEach((t) => t.stop()) } catch {}
-      try { ctx && ctx.close() } catch {}
+      try { proc && proc.disconnect() } catch (_swErr) { clientSwallow('audio:12', _swErr) }
+      try { stream && stream.getTracks().forEach((t) => t.stop()) } catch (_swErr) { clientSwallow('audio:13', _swErr) }
+      try { ctx && ctx.close() } catch (_swErr) { clientSwallow('audio:14', _swErr) }
       proc = null; stream = null; ctx = null
       let total = 0
       for (const c of chunks) total += c.length
@@ -486,7 +487,7 @@ export function createDuplexVoiceSession({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       })
       if (abortedStart) {
-        try { gotStream.getTracks().forEach((t) => t.stop()) } catch {}
+        try { gotStream.getTracks().forEach((t) => t.stop()) } catch (_swErr) { clientSwallow('audio:15', _swErr) }
         return
       }
       stream = gotStream
@@ -560,8 +561,8 @@ export function createDuplexVoiceSession({
         src.connect(proc)
         proc.connect(ctx.destination)
       } catch (e) {
-        try { stream.getTracks().forEach((t) => t.stop()) } catch {}
-        try { ctx && ctx.close() } catch {}
+        try { stream.getTracks().forEach((t) => t.stop()) } catch (_swErr) { clientSwallow('audio:16', _swErr) }
+        try { ctx && ctx.close() } catch (_swErr) { clientSwallow('audio:17', _swErr) }
         stream = null; ctx = null; proc = null; running = false
         throw e
       }
@@ -570,9 +571,9 @@ export function createDuplexVoiceSession({
       abortedStart = true
       if (!running) return
       running = false
-      try { proc && proc.disconnect() } catch {}
-      try { stream && stream.getTracks().forEach((t) => t.stop()) } catch {}
-      try { ctx && ctx.close() } catch {}
+      try { proc && proc.disconnect() } catch (_swErr) { clientSwallow('audio:18', _swErr) }
+      try { stream && stream.getTracks().forEach((t) => t.stop()) } catch (_swErr) { clientSwallow('audio:19', _swErr) }
+      try { ctx && ctx.close() } catch (_swErr) { clientSwallow('audio:20', _swErr) }
       proc = null; stream = null; ctx = null
       speaking = false; speechChunks = []; preRoll = []
     },

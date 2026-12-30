@@ -7,6 +7,7 @@
 //   NapCat WebUI → 网络配置 → 新建 HTTP 服务器(3000) + HTTP 上报 → http://127.0.0.1:8080/onebot
 //   上报格式 messagePostFormat 选 array
 import http from 'node:http'
+import { swallow } from '../../lib/swallow.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { dataPath } from '../lib/paths.mjs'
@@ -50,10 +51,10 @@ const LOG_FILE = dataPath('qq-server.log')
 function logLine(level, args) {
   const msg = args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')
   const line = `${new Date().toISOString()} [${level}] ${msg}`
-  try { console.log(line) } catch {}
+  try { console.log(line) } catch (_swErr) { swallow('qq-server:1', _swErr) }
   try {
     if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > 2 * 1024 * 1024) fs.renameSync(LOG_FILE, LOG_FILE + '.1')
-  } catch {}
+  } catch (_swErr) { swallow('qq-server:2', _swErr) }
   fs.appendFile(LOG_FILE, line + '\n', () => {})
 }
 const log = (...a) => logLine('INFO', a)
@@ -149,7 +150,7 @@ export async function run(argv = []) {
   // 这里是第二道闸门：防的是绕过 tools/feiyu.mjs 直接跑本文件的情况。
   if (!platformOn(config(), 'qq')) { logErr('✗ QQ 平台开关关着（feiyu.config.json → platforms.qq = false）'); process.exit(3) }
   if (!llm.apiKey()) { logErr('✗ 没有 LLM API key（设环境变量 DEEPSEEK_API_KEY，或填 llm.api_key）'); process.exit(1) }
-  try { const n = memory.sweepEpisodes(); if (n) log(`[qq] 记忆归档：${n} 条 90 天前的旧事件移入 *.archive.jsonl`) } catch {}
+  try { const n = memory.sweepEpisodes(); if (n) log(`[qq] 记忆归档：${n} 条 90 天前的旧事件移入 *.archive.jsonl`) } catch (_swErr) { swallow('qq-server:3', _swErr) }
   const NAPCAT = (QQ.napcat_http || 'http://127.0.0.1:3000').replace(/\/+$/, '')
   const port = Number(argv[0]) || 8080
   // 注入脑的外部事件配置（ownerIds / wechat.mode）：/event 入口靠它认主人，漏了私聊发送者会被当成主人
@@ -180,7 +181,7 @@ export async function run(argv = []) {
         ? payload.message.map((s) => (s?.type === 'text' ? s.data?.text ?? '' : s?.type === 'image' ? '【图片】' : '')).join('')
         : String(payload?.message ?? '')
       if (id) quoteIndex.remember(id, { text: txt || '（一条非文字消息）', who: 'me', name: '你' })
-    } catch {}
+    } catch (_swErr) { swallow('qq-server:4', _swErr) }
     return true
   }
 
@@ -248,9 +249,9 @@ export async function run(argv = []) {
               const desc = await describeFrames([dl], { query: '这是他引用的一张图。一两句话说明图里是什么/什么梗/情绪。' })
               if (desc) rec.text = `${rec.text}（图里是：${desc.slice(0, 100)}）`
             }
-            try { fs.rmSync(dl, { force: true }) } catch {}
+            try { fs.rmSync(dl, { force: true }) } catch (_swErr) { swallow('qq-server:5', _swErr) }
           }
-        } catch {}
+        } catch (_swErr) { swallow('qq-server:6', _swErr) }
       }
     }
     return quoteIndex.describe(rec, { selfQQ: selfId, ownerQQ })
@@ -323,7 +324,7 @@ export async function run(argv = []) {
       try {
         const ownerQQNow = String(config().owner?.qq || '')
         if (!isGroup && ownerQQNow && String(userId) === ownerQQNow) ownerLastMsgAt = Date.now()
-      } catch {}
+      } catch (_swErr) { swallow('qq-server:7', _swErr) }
       let imageDesc = ''
       if (images.length) {
         try {
@@ -337,10 +338,10 @@ export async function run(argv = []) {
               const desc = await describeFrames([dl], { query: '这是 QQ 聊天里对方发来的图片。一两句话说明：图里是什么/谁、在干什么、如果是表情包或梗图说出它的梗和情绪。' })
               imageDesc = desc ? `【她发来的图片：${desc.slice(0, 120)}】` : '【她发来一张图片，但我没看清】'
             } else imageDesc = '【她发来一张图片，但下载失败】'
-            try { fs.rmSync(dl, { force: true }) } catch {}
+            try { fs.rmSync(dl, { force: true }) } catch (_swErr) { swallow('qq-server:8', _swErr) }
           } else imageDesc = '【她发来一张图片】'
         } catch { imageDesc = '【她发来一张图片】' }
-        try { fs.rmSync(path.join(dataPath('qq-img')), { recursive: true, force: true }) } catch {}   // 用完即清
+        try { fs.rmSync(path.join(dataPath('qq-img')), { recursive: true, force: true }) } catch (_swErr) { swallow('qq-server:9', _swErr) }   // 用完即清
       }
       // 10-27：引用行（他引用了哪一条）拼在正文前面 —— 记忆里也留着，回头能还原上下文
       const parts = [quoteLine, text.replace(new RegExp(`@?${selfId}\\s*`), '').trim(), extra, imageDesc]
@@ -453,7 +454,7 @@ export async function run(argv = []) {
         try {
           const g = memory.lastByRole(chatId).lastUser
           if (g) gapFrom = g
-        } catch {}
+        } catch (_swErr) { swallow('qq-server:10', _swErr) }
       }
       const ownerGapMs = Math.max(0, Date.now() - gapFrom)
       const gapTxt = gapText(ownerGapMs)
@@ -864,7 +865,7 @@ export async function run(argv = []) {
     }
   }
   const readProact = () => { try { return JSON.parse(fs.readFileSync(PROACT_FILE, 'utf8')) } catch { return {} } }
-  const writeProact = (st) => { try { fs.writeFileSync(PROACT_FILE, JSON.stringify(st)) } catch {} }
+  const writeProact = (st) => { try { fs.writeFileSync(PROACT_FILE, JSON.stringify(st)) } catch (_swErr) { swallow('qq-server:11', _swErr) } }
 
   /**
    * 「她今天在网上干了什么」—— 从 web-log.md 当天段落取**最新** n 条（10-27 修）。
@@ -913,7 +914,7 @@ export async function run(argv = []) {
           return
         }
       }
-    } catch {}
+    } catch (_swErr) { swallow('qq-server:12', _swErr) }
     // 记忆里翻不到 → 按"刚刚聊过"算：宁可不提时间，也不许编一个天数出来
     ownerLastMsgAt = Date.now()
     log('[qq] 记忆里没有主人的消息 → 按刚聊过处理（先不提"多久没见"）')
@@ -933,7 +934,7 @@ export async function run(argv = []) {
         if (r && r.role === 'user' && String(r.chatId || '') === ownerChat
           && (!ownerQQ || String(r.userId || '') === ownerQQ) && r.isGroup !== true) return Number(r.ts) || 0
       }
-    } catch {}
+    } catch (_swErr) { swallow('qq-server:13', _swErr) }
     return 0
   }
 
@@ -1157,7 +1158,7 @@ export async function run(argv = []) {
         const rows = fs.readFileSync(dataPath('episodes.jsonl'), 'utf8').trim().split('\n').filter(Boolean)
           .map((l) => JSON.parse(l)).filter((r) => Date.now() - (r.ts || 0) < 86400_000 && ['bilibili', 'douyin'].includes(r.platform))
         if (rows.length) hooks.push('今天在外面：' + rows.slice(-3).map((r) => String(r.summary || r.text || '').slice(0, 28)).join('；'))
-      } catch {}
+      } catch (_swErr) { swallow('qq-server:14', _swErr) }
       // 主人事实（10-27）：他今天已经说过的事 —— 有了这段，她才不会一天问十次"吃了没"
       {
         const known = ownerFacts.list()
@@ -1182,8 +1183,8 @@ export async function run(argv = []) {
       try {
         const dg = fs.readFileSync(dataPath('diary-owner.md'), 'utf8').split('\n').filter(Boolean).slice(-1)[0]
         if (dg) hooks.push('你最近写给主人的日记里那句：' + dg.replace(/^[-#\s]+/, '').slice(0, 50))
-      } catch {}
-      try { const li = memory.loreInterests(1); if (li.length) hooks.push('最近挂在心上：' + String(li[0]).slice(0, 40)) } catch {}
+      } catch (_swErr) { swallow('qq-server:15', _swErr) }
+      try { const li = memory.loreInterests(1); if (li.length) hooks.push('最近挂在心上：' + String(li[0]).slice(0, 40)) } catch (_swErr) { swallow('qq-server:16', _swErr) }
       const lastProact = readProact()
       const lastType = String(lastProact.lastType || '')
 
@@ -1205,9 +1206,9 @@ export async function run(argv = []) {
           didLine = o.ok
             ? `你刚真的看完了《${o.title}》${Number(o.watched) > 1 ? `第 ${o.epFirst}~${o.epLast} 集（一口气 ${o.watched} 集）` : `第 ${o.ep} 集`}：${String(o.plot || '').slice(0, 120)}（感受：${String(o.feel || '').slice(0, 60)}）`
             : `你刚试图看《${o.show}》，但没成：${String(o.via || '没有可用材料').slice(0, 80)} —— 这条推送要照实说做不到`
-          try { fs.writeFileSync(PROMISE_OUT(), JSON.stringify({ ...o, used: true }, null, 1) + '\n') } catch {}
+          try { fs.writeFileSync(PROMISE_OUT(), JSON.stringify({ ...o, used: true }, null, 1) + '\n') } catch (_swErr) { swallow('qq-server:17', _swErr) }
         }
-      } catch {}
+      } catch (_swErr) { swallow('qq-server:18', _swErr) }
       const msgs = [
         built[0],
         { role: 'user', content: `【主动搭话】现在是 ${nowText}。主人最后一条消息是 ${quietText} 前。${quietHint}\n`
@@ -1324,7 +1325,7 @@ export async function run(argv = []) {
   const GC_FILE = dataPath('qq-groupchat.json')
   const groupLastMsgAt = {}   // gid -> 最近一条群消息时间（内存，重启归零无妨）
   function readJsonSafe(f, d) { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return d } }
-  function writeJsonSafe(f, v) { try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v)) } catch {} }
+  function writeJsonSafe(f, v) { try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v)) } catch (_swErr) { swallow('qq-server:19', _swErr) } }
   let groupSpeak = readJsonSafe(GC_FILE, {})  // gid -> {day, count, lastAt}
   const writeGC = () => writeJsonSafe(GC_FILE, groupSpeak)
 
@@ -1426,18 +1427,18 @@ export async function run(argv = []) {
           const img = await generateStickerImage(caption, {})
           if (img) images = ['file:///' + String(img).replace(/\\/g, '/')]
         }
-      } catch {}
+      } catch (_swErr) { swallow('qq-server:20', _swErr) }
       const NAPCAT = (QQ.napcat_http || 'http://127.0.0.1:3000').replace(/\/+$/, '')
       const post = async (body) => fetch(`${NAPCAT}/send_qzone_msg`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body), signal: AbortSignal.timeout(60000),
       })
       let r = await post(images ? { content: text, images, ugc_right: 1 } : { content: text, ugc_right: 1 })
-      let j = null; try { j = await r.json() } catch {}
+      let j = null; try { j = await r.json() } catch (_swErr) { swallow('qq-server:21', _swErr) }
       if ((!r.ok || j?.status === 'failed') && images) {
         log(`[qzone] 配图说说没成（${JSON.stringify(j ?? r.status).slice(0, 80)}），退回纯文字`)
         r = await post({ content: text, ugc_right: 1 })
-        j = null; try { j = await r.json() } catch {}
+        j = null; try { j = await r.json() } catch (_swErr) { swallow('qq-server:22', _swErr) }
         images = null
       }
       if (!r.ok || j?.status === 'failed') { log(`[qzone] 说说失败：${JSON.stringify(j ?? r.status).slice(0, 120)}`); return }
