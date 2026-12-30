@@ -49,7 +49,7 @@ function scanDir(dir) {
     execSyncCount += (text.match(/\bexecSync\s*\(/g) || []).length
     syncFs += (text.match(/\b(?:readFileSync|writeFileSync)\b/g) || []).length
     if (lines > 500) over500.push({ file: rel, lines })
-    if (dir === 'lib' && /from\s+['"]\.\.(?:\/\.\.)*\/tools\//.test(text)) {
+    if (dir === 'lib' && /(?:from\s+|import\s*\(\s*)['"]\.\.(?:\/\.\.)*\/tools\//.test(text)) {
       badToolsImports.push(rel)
     }
   }

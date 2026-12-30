@@ -29,5 +29,6 @@ export const RUNTIME_BOUNDARY_MODULES = Object.freeze([
   "lib/persona.mjs",
   "lib/platforms.mjs",
   "lib/runtime.mjs",
+  "lib/social-log.mjs",
   "lib/tts.mjs"
 ])

@@ -34,6 +34,7 @@
     "tools",
     "adapters",
     "client.js",
+    "src/client/assets",
     "AGENTS.template.md",
     "cordis.patch.yml",
     "README.md",

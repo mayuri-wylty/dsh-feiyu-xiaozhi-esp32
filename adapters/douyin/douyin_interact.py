@@ -37,7 +37,7 @@ from patchright.async_api import async_playwright
 for _pk in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
     os.environ.pop(_pk, None)
 
-_REPO_ROOT = Path(__file__).resolve().parents[2] if (Path(__file__).resolve().parents[2] / "deps").exists() else Path(__file__).resolve().parent
+_REPO_ROOT = Path(__file__).resolve().parents[2] if (Path(__file__).resolve().parents[2] / "package.json").exists() else Path(__file__).resolve().parent
 
 # 复用 social-auto-upload 的本地 Chrome 配置
 def _find_chrome():

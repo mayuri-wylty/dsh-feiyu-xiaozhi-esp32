@@ -41,6 +41,7 @@ const event = await import('../tools/brain/event.mjs')
 const tail = await import('../tools/brain/wechat-tail.mjs')
 const paths = await import('../tools/brain/paths.mjs')
 const { dataPath } = await import('../tools/lib/paths.mjs')
+const { closeAllStateDbs } = await import('../lib/state-db.js')
 
 /** 目录下所有文件（相对路径 → 字节数），用来断言"一个字节都没写"。 */
 function walk(dir, base = dir, out = {}) {
@@ -175,6 +176,7 @@ ok('poll：平台打开 → 照常发事件', pOn.skipped === false && pOn.emitt
 ok('poll：平台打开 → 游标推进到行尾',
   fs.existsSync(cursorFile) && Number(JSON.parse(fs.readFileSync(cursorFile, 'utf8')).offset) > 0)
 
+closeAllStateDbs()
 fs.rmSync(tmp, { recursive: true, force: true })
 console.log(bad ? `\n✗ ${bad} 项没过` : '\n✓ 全部通过')
 process.exit(bad ? 1 : 0)
