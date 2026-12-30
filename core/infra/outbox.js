@@ -145,12 +145,18 @@ export function createOutbox(opts = {}) {
     writeJsonlAtomic(file, items)
 
     let delivered = false
+    let queued = false
     let deliverError = ''
     if (deliverFn) {
       try {
         const res = await deliverFn({ ...item, finalText })
-        delivered = Boolean(res?.ok !== false && (res?.delivered ?? res?.ok ?? true))
-        if (!delivered) deliverError = String(res?.reason || res?.error || '投递失败')
+        if (res?.ok !== false && res?.queued === true) {
+          queued = true
+          delivered = false
+        } else {
+          delivered = Boolean(res?.ok !== false && (res?.delivered ?? res?.ok ?? true))
+          if (!delivered) deliverError = String(res?.reason || res?.error || '投递失败')
+        }
       } catch (e) {
         delivered = false
         deliverError = String(e?.message ?? e).slice(0, 200)
@@ -163,6 +169,22 @@ export function createOutbox(opts = {}) {
     const latestItem = latestItems.find((x) => x.id === targetId) || item
     if (typeof editedText === 'string' && editedText.trim()) {
       latestItem.editedText = editedText.trim().slice(0, 4000)
+    }
+
+    if (queued) {
+      latestItem.status = 'approved'
+      writeJsonlAtomic(file, latestItems)
+      const learnRes = learnFromApproval(latestItem, { rulesPath: learnedRulesFile, now })
+      notify('approved', latestItem, latestItems)
+      return {
+        ok: true,
+        idempotent: false,
+        delivered: false,
+        queued: true,
+        item: latestItem,
+        learnedRules: learnRes.learned || [],
+        pendingCount: countPending(latestItems),
+      }
     }
 
     if (delivered) {

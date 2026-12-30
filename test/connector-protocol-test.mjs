@@ -5,12 +5,15 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { getConnectorToken, resetConnectorToken } from '../lib/connector-auth.js'
+import { createConnectorDispatcher } from '../lib/connector-dispatcher.js'
 import {
   registerConnectorRoutes,
   getConnectorHealthSummary,
   clearConnectorHeartbeats,
 } from '../lib/routes/connector.js'
 import { replaceOutboxDb, closeAllStateDbs } from '../core/infra/state-db.js'
+import { createOutbox } from '../core/infra/outbox.js'
+import { processQqEvent } from '../core/brain/qq-decision.mjs'
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-conn-proto-'))
 const DB_PATH = path.join(TMP, 'feiyu-state.sqlite')
@@ -138,6 +141,92 @@ test('N21 connector protocol: inbound 幂等入库 + outbox 仅拉 approved + ac
   assert.equal(summary.online, 1)
   assert.equal(summary.platforms.wechat.healthy, true)
   assert.equal(summary.platforms.wechat.pid, 4321)
+})
+
+test('N21+P0 端到端闭环: inbound -> dispatcher 决策入 outbox(pending) -> approve(queued) -> outbox 拉取 -> ack(sent)', async () => {
+  const prevDataDir = process.env.FEIYU_DATA_DIR
+  const e2eDir = path.join(TMP, 'e2e')
+  const e2eDb = path.join(e2eDir, 'feiyu-state.sqlite')
+  fs.mkdirSync(e2eDir, { recursive: true })
+  process.env.FEIYU_DATA_DIR = e2eDir
+  try {
+    const outbox = createOutbox({
+      filePath: path.join(e2eDir, 'queue.jsonl'),
+      rejectionsPath: path.join(e2eDir, 'rejections.jsonl'),
+      deliver: async () => ({ ok: true, queued: true, delivered: false }),
+    })
+    const seenSse = []
+    const dispatcher = createConnectorDispatcher({
+      outbox,
+      readCfgFile: () => ({ platforms: { qq: true, douyin: true } }),
+      broadcast: (eventName, payload) => seenSse.push({ eventName, payload }),
+      qqProcessor: (ev, opts) => processQqEvent(ev, { ...opts, chatFn: async () => ({ content: '收到啦主人！' }) }),
+    })
+
+    const e2eRoutes = new Map()
+    let pendingDispatch = Promise.resolve()
+    registerConnectorRoutes((p, h) => e2eRoutes.set(p, h), {
+      dbPath: e2eDb,
+      onInbound: (ev) => { pendingDispatch = dispatcher.dispatch(ev) },
+    })
+
+    const callE2e = async (rawUrl, opts = {}) => {
+      const pathname = new URL(rawUrl, 'http://127.0.0.1').pathname
+      const res = makeRes()
+      await e2eRoutes.get(pathname)(makeReq({ url: rawUrl, token: TOKEN, ...opts }), res)
+      return { status: res.statusCode, json: JSON.parse(res.body) }
+    }
+
+    const inRes = await callE2e('/dsh-feiyu/api/connector/inbound', {
+      method: 'POST',
+      body: JSON.stringify({
+        platform: 'qq',
+        event_id: 'qq:p:e2e-1',
+        kind: 'private_message',
+        sender: '10001',
+        content: '在吗？',
+        ts: 1767000100000,
+        raw_ref: { message_type: 'private', user_id: '10001', self_id: '99999', message_id: 'e2e-1' },
+      }),
+    })
+    assert.equal(inRes.status, 200)
+    assert.equal(inRes.json.deduplicated, false)
+    await pendingDispatch
+    assert.equal(seenSse.length, 1)
+    assert.equal(seenSse[0].eventName, 'connector:inbound')
+
+    // 入站后草稿进入 pending，审稿前 Connector 绝不能拉取到
+    const pendingList = outbox.list({ status: 'pending', platform: 'qq' }).items
+    assert.equal(pendingList.length, 1)
+    assert.equal(pendingList[0].draftText, '收到啦主人！')
+    const beforeApprove = await callE2e('/dsh-feiyu/api/connector/outbox?platform=qq&limit=5', { method: 'GET' })
+    assert.equal(beforeApprove.json.items.length, 0)
+
+    // 审稿 approve 返回 queued:true，状态保持 approved 供 Connector 拉取
+    const appRes = await outbox.approve(pendingList[0].id)
+    assert.equal(appRes.ok, true)
+    assert.equal(appRes.queued, true)
+    assert.equal(appRes.delivered, false)
+    assert.equal(appRes.item.status, 'approved')
+
+    const claimed = await callE2e('/dsh-feiyu/api/connector/outbox?platform=qq&limit=5', { method: 'GET' })
+    assert.equal(claimed.json.items.length, 1)
+    assert.equal(claimed.json.items[0].id, pendingList[0].id)
+
+    const ackRes = await callE2e('/dsh-feiyu/api/connector/outbox/ack', {
+      method: 'POST',
+      body: JSON.stringify({ id: pendingList[0].id, ok: true, external_msg_id: 'qq-msg-777' }),
+    })
+    assert.equal(ackRes.status, 200)
+    assert.equal(ackRes.json.status, 'sent')
+    assert.equal(ackRes.json.external_msg_id, 'qq-msg-777')
+
+    const afterAck = await callE2e('/dsh-feiyu/api/connector/outbox?platform=qq&limit=5', { method: 'GET' })
+    assert.equal(afterAck.json.items.length, 0)
+  } finally {
+    if (prevDataDir === undefined) delete process.env.FEIYU_DATA_DIR
+    else process.env.FEIYU_DATA_DIR = prevDataDir
+  }
 })
 
 test.after(() => {

@@ -99,3 +99,28 @@ test('N22 channels: registerManifestChannel 复用开关驱动启停并注入 en
   assert.equal(rec2.action, 'stopped')
   assert.equal(rec2.running, false)
 })
+
+test('N22+P0 真实仓库 connectors/ 加载与宿主自定义通道并存', () => {
+  const real = loadConnectorManifests()
+  assert.equal(real.errors.length, 0, JSON.stringify(real.errors))
+  assert.deepEqual(real.manifests.map((m) => m.platform), ['douyin', 'qq', 'wechat'])
+
+  let customStartCalled = false
+  const reg = createChannelRegistry({
+    readCfg: () => ({ platforms: { qq: true, wechat: false, douyin: false } }),
+    writeCfg: () => {},
+    channels: {
+      qq: {
+        running: () => false,
+        start: () => { customStartCalled = true; return { ok: true } },
+        stop: () => ({ ok: true }),
+      },
+    },
+    connectorManifests: real.manifests,
+    log: () => {},
+  })
+  assert.deepEqual(reg.listManifests().map((m) => m.platform).sort(), ['douyin', 'qq', 'wechat'])
+  return reg.reconcile('qq', { force: true }).then(() => {
+    assert.equal(customStartCalled, true, '自定义宿主通道不得被 manifest 覆盖')
+  })
+})
