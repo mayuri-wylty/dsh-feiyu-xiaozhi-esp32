@@ -11,7 +11,7 @@ import {
   getConnectorHealthSummary,
   clearConnectorHeartbeats,
 } from '../lib/routes/connector.js'
-import { replaceOutboxDb, closeAllStateDbs } from '../core/infra/state-db.js'
+import { replaceOutboxDb, ackOutboxItem, closeAllStateDbs } from '../core/infra/state-db.js'
 import { createOutbox } from '../core/infra/outbox.js'
 import { processQqEvent } from '../core/brain/qq-decision.mjs'
 
@@ -78,6 +78,15 @@ test('N21 connector protocol: 无 Token / 错 Token / 非回环全部拒绝', as
     body: '{}',
   })
   assert.equal(rLan.status, 403)
+  // P2-1 Fail-Closed: socket.remoteAddress 缺失或为空时必须拒绝
+  const rNoRemote = await call('/dsh-feiyu/api/connector/heartbeat', {
+    method: 'POST',
+    host: '127.0.0.1:3080',
+    remoteAddress: '',
+    token: getConnectorToken(),
+    body: '{}',
+  })
+  assert.equal(rNoRemote.status, 403)
 })
 
 test('N21 connector protocol: inbound 幂等入库 + outbox 仅拉 approved + ack + heartbeat', async () => {
@@ -224,6 +233,99 @@ test('N21+P0 端到端闭环: inbound -> dispatcher 决策入 outbox(pending) ->
     const afterAck = await callE2e('/dsh-feiyu/api/connector/outbox?platform=qq&limit=5', { method: 'GET' })
     assert.equal(afterAck.json.items.length, 0)
   } finally {
+    if (prevDataDir === undefined) delete process.env.FEIYU_DATA_DIR
+    else process.env.FEIYU_DATA_DIR = prevDataDir
+  }
+})
+
+test('P0-1 + P2-2 + P2-3: 并发 ack 防 Lost Update、clear 保护 approved、异步 rejection 兜底、对象型 sender 归一化', async () => {
+  const prevDataDir = process.env.FEIYU_DATA_DIR
+  const raceDir = path.join(TMP, 'race')
+  const raceDb = path.join(raceDir, 'feiyu-state.sqlite')
+  fs.mkdirSync(raceDir, { recursive: true })
+  process.env.FEIYU_DATA_DIR = raceDir
+  try {
+    let releaseDeliver = null
+    const deliverStarted = new Promise((resolve) => {
+      // 稍后在 deliverFn 里 resolve
+      globalThis.__feiyuRaceStarted = resolve
+    })
+    const outbox = createOutbox({
+      filePath: path.join(raceDir, 'queue.jsonl'),
+      rejectionsPath: path.join(raceDir, 'rejections.jsonl'),
+      deliver: async () => {
+        globalThis.__feiyuRaceStarted?.()
+        await new Promise((resolve) => { releaseDeliver = resolve })
+        return { ok: true, queued: true, delivered: false }
+      },
+    })
+
+    const itemRace = outbox.enqueue({ platform: 'qq', targetId: 'qq:10001', draftText: '并发竞态消息' })
+    const itemKeep = outbox.enqueue({ platform: 'qq', targetId: 'qq:10002', draftText: '待派发保护消息' })
+    const itemRej = outbox.enqueue({ platform: 'qq', targetId: 'qq:10003', draftText: '可清理驳回消息' })
+    outbox.reject(itemRej.id, { reason: '测试驳回' })
+
+    // 在 itemRace.approve() await deliverFn 期间：
+    // 1) Connector 抢先完成了 itemRace 的 ack(sent)
+    // 2) 新消息入队 + batch('clear') 清理终态
+    const approvePromise = outbox.approve(itemRace.id)
+    await deliverStarted
+    const ackRes = ackOutboxItem(itemRace.id, { ok: true, external_msg_id: 'qq-race-999' }, { dbPath: raceDb })
+    assert.equal(ackRes.status, 'sent')
+    outbox.enqueue({ platform: 'qq', targetId: 'qq:10004', draftText: '窗口期新草稿' })
+
+    releaseDeliver()
+    const finalApprove = await approvePromise
+    assert.equal(finalApprove.ok, true)
+    assert.equal(finalApprove.item.status, 'sent', 'approve 返回 queued:true 时绝不得把已被 ack 的 sent 覆写回 approved')
+    assert.equal(finalApprove.item.external_msg_id, 'qq-race-999')
+    assert.equal(outbox.get(itemRace.id).status, 'sent')
+
+    // 将 itemKeep 置为 approved，然后 batch('clear') 必须同时保护 pending 和 approved
+    const keepOutbox = createOutbox({
+      filePath: path.join(raceDir, 'queue.jsonl'),
+      rejectionsPath: path.join(raceDir, 'rejections.jsonl'),
+      deliver: async () => ({ ok: true, queued: true, delivered: false }),
+    })
+    const keepApp = await keepOutbox.approve(itemKeep.id)
+    assert.equal(keepApp.item.status, 'approved')
+    const cleared = keepOutbox.batch({ action: 'clear' })
+    assert.equal(cleared.ok, true)
+    assert.equal(keepOutbox.get(itemKeep.id)?.status, 'approved', 'batch clear 绝不能误删 approved 待派发任务')
+    assert.equal(keepOutbox.get(itemRej.id), null, '已驳回终态应正常清理')
+
+    // P2-2: 异步 onInbound reject 不得导致路由崩溃或产生未处理拒绝
+    const rejRoutes = new Map()
+    registerConnectorRoutes((p, h) => rejRoutes.set(p, h), {
+      dbPath: raceDb,
+      onInbound: async () => { throw new Error('async boom') },
+    })
+    const rejRes = makeRes()
+    await rejRoutes.get('/dsh-feiyu/api/connector/inbound')(makeReq({
+      method: 'POST',
+      url: '/dsh-feiyu/api/connector/inbound',
+      token: TOKEN,
+      body: JSON.stringify({ platform: 'qq', event_id: 'qq:p:async-err', content: 'boom' }),
+    }), rejRes)
+    assert.equal(rejRes.statusCode, 200)
+    await new Promise((r) => setImmediate(r))
+
+    // P2-3: 对象型 sender 不产生 "[object Object]"
+    const seen = {}
+    const objDispatcher = createConnectorDispatcher({
+      outbox: keepOutbox,
+      readCfgFile: () => ({ platforms: { qq: true, douyin: true } }),
+      douyinDecider: async (arg) => { seen.ownerKey = arg.ownerKey; return { reply: '收到啦' } },
+      douyinEnqueuer: (arg) => { seen.targetLabel = arg.targetLabel; return { id: 'dy-1' } },
+      qqProcessor: async (ev) => { seen.qqSender = ev.sender; return { ok: true } },
+    })
+    await objDispatcher.dispatch({ platform: 'douyin', content: '你好', sender: { id: 'dy_42', name: '小明' }, raw_ref: { sec_uid: 'sec_1' } })
+    assert.equal(seen.ownerKey, 'dy_42')
+    assert.equal(seen.targetLabel, '小明')
+    await objDispatcher.dispatch({ platform: 'qq', content: 'hi', sender: { id: '10001', name: '小白' }, raw_ref: { user_id: '10001' } })
+    assert.equal(seen.qqSender, '10001')
+  } finally {
+    delete globalThis.__feiyuRaceStarted
     if (prevDataDir === undefined) delete process.env.FEIYU_DATA_DIR
     else process.env.FEIYU_DATA_DIR = prevDataDir
   }

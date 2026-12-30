@@ -1,9 +1,9 @@
 // 统一本机状态存储（Node >= 24 原生 node:sqlite · WAL + busy_timeout + ACID 事务）。
 //
 // 收编此前散落在 ~/.feiyu-ai/ 下的多份高频写状态文件：
-//   · schema_meta     : Schema 版本追踪（V5 目标 v2）
+//   · schema_meta     : Schema 版本追踪（V5 目标 v3）
 //   · kv_state        : mood / bond / taste_profile
-//   · outbox_items    : 外发审稿队列（含 external_msg_id / retry_count / last_error）
+//   · outbox_items    : 外发审稿队列（含 external_msg_id / retry_count / last_error / leased_until / next_retry_at）
 //   · forage_items    : 夜间觅食宝贝匣
 //   · journal_entries : dream / cowatch / fishbowl 手账卡片
 //   · brain_events    : 大脑统一事件流 / 记忆索引（含 event_id 唯一索引 / actor / session_id）
@@ -15,7 +15,15 @@ import { swallow } from './swallow.js'
 
 const DB_CACHE = new Map()
 const MIGRATED_KEYS = new Set()
-const SCHEMA_VERSION = 2
+const SCHEMA_VERSION = 3
+
+export function hasMigratedKey(key) {
+  return MIGRATED_KEYS.has(key)
+}
+
+export function markMigratedKey(key) {
+  MIGRATED_KEYS.add(key)
+}
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true })
@@ -51,6 +59,9 @@ function runMigrations(db) {
   ensureColumn(db, 'outbox_items', 'external_msg_id', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(db, 'outbox_items', 'retry_count', 'INTEGER NOT NULL DEFAULT 0')
   ensureColumn(db, 'outbox_items', 'last_error', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(db, 'outbox_items', 'leased_until', 'INTEGER NOT NULL DEFAULT 0')
+  ensureColumn(db, 'outbox_items', 'next_retry_at', 'INTEGER NOT NULL DEFAULT 0')
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_outbox_claim ON outbox_items(status, platform, leased_until, next_retry_at, created_at ASC);`)
 
   db.prepare('INSERT OR IGNORE INTO schema_meta (version, applied_at) VALUES (?, ?)').run(SCHEMA_VERSION, new Date().toISOString())
 }
@@ -164,7 +175,7 @@ function readLegacyJson(file) {
   }
 }
 
-function readLegacyJsonl(file) {
+export function readLegacyJsonl(file) {
   if (!file) return []
   try {
     if (!fs.existsSync(file)) return []
@@ -185,7 +196,7 @@ function readLegacyJsonl(file) {
   }
 }
 
-function parseJsonRows(rows, scope) {
+export function parseJsonRows(rows, scope) {
   const out = []
   for (const r of rows) {
     try { out.push(JSON.parse(r.payload)) } catch (e) { swallow(scope, e) }
@@ -226,96 +237,22 @@ export function writeKvState(key, value, { dbPath = null } = {}) {
   return value
 }
 
-/** 外发审稿队列（outbox_items）事务读写。 */
-export function listOutboxDb({ legacyFile = null, dbPath = null } = {}) {
-  const db = getStateDb(dbPath)
-  let rows = db.prepare('SELECT payload FROM outbox_items ORDER BY created_at ASC').all()
-  const migKey = `${resolveStateDbPath(dbPath)}::outbox`
-  if (!rows.length && legacyFile && !MIGRATED_KEYS.has(migKey)) {
-    MIGRATED_KEYS.add(migKey)
-    const legacy = readLegacyJsonl(legacyFile).filter((x) => x && x.id)
-    if (legacy.length) {
-      replaceOutboxDb(legacy, { dbPath })
-      rows = db.prepare('SELECT payload FROM outbox_items ORDER BY created_at ASC').all()
-    }
-  }
-  return parseJsonRows(rows, 'state-db:parse-outbox')
-}
-
-export function replaceOutboxDb(items, { dbPath = null } = {}) {
-  const db = getStateDb(dbPath)
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    db.exec('DELETE FROM outbox_items')
-    const ins = db.prepare(`
-      INSERT OR REPLACE INTO outbox_items (id, status, platform, created_at, updated_at, external_msg_id, retry_count, last_error, payload)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `)
-    for (const it of items) {
-      if (!it || !it.id) continue
-      const createdAt = parseEventTs({ ts: it.createdAt }, 0)
-      const updatedAt = parseEventTs({ ts: it.updatedAt }, createdAt)
-      const extMsgId = String(it.external_msg_id ?? it.externalMsgId ?? '')
-      const retryCount = Math.max(0, Number(it.retry_count ?? it.retryCount ?? 0) || 0)
-      const lastError = String(it.last_error ?? it.lastError ?? '')
-      ins.run(String(it.id), String(it.status || 'pending'), String(it.platform || ''), createdAt, updatedAt, extMsgId, retryCount, lastError, JSON.stringify(it))
-    }
-    db.exec('COMMIT')
-  } catch (e) {
-    try { db.exec('ROLLBACK') } catch (rbErr) { swallow('state-db:rollback-outbox', rbErr) }
-    throw e
-  }
-}
-
-/** 仅拉取已审批（status='approved'）的外发任务供 Connector 执行。 */
-export function claimApprovedOutbox(platform, limit = 5, { dbPath = null } = {}) {
-  const db = getStateDb(dbPath)
-  const lim = Math.max(1, Math.min(20, Math.trunc(Number(limit) || 5)))
-  const plat = String(platform || '').trim()
-  const rows = plat
-    ? db.prepare(`SELECT id, status, platform, external_msg_id, retry_count, last_error, payload FROM outbox_items WHERE status = 'approved' AND platform = ? ORDER BY created_at ASC LIMIT ?`).all(plat, lim)
-    : db.prepare(`SELECT id, status, platform, external_msg_id, retry_count, last_error, payload FROM outbox_items WHERE status = 'approved' ORDER BY created_at ASC LIMIT ?`).all(lim)
-  const out = []
-  for (const r of rows) {
-    let payload = {}
-    try { payload = JSON.parse(r.payload) || {} } catch (e) { swallow('state-db:claim-outbox-parse', e) }
-    out.push({
-      ...payload,
-      id: String(r.id),
-      status: String(r.status),
-      platform: String(r.platform),
-      external_msg_id: String(r.external_msg_id || ''),
-      retry_count: Number(r.retry_count || 0),
-      last_error: String(r.last_error || ''),
-    })
-  }
-  return out
-}
-
-/** Connector 回执更新：成功置 sent，失败递增 retry_count 并记录 last_error。 */
-export function ackOutboxItem(id, result = {}, { dbPath = null } = {}) {
-  const targetId = String(id || '').trim()
-  if (!targetId) return { ok: false, error: 'missing_id' }
-  const db = getStateDb(dbPath)
-  const row = db.prepare('SELECT status, external_msg_id, retry_count, last_error, payload FROM outbox_items WHERE id = ?').get(targetId)
-  if (!row) return { ok: false, error: 'not_found' }
-  let payload = {}
-  try { payload = JSON.parse(row.payload) || {} } catch (e) { swallow('state-db:ack-outbox-parse', e) }
-  const nowMs = Date.now()
-  if (result.ok) {
-    const extMsgId = String(result.external_msg_id ?? result.externalMsgId ?? row.external_msg_id ?? '')
-    const nextPayload = { ...payload, status: 'sent', sentAt: nowMs, updatedAt: nowMs, externalMsgId: extMsgId, lastError: '' }
-    db.prepare('UPDATE outbox_items SET status = ?, external_msg_id = ?, last_error = ?, updated_at = ?, payload = ? WHERE id = ?')
-      .run('sent', extMsgId, '', nowMs, JSON.stringify(nextPayload), targetId)
-    return { ok: true, id: targetId, status: 'sent', external_msg_id: extMsgId, retry_count: Number(row.retry_count || 0), last_error: '' }
-  }
-  const nextRetry = Number(row.retry_count || 0) + 1
-  const errMsg = String(result.error ?? 'send_failed').slice(0, 500)
-  const nextPayload = { ...payload, retryCount: nextRetry, lastError: errMsg, updatedAt: nowMs }
-  db.prepare('UPDATE outbox_items SET retry_count = ?, last_error = ?, updated_at = ?, payload = ? WHERE id = ?')
-    .run(nextRetry, errMsg, nowMs, JSON.stringify(nextPayload), targetId)
-  return { ok: true, id: targetId, status: String(row.status), external_msg_id: String(row.external_msg_id || ''), retry_count: nextRetry, last_error: errMsg }
-}
+/** 外发审稿队列原语已拆至 core/infra/state-db-outbox.js，此处统一 re-export 保持兼容。 */
+export {
+  DEFAULT_LEASE_MS,
+  DEFAULT_MAX_RETRIES,
+  DEFAULT_RETRY_BACKOFF_MS,
+  listOutboxDb,
+  replaceOutboxDb,
+  insertOutboxItemDb,
+  getOutboxItemDb,
+  updateOutboxItemDb,
+  expirePendingOutboxDb,
+  deleteOutboxItemsDb,
+  trimOutboxItemsDb,
+  claimApprovedOutbox,
+  ackOutboxItem,
+} from './state-db-outbox.js'
 
 /** 夜间觅食宝贝匣（forage_items）事务读写。 */
 export function listForageDb({ legacyFile = null, dbPath = null } = {}) {
@@ -393,7 +330,7 @@ export function appendJournalDb(kind, entry, { dbPath = null } = {}) {
   return entry
 }
 
-function parseEventTs(ev, fallback = Date.now()) {
+export function parseEventTs(ev, fallback = Date.now()) {
   const raw = ev?.ts ?? ev?.createdAt ?? ev?.at ?? ev?.time
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw
   if (typeof raw === 'string' && raw.trim()) {

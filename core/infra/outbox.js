@@ -1,12 +1,20 @@
-// Staging Outbox 外发审稿队列后端（M2 + V3 T10 改稿自学习闭环）：
+// Staging Outbox 外发审稿队列后端（M2 + V3 T10 改稿自学习闭环 + V5 单行原子写入）：
 // 统一收编至 node:sqlite 状态库（feiyu-state.sqlite，受 FEIYU_DATA_DIR 隔离，首次读取自动迁移历史 queue.jsonl），
-// 支持 ACID 事务写盘、TTL 自动过期、审批幂等投递、在线编辑覆写草稿、驳回负反馈记录、批量清理与改稿/驳回社交分寸自动提炼。
+// 全面采用单行原子 INSERT / CAS UPDATE，彻底消除全表 DELETE 覆写与 Connector ack 之间的丢失更新竞态。
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { dataPath } from '../lib/paths.mjs'
 import { learnFromApproval, learnFromRejection } from './outbox-learner.js'
-import { listOutboxDb, replaceOutboxDb } from './state-db.js'
+import {
+  listOutboxDb,
+  insertOutboxItemDb,
+  getOutboxItemDb,
+  updateOutboxItemDb,
+  expirePendingOutboxDb,
+  deleteOutboxItemsDb,
+  trimOutboxItemsDb,
+} from './state-db.js'
 
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000
 const MAX_ITEMS = 500
@@ -15,14 +23,6 @@ function dbPathFor(customFile) {
   const def = dataPath('outbox', 'queue.jsonl')
   if (!customFile || path.resolve(customFile) === path.resolve(def)) return null
   return path.join(path.dirname(path.resolve(customFile)), 'feiyu-state.sqlite')
-}
-
-function safeReadJsonl(file) {
-  return listOutboxDb({ legacyFile: file, dbPath: dbPathFor(file) })
-}
-
-function writeJsonlAtomic(file, items) {
-  replaceOutboxDb(items, { dbPath: dbPathFor(file) })
 }
 
 function appendJsonl(file, obj) {
@@ -43,19 +43,13 @@ export function createOutbox(opts = {}) {
   const deliverFn = typeof opts.deliver === 'function' ? opts.deliver : null
   const onUpdate = typeof opts.onUpdate === 'function' ? opts.onUpdate : () => {}
   const now = typeof opts.now === 'function' ? opts.now : Date.now
+  const resolvedDbPath = () => dbPathFor(file)
 
   function loadAndExpire() {
-    const items = safeReadJsonl(file)
-    const t = now()
-    let expiredChanged = false
-    for (const item of items) {
-      if (item.status === 'pending' && Number(item.expiresAt || 0) > 0 && t >= Number(item.expiresAt)) {
-        item.status = 'expired'
-        expiredChanged = true
-      }
-    }
-    if (expiredChanged) writeJsonlAtomic(file, items)
-    return items
+    const dbPath = resolvedDbPath()
+    const items = listOutboxDb({ legacyFile: file, dbPath })
+    const expiredCount = expirePendingOutboxDb(now(), { dbPath })
+    return expiredCount > 0 ? listOutboxDb({ dbPath }) : items
   }
 
   function countPending(items) {
@@ -66,9 +60,10 @@ export function createOutbox(opts = {}) {
 
   function notify(action, latest, items) {
     try {
+      const list = items ?? loadAndExpire()
       onUpdate({
         action,
-        pendingCount: countPending(items),
+        pendingCount: countPending(list),
         latest: latest ? { id: latest.id, platform: latest.platform, status: latest.status, targetLabel: latest.targetLabel } : null,
         at: now(),
       })
@@ -78,13 +73,15 @@ export function createOutbox(opts = {}) {
   function enqueue(input = {}) {
     const draftText = String(input.draftText ?? input.text ?? '').trim()
     if (!draftText) throw new Error('draftText 不能为空')
-    const items = loadAndExpire()
+    const dbPath = resolvedDbPath()
+    loadAndExpire()
     const t = now()
     const ttl = Number(input.ttlMs) > 0 ? Number(input.ttlMs) : defaultTtlMs
     const id = `obx_${t.toString(36)}_${crypto.randomBytes(3).toString('hex')}`
     const item = {
       id,
       createdAt: t,
+      updatedAt: t,
       platform: String(input.platform || 'qq').trim(),
       targetId: String(input.targetId || '').trim(),
       targetLabel: String(input.targetLabel || input.targetId || input.platform || '未知目标').trim(),
@@ -97,16 +94,19 @@ export function createOutbox(opts = {}) {
       rejectReason: '',
       sentAt: null,
     }
-    items.push(item)
-    const trimmed = items.length > MAX_ITEMS ? items.slice(-MAX_ITEMS) : items
-    writeJsonlAtomic(file, trimmed)
-    notify('enqueued', item, trimmed)
+    if (input.meta && typeof input.meta === 'object' && !Array.isArray(input.meta)) {
+      item.meta = input.meta
+    }
+    insertOutboxItemDb(item, { dbPath })
+    trimOutboxItemsDb(MAX_ITEMS, { dbPath })
+    const latestItems = listOutboxDb({ dbPath })
+    notify('enqueued', item, latestItems)
     return item
   }
 
   function list({ status = 'pending', platform = '', limit = 50 } = {}) {
     const items = loadAndExpire()
-    const pendingCount = countPending(items)
+    const pending = countPending(items)
     const st = String(status || 'pending').trim().toLowerCase()
     const plat = String(platform || '').trim().toLowerCase()
     const lim = Math.max(1, Math.min(200, Math.trunc(Number(limit) || 50)))
@@ -116,40 +116,66 @@ export function createOutbox(opts = {}) {
       return true
     })
     filtered.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-    return { items: filtered.slice(0, lim), total: filtered.length, pendingCount }
+    return { items: filtered.slice(0, lim), total: filtered.length, pendingCount: pending }
   }
 
   function get(id) {
-    const items = loadAndExpire()
-    return items.find((x) => x.id === String(id || '')) || null
+    const dbPath = resolvedDbPath()
+    loadAndExpire()
+    return getOutboxItemDb(String(id || ''), { dbPath })
   }
 
   async function approve(id, { editedText } = {}) {
     const targetId = String(id || '').trim()
     if (!targetId) return { ok: false, code: 'E_BAD_REQUEST', error: '缺少 outbox id' }
-    const items = loadAndExpire()
-    const item = items.find((x) => x.id === targetId)
-    if (!item) return { ok: false, code: 'E_NOT_FOUND', error: `未找到审稿条目：${targetId}` }
-    if (item.status === 'sent' || item.status === 'approved') {
-      return { ok: true, idempotent: true, delivered: item.status === 'sent', item, learnedRules: [], pendingCount: countPending(items) }
-    }
-    if (item.status !== 'pending') {
-      return { ok: false, code: 'E_OUTBOX_STATE', error: `当前状态为 ${item.status}，无法审批放行` }
+    const dbPath = resolvedDbPath()
+    listOutboxDb({ legacyFile: file, dbPath })
+    expirePendingOutboxDb(now(), { dbPath })
+
+    const trimmedEdit = typeof editedText === 'string' && editedText.trim()
+      ? editedText.trim().slice(0, 4000)
+      : null
+
+    const claimRes = updateOutboxItemDb(
+      targetId,
+      (cur) => ({
+        ...cur,
+        ...(trimmedEdit ? { editedText: trimmedEdit } : {}),
+        status: 'approved',
+        updatedAt: now(),
+      }),
+      { expectedStatuses: ['pending'], dbPath },
+    )
+    if (!claimRes.ok) {
+      if (claimRes.reason === 'not_found') {
+        return { ok: false, code: 'E_NOT_FOUND', error: `未找到审稿条目：${targetId}` }
+      }
+      const cur = claimRes.item
+      if (cur && (cur.status === 'sent' || cur.status === 'approved')) {
+        return {
+          ok: true,
+          idempotent: true,
+          delivered: cur.status === 'sent',
+          item: cur,
+          learnedRules: [],
+          pendingCount: countPending(listOutboxDb({ dbPath })),
+        }
+      }
+      return {
+        ok: false,
+        code: 'E_OUTBOX_STATE',
+        error: `当前状态为 ${cur?.status || 'unknown'}，无法审批放行`,
+      }
     }
 
-    if (typeof editedText === 'string' && editedText.trim()) {
-      item.editedText = editedText.trim().slice(0, 4000)
-    }
-    const finalText = item.editedText || item.draftText
-    item.status = 'approved'
-    writeJsonlAtomic(file, items)
-
+    const approvedItem = claimRes.item
+    const finalText = approvedItem.editedText || approvedItem.draftText
     let delivered = false
     let queued = false
     let deliverError = ''
     if (deliverFn) {
       try {
-        const res = await deliverFn({ ...item, finalText })
+        const res = await deliverFn({ ...approvedItem, finalText })
         if (res?.ok !== false && res?.queued === true) {
           queued = true
           delivered = false
@@ -165,21 +191,16 @@ export function createOutbox(opts = {}) {
       delivered = true
     }
 
-    const latestItems = loadAndExpire()
-    const latestItem = latestItems.find((x) => x.id === targetId) || item
-    if (typeof editedText === 'string' && editedText.trim()) {
-      latestItem.editedText = editedText.trim().slice(0, 4000)
-    }
-
     if (queued) {
-      latestItem.status = 'approved'
-      writeJsonlAtomic(file, latestItems)
+      // 严禁将状态覆写回 approved：若 deliverFn 期间 Connector 已 ack 成 sent/failed，必须原样保留。
+      const latestItem = getOutboxItemDb(targetId, { dbPath }) || approvedItem
       const learnRes = learnFromApproval(latestItem, { rulesPath: learnedRulesFile, now })
+      const latestItems = listOutboxDb({ dbPath })
       notify('approved', latestItem, latestItems)
       return {
         ok: true,
         idempotent: false,
-        delivered: false,
+        delivered: latestItem.status === 'sent',
         queued: true,
         item: latestItem,
         learnedRules: learnRes.learned || [],
@@ -188,10 +209,14 @@ export function createOutbox(opts = {}) {
     }
 
     if (delivered) {
-      latestItem.status = 'sent'
-      latestItem.sentAt = now()
-      writeJsonlAtomic(file, latestItems)
+      const sentRes = updateOutboxItemDb(
+        targetId,
+        (cur) => ({ ...cur, status: 'sent', sentAt: now(), updatedAt: now() }),
+        { expectedStatuses: ['approved'], dbPath },
+      )
+      const latestItem = sentRes.item || getOutboxItemDb(targetId, { dbPath }) || approvedItem
       const learnRes = learnFromApproval(latestItem, { rulesPath: learnedRulesFile, now })
+      const latestItems = listOutboxDb({ dbPath })
       notify('approved', latestItem, latestItems)
       return {
         ok: true,
@@ -202,26 +227,56 @@ export function createOutbox(opts = {}) {
         pendingCount: countPending(latestItems),
       }
     }
-    latestItem.status = 'pending'
-    writeJsonlAtomic(file, latestItems)
-    return { ok: false, code: 'E_DELIVER_FAILED', error: deliverError || '投递失败', delivered: false, item: latestItem, pendingCount: countPending(latestItems) }
+
+    // 仅在仍为 approved 时回退 pending，绝不覆盖已被 Connector ack 的 sent/failed 行。
+    const revertRes = updateOutboxItemDb(
+      targetId,
+      (cur) => ({ ...cur, status: 'pending', updatedAt: now() }),
+      { expectedStatuses: ['approved'], dbPath },
+    )
+    const latestItem = revertRes.item || getOutboxItemDb(targetId, { dbPath }) || approvedItem
+    return {
+      ok: false,
+      code: 'E_DELIVER_FAILED',
+      error: deliverError || '投递失败',
+      delivered: false,
+      item: latestItem,
+      pendingCount: countPending(listOutboxDb({ dbPath })),
+    }
   }
 
   function reject(id, { reason = '', tag = '' } = {}) {
     const targetId = String(id || '').trim()
     if (!targetId) return { ok: false, code: 'E_BAD_REQUEST', error: '缺少 outbox id' }
-    const items = loadAndExpire()
-    const item = items.find((x) => x.id === targetId)
-    if (!item) return { ok: false, code: 'E_NOT_FOUND', error: `未找到审稿条目：${targetId}` }
-    if (item.status === 'rejected') {
-      return { ok: true, idempotent: true, item, learnedRules: [], pendingCount: countPending(items) }
+    const dbPath = resolvedDbPath()
+    listOutboxDb({ legacyFile: file, dbPath })
+    expirePendingOutboxDb(now(), { dbPath })
+    const rejectReason = String(reason || tag || '').slice(0, 300)
+    const res = updateOutboxItemDb(
+      targetId,
+      (cur) => ({ ...cur, status: 'rejected', rejectReason, updatedAt: now() }),
+      { expectedStatuses: ['pending'], dbPath },
+    )
+    if (!res.ok) {
+      if (res.reason === 'not_found') {
+        return { ok: false, code: 'E_NOT_FOUND', error: `未找到审稿条目：${targetId}` }
+      }
+      if (res.item?.status === 'rejected') {
+        return {
+          ok: true,
+          idempotent: true,
+          item: res.item,
+          learnedRules: [],
+          pendingCount: countPending(listOutboxDb({ dbPath })),
+        }
+      }
+      return {
+        ok: false,
+        code: 'E_OUTBOX_STATE',
+        error: `当前状态为 ${res.item?.status || 'unknown'}，无法驳回`,
+      }
     }
-    if (item.status !== 'pending') {
-      return { ok: false, code: 'E_OUTBOX_STATE', error: `当前状态为 ${item.status}，无法驳回` }
-    }
-    item.status = 'rejected'
-    item.rejectReason = String(reason || tag || '').slice(0, 300)
-    writeJsonlAtomic(file, items)
+    const item = res.item
     appendJsonl(rejectionsFile, {
       id: item.id,
       at: now(),
@@ -233,13 +288,14 @@ export function createOutbox(opts = {}) {
       tag: String(tag || '').slice(0, 64),
     })
     const learnRes = learnFromRejection(item, { tag, reason: item.rejectReason, rulesPath: learnedRulesFile, now })
-    notify('rejected', item, items)
+    const latestItems = listOutboxDb({ dbPath })
+    notify('rejected', item, latestItems)
     return {
       ok: true,
       idempotent: false,
       item,
       learnedRules: learnRes.learned || [],
-      pendingCount: countPending(items),
+      pendingCount: countPending(latestItems),
     }
   }
 
@@ -248,43 +304,44 @@ export function createOutbox(opts = {}) {
     if (!['reject', 'expire', 'clear'].includes(act)) {
       return { ok: false, code: 'E_BAD_REQUEST', error: 'action 仅支持 reject / expire / clear' }
     }
+    const dbPath = resolvedDbPath()
     const items = loadAndExpire()
     const idSet = Array.isArray(ids) && ids.length ? new Set(ids.map(String)) : null
     const plat = String(platform || '').trim().toLowerCase()
-    const match = (x) => {
-      if (idSet && !idSet.has(x.id)) return false
-      if (plat && String(x.platform || '').toLowerCase() !== plat) return false
-      return true
-    }
-
     let affected = 0
-    let nextItems = items
+
     if (act === 'clear') {
-      nextItems = items.filter((x) => {
-        if (x.status === 'pending') return true
-        if (!match(x)) return true
-        affected++
-        return false
-      })
+      // 保护 pending 与 approved（正在等待 Connector 拉取的外发任务绝不能被误删）
+      affected = deleteOutboxItemsDb({ ids, platform, protectStatuses: ['pending', 'approved'], dbPath })
     } else {
       for (const x of items) {
-        if (x.status !== 'pending' || !match(x)) continue
-        x.status = act === 'reject' ? 'rejected' : 'expired'
+        if (x.status !== 'pending') continue
+        if (idSet && !idSet.has(x.id)) continue
+        if (plat && String(x.platform || '').toLowerCase() !== plat) continue
+        const rejectReason = act === 'reject' ? String(reason || '批量驳回').slice(0, 300) : x.rejectReason
+        const upd = updateOutboxItemDb(
+          x.id,
+          (cur) => ({
+            ...cur,
+            status: act === 'reject' ? 'rejected' : 'expired',
+            ...(act === 'reject' ? { rejectReason } : {}),
+            updatedAt: now(),
+          }),
+          { expectedStatuses: ['pending'], dbPath },
+        )
+        if (!upd.ok) continue
         if (act === 'reject') {
-          x.rejectReason = String(reason || '批量驳回').slice(0, 300)
           appendJsonl(rejectionsFile, {
-            id: x.id, at: now(), platform: x.platform, targetId: x.targetId,
-            draftText: x.draftText.slice(0, 300), reason: x.rejectReason,
+            id: upd.item.id, at: now(), platform: upd.item.platform, targetId: upd.item.targetId,
+            draftText: upd.item.draftText.slice(0, 300), reason: rejectReason,
           })
         }
         affected++
       }
     }
-    if (affected > 0) {
-      writeJsonlAtomic(file, nextItems)
-      notify(`batch:${act}`, null, nextItems)
-    }
-    return { ok: true, action: act, affected, pendingCount: countPending(nextItems) }
+    const latestItems = listOutboxDb({ dbPath })
+    if (affected > 0) notify(`batch:${act}`, null, latestItems)
+    return { ok: true, action: act, affected, pendingCount: countPending(latestItems) }
   }
 
   function pendingCount() {
