@@ -166,6 +166,10 @@ const TESTS = [
   // Post-V3 DAG Wave 4-8 清债套件（T40 吞错黑匣子 + T50 brain_events 扩表）
   'swallow-test.mjs',
   'state-db-brain-test.mjs',
+  // V5 架构治本测试套件（N20 SQLite v2 + N21 Connector 协议 + N22 Manifest 托管）
+  'state-db-v5-test.mjs',
+  'connector-protocol-test.mjs',
+  'connector-manifest-test.mjs',
 ]
 
 // T80 三档测试分层（fast < 15s 核心契约 / integration 跨模块与状态迁移 / hardware ESP32与重型媒体）
@@ -173,6 +177,9 @@ const FAST_SUITES = new Set([
   'client-stage.mjs',
   'swallow-test.mjs',
   'state-db-brain-test.mjs',
+  'state-db-v5-test.mjs',
+  'connector-protocol-test.mjs',
+  'connector-manifest-test.mjs',
   'v3-theme-and-llm-test.mjs',
   'v3-vision-and-stage-test.mjs',
   'v3-brain-and-outbox-test.mjs',

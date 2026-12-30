@@ -1,16 +1,12 @@
 // 统一本机状态存储（Node >= 24 原生 node:sqlite · WAL + busy_timeout + ACID 事务）。
 //
 // 收编此前散落在 ~/.feiyu-ai/ 下的多份高频写状态文件：
+//   · schema_meta     : Schema 版本追踪（V5 目标 v2）
 //   · kv_state        : mood / bond / taste_profile
-//   · outbox_items    : 外发审稿队列
+//   · outbox_items    : 外发审稿队列（含 external_msg_id / retry_count / last_error）
 //   · forage_items    : 夜间觅食宝贝匣
 //   · journal_entries : dream / cowatch / fishbowl 手账卡片
-//   · brain_events    : 大脑统一事件流 / 记忆索引（T50 扩表，承接 tools/brain/*.jsonl）
-//
-// 兼容策略：
-//   1) 受 FEIYU_DATA_DIR 隔离（按 dbPath 缓存连接，测试切目录互不污染）；
-//   2) 首次读取若表内无记录且存在历史 JSON/JSONL 文件，自动一次性透明迁移进 SQLite；
-//   3) 彻底消除 Windows NTFS 下 fs.renameSync 并发 EPERM/EBUSY 与非原子覆盖风险。
+//   · brain_events    : 大脑统一事件流 / 记忆索引（含 event_id 唯一索引 / actor / session_id）
 import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -19,9 +15,44 @@ import { swallow } from './swallow.js'
 
 const DB_CACHE = new Map()
 const MIGRATED_KEYS = new Set()
+const SCHEMA_VERSION = 2
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true })
+}
+
+function tableColumns(db, table) {
+  try {
+    return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((r) => String(r.name)))
+  } catch (e) {
+    swallow('state-db:table-info', e)
+    return new Set()
+  }
+}
+
+function ensureColumn(db, table, col, ddl) {
+  const cols = tableColumns(db, table)
+  if (cols.has(col)) return
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl};`)
+}
+
+function runMigrations(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_meta (
+      version INTEGER PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    );
+  `)
+  ensureColumn(db, 'brain_events', 'event_id', 'TEXT')
+  ensureColumn(db, 'brain_events', 'actor', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(db, 'brain_events', 'session_id', "TEXT NOT NULL DEFAULT ''")
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_brain_events_event_id ON brain_events(event_id) WHERE event_id IS NOT NULL;`)
+
+  ensureColumn(db, 'outbox_items', 'external_msg_id', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(db, 'outbox_items', 'retry_count', 'INTEGER NOT NULL DEFAULT 0')
+  ensureColumn(db, 'outbox_items', 'last_error', "TEXT NOT NULL DEFAULT ''")
+
+  db.prepare('INSERT OR IGNORE INTO schema_meta (version, applied_at) VALUES (?, ?)').run(SCHEMA_VERSION, new Date().toISOString())
 }
 
 function initSchema(db) {
@@ -73,12 +104,13 @@ function initSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_brain_events_stream_ts ON brain_events(stream, ts DESC);
     CREATE INDEX IF NOT EXISTS idx_brain_events_platform_ts ON brain_events(platform, ts DESC);
   `)
+  runMigrations(db)
 }
 
 /**
- * T50 冻结存储边界契约：
+ * 存储边界契约（V5 冻结）：
  * - sqlite: 跨进程共享状态、可修改队列、记忆索引与统一事件流；
- * - appendOnlyJsonl: 仅限跨语言单向管道（如 wechat_bot.py -> wechat-tail.mjs）与只追加审计归档。
+ * - appendOnlyJsonl: 仅限跨语言单向管道（wechat_tail_pipe 待 N40 移除）与只追加审计归档。
  */
 export const STORAGE_BOUNDARY_POLICY = Object.freeze({
   sqlite: Object.freeze(['kv_state', 'outbox_items', 'forage_items', 'journal_entries', 'brain_events']),
@@ -94,9 +126,8 @@ export function getStateDb(customDbPath) {
   const dbPath = resolveStateDbPath(customDbPath)
   const cached = DB_CACHE.get(dbPath)
   if (cached) {
-    // 测试可能删掉临时目录后重建，若文件已被删则重开连接
     if (fs.existsSync(dbPath)) return cached
-    try { cached.close() } catch {}
+    try { cached.close() } catch (e) { swallow('state-db:close-stale', e) }
     DB_CACHE.delete(dbPath)
   }
   ensureDir(path.dirname(dbPath))
@@ -106,9 +137,15 @@ export function getStateDb(customDbPath) {
   return db
 }
 
+export function getSchemaVersion(customDbPath) {
+  const db = getStateDb(customDbPath)
+  const row = db.prepare('SELECT MAX(version) AS v FROM schema_meta').get()
+  return Number(row?.v || 0)
+}
+
 export function closeAllStateDbs() {
   for (const [, db] of DB_CACHE) {
-    try { db.close() } catch {}
+    try { db.close() } catch (e) { swallow('state-db:close-all', e) }
   }
   DB_CACHE.clear()
   MIGRATED_KEYS.clear()
@@ -121,7 +158,8 @@ function readLegacyJson(file) {
     const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').trim()
     if (!raw) return null
     return JSON.parse(raw)
-  } catch {
+  } catch (e) {
+    swallow('state-db:read-legacy-json', e)
     return null
   }
 }
@@ -138,12 +176,21 @@ function readLegacyJsonl(file) {
       try {
         const obj = JSON.parse(s)
         if (obj && typeof obj === 'object') out.push(obj)
-      } catch {}
+      } catch (e) { swallow('state-db:read-legacy-jsonl-line', e) }
     }
     return out
-  } catch {
+  } catch (e) {
+    swallow('state-db:read-legacy-jsonl', e)
     return []
   }
+}
+
+function parseJsonRows(rows, scope) {
+  const out = []
+  for (const r of rows) {
+    try { out.push(JSON.parse(r.payload)) } catch (e) { swallow(scope, e) }
+  }
+  return out
 }
 
 /** 原子读写键值状态（mood / bond / taste_profile 等）。 */
@@ -151,10 +198,7 @@ export function readKvState(key, fallback = null, { legacyFile = null, dbPath = 
   try {
     const db = getStateDb(dbPath)
     const row = db.prepare('SELECT value FROM kv_state WHERE key = ?').get(String(key))
-    if (row && typeof row.value === 'string') {
-      return JSON.parse(row.value)
-    }
-    // 一次性透明迁移历史 JSON
+    if (row && typeof row.value === 'string') return JSON.parse(row.value)
     const migKey = `${resolveStateDbPath(dbPath)}::kv::${key}`
     if (legacyFile && !MIGRATED_KEYS.has(migKey)) {
       MIGRATED_KEYS.add(migKey)
@@ -165,7 +209,8 @@ export function readKvState(key, fallback = null, { legacyFile = null, dbPath = 
       }
     }
     return fallback
-  } catch {
+  } catch (e) {
+    swallow('state-db:read-kv', e)
     return readLegacyJson(legacyFile) ?? fallback
   }
 }
@@ -194,11 +239,7 @@ export function listOutboxDb({ legacyFile = null, dbPath = null } = {}) {
       rows = db.prepare('SELECT payload FROM outbox_items ORDER BY created_at ASC').all()
     }
   }
-  const out = []
-  for (const r of rows) {
-    try { out.push(JSON.parse(r.payload)) } catch {}
-  }
-  return out
+  return parseJsonRows(rows, 'state-db:parse-outbox')
 }
 
 export function replaceOutboxDb(items, { dbPath = null } = {}) {
@@ -207,20 +248,73 @@ export function replaceOutboxDb(items, { dbPath = null } = {}) {
   try {
     db.exec('DELETE FROM outbox_items')
     const ins = db.prepare(`
-      INSERT OR REPLACE INTO outbox_items (id, status, platform, created_at, updated_at, payload)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT OR REPLACE INTO outbox_items (id, status, platform, created_at, updated_at, external_msg_id, retry_count, last_error, payload)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `)
     for (const it of items) {
       if (!it || !it.id) continue
       const createdAt = parseEventTs({ ts: it.createdAt }, 0)
       const updatedAt = parseEventTs({ ts: it.updatedAt }, createdAt)
-      ins.run(String(it.id), String(it.status || 'pending'), String(it.platform || ''), createdAt, updatedAt, JSON.stringify(it))
+      const extMsgId = String(it.external_msg_id ?? it.externalMsgId ?? '')
+      const retryCount = Math.max(0, Number(it.retry_count ?? it.retryCount ?? 0) || 0)
+      const lastError = String(it.last_error ?? it.lastError ?? '')
+      ins.run(String(it.id), String(it.status || 'pending'), String(it.platform || ''), createdAt, updatedAt, extMsgId, retryCount, lastError, JSON.stringify(it))
     }
     db.exec('COMMIT')
   } catch (e) {
-    try { db.exec('ROLLBACK') } catch {}
+    try { db.exec('ROLLBACK') } catch (rbErr) { swallow('state-db:rollback-outbox', rbErr) }
     throw e
   }
+}
+
+/** 仅拉取已审批（status='approved'）的外发任务供 Connector 执行。 */
+export function claimApprovedOutbox(platform, limit = 5, { dbPath = null } = {}) {
+  const db = getStateDb(dbPath)
+  const lim = Math.max(1, Math.min(20, Math.trunc(Number(limit) || 5)))
+  const plat = String(platform || '').trim()
+  const rows = plat
+    ? db.prepare(`SELECT id, status, platform, external_msg_id, retry_count, last_error, payload FROM outbox_items WHERE status = 'approved' AND platform = ? ORDER BY created_at ASC LIMIT ?`).all(plat, lim)
+    : db.prepare(`SELECT id, status, platform, external_msg_id, retry_count, last_error, payload FROM outbox_items WHERE status = 'approved' ORDER BY created_at ASC LIMIT ?`).all(lim)
+  const out = []
+  for (const r of rows) {
+    let payload = {}
+    try { payload = JSON.parse(r.payload) || {} } catch (e) { swallow('state-db:claim-outbox-parse', e) }
+    out.push({
+      ...payload,
+      id: String(r.id),
+      status: String(r.status),
+      platform: String(r.platform),
+      external_msg_id: String(r.external_msg_id || ''),
+      retry_count: Number(r.retry_count || 0),
+      last_error: String(r.last_error || ''),
+    })
+  }
+  return out
+}
+
+/** Connector 回执更新：成功置 sent，失败递增 retry_count 并记录 last_error。 */
+export function ackOutboxItem(id, result = {}, { dbPath = null } = {}) {
+  const targetId = String(id || '').trim()
+  if (!targetId) return { ok: false, error: 'missing_id' }
+  const db = getStateDb(dbPath)
+  const row = db.prepare('SELECT status, external_msg_id, retry_count, last_error, payload FROM outbox_items WHERE id = ?').get(targetId)
+  if (!row) return { ok: false, error: 'not_found' }
+  let payload = {}
+  try { payload = JSON.parse(row.payload) || {} } catch (e) { swallow('state-db:ack-outbox-parse', e) }
+  const nowMs = Date.now()
+  if (result.ok) {
+    const extMsgId = String(result.external_msg_id ?? result.externalMsgId ?? row.external_msg_id ?? '')
+    const nextPayload = { ...payload, status: 'sent', sentAt: nowMs, updatedAt: nowMs, externalMsgId: extMsgId, lastError: '' }
+    db.prepare('UPDATE outbox_items SET status = ?, external_msg_id = ?, last_error = ?, updated_at = ?, payload = ? WHERE id = ?')
+      .run('sent', extMsgId, '', nowMs, JSON.stringify(nextPayload), targetId)
+    return { ok: true, id: targetId, status: 'sent', external_msg_id: extMsgId, retry_count: Number(row.retry_count || 0), last_error: '' }
+  }
+  const nextRetry = Number(row.retry_count || 0) + 1
+  const errMsg = String(result.error ?? 'send_failed').slice(0, 500)
+  const nextPayload = { ...payload, retryCount: nextRetry, lastError: errMsg, updatedAt: nowMs }
+  db.prepare('UPDATE outbox_items SET retry_count = ?, last_error = ?, updated_at = ?, payload = ? WHERE id = ?')
+    .run(nextRetry, errMsg, nowMs, JSON.stringify(nextPayload), targetId)
+  return { ok: true, id: targetId, status: String(row.status), external_msg_id: String(row.external_msg_id || ''), retry_count: nextRetry, last_error: errMsg }
 }
 
 /** 夜间觅食宝贝匣（forage_items）事务读写。 */
@@ -236,11 +330,7 @@ export function listForageDb({ legacyFile = null, dbPath = null } = {}) {
       rows = db.prepare('SELECT payload FROM forage_items ORDER BY created_at DESC').all()
     }
   }
-  const out = []
-  for (const r of rows) {
-    try { out.push(JSON.parse(r.payload)) } catch {}
-  }
-  return out
+  return parseJsonRows(rows, 'state-db:parse-forage')
 }
 
 export function replaceForageDb(items, { dbPath = null } = {}) {
@@ -248,10 +338,7 @@ export function replaceForageDb(items, { dbPath = null } = {}) {
   db.exec('BEGIN IMMEDIATE')
   try {
     db.exec('DELETE FROM forage_items')
-    const ins = db.prepare(`
-      INSERT OR REPLACE INTO forage_items (id, created_at, payload)
-      VALUES (?, ?, ?)
-    `)
+    const ins = db.prepare('INSERT OR REPLACE INTO forage_items (id, created_at, payload) VALUES (?, ?, ?)')
     for (const it of items) {
       if (!it || !it.id) continue
       const createdAt = parseEventTs({ ts: it.createdAt }, 0)
@@ -259,7 +346,7 @@ export function replaceForageDb(items, { dbPath = null } = {}) {
     }
     db.exec('COMMIT')
   } catch (e) {
-    try { db.exec('ROLLBACK') } catch {}
+    try { db.exec('ROLLBACK') } catch (rbErr) { swallow('state-db:rollback-forage', rbErr) }
     throw e
   }
 }
@@ -277,15 +364,11 @@ export function listJournalDb(kind, { legacyFile = null, dbPath = null, limit = 
     } else {
       db.exec('BEGIN IMMEDIATE')
       try {
-        const ins = db.prepare(`
-          INSERT OR REPLACE INTO journal_entries (id, kind, day, created_at, payload)
-          VALUES (?, ?, ?, ?, ?)
-        `)
+        const ins = db.prepare('INSERT OR REPLACE INTO journal_entries (id, kind, day, created_at, payload) VALUES (?, ?, ?, ?, ?)')
         legacy.forEach((it, idx) => {
           const id = String(it.id || `${k}-${idx}-${Date.now()}`)
           const day = String(it.day || (it.at ? String(it.at).slice(0, 10) : ''))
-          const ts = parseEventTs(it, idx)
-          ins.run(id, k, day, ts, JSON.stringify(it))
+          ins.run(id, k, day, parseEventTs(it, idx), JSON.stringify(it))
         })
         db.exec('COMMIT')
         MIGRATED_KEYS.add(migKey)
@@ -296,11 +379,7 @@ export function listJournalDb(kind, { legacyFile = null, dbPath = null, limit = 
       rows = db.prepare('SELECT payload FROM journal_entries WHERE kind = ? ORDER BY created_at DESC LIMIT ?').all(k, Math.max(1, Number(limit) || 120))
     }
   }
-  const out = []
-  for (const r of rows) {
-    try { out.push(JSON.parse(r.payload)) } catch {}
-  }
-  return out
+  return parseJsonRows(rows, 'state-db:parse-journal')
 }
 
 export function appendJournalDb(kind, entry, { dbPath = null } = {}) {
@@ -309,10 +388,8 @@ export function appendJournalDb(kind, entry, { dbPath = null } = {}) {
   const id = String(entry?.id || `${k}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
   const day = String(entry?.day || (entry?.at ? String(entry.at).slice(0, 10) : new Date().toLocaleDateString('sv-SE')))
   const ts = parseEventTs(entry, Date.now())
-  db.prepare(`
-    INSERT OR REPLACE INTO journal_entries (id, kind, day, created_at, payload)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(id, k, day, ts, JSON.stringify(entry))
+  db.prepare('INSERT OR REPLACE INTO journal_entries (id, kind, day, created_at, payload) VALUES (?, ?, ?, ?, ?)')
+    .run(id, k, day, ts, JSON.stringify(entry))
   return entry
 }
 
@@ -335,20 +412,34 @@ function extractBrainEventFields(ev, fallbackId) {
   return { id, platform, kind }
 }
 
-/** 统一大脑事件流（brain_events）幂等写入。 */
+/** 统一大脑事件流（brain_events）幂等写入（覆盖式）。 */
 export function appendBrainEventDb(stream, event, { dbPath = null } = {}) {
   const db = getStateDb(dbPath)
   const s = String(stream || 'events')
   const ts = parseEventTs(event, Date.now())
-  const { id, platform, kind } = extractBrainEventFields(
-    event,
-    `${s}-${ts}-${Math.random().toString(36).slice(2, 8)}`,
-  )
-  db.prepare(`
-    INSERT OR REPLACE INTO brain_events (id, stream, platform, kind, ts, payload)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(id, s, platform, kind, ts, JSON.stringify(event))
+  const { id, platform, kind } = extractBrainEventFields(event, `${s}-${ts}-${Math.random().toString(36).slice(2, 8)}`)
+  db.prepare('INSERT OR REPLACE INTO brain_events (id, stream, platform, kind, ts, payload) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(id, s, platform, kind, ts, JSON.stringify(event))
   return { ...event, id, ts }
+}
+
+/** 幂等入站事件写入（基于 event_id 唯一索引去重，供 Local Connector Protocol 使用）。 */
+export function insertBrainEventIdempotent(ev, { dbPath = null, stream = 'inbox' } = {}) {
+  const db = getStateDb(dbPath)
+  const s = String(stream || 'inbox')
+  const ts = parseEventTs(ev, Date.now())
+  const eventIdRaw = ev?.event_id ?? ev?.eventId ?? ev?.id ?? ev?.ev ?? null
+  const eventId = eventIdRaw !== null && String(eventIdRaw).trim() ? String(eventIdRaw).trim() : null
+  const { id, platform, kind } = extractBrainEventFields(ev, `${s}-${ts}-${Math.random().toString(36).slice(2, 8)}`)
+  const rowId = eventId || id
+  const actor = String(ev?.actor ?? ev?.sender?.id ?? ev?.sender?.name ?? ev?.sender ?? '')
+  const sessionId = String(ev?.session_id ?? ev?.sessionId ?? ev?.chatId ?? ev?.where?.chat ?? '')
+  const res = db.prepare(`
+    INSERT OR IGNORE INTO brain_events (id, stream, platform, kind, ts, event_id, actor, session_id, payload)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(rowId, s, platform, kind, ts, eventId, actor, sessionId, JSON.stringify({ ...ev, id: rowId, event_id: eventId, ts }))
+  const inserted = Number(res?.changes || 0) > 0
+  return { ok: true, deduplicated: !inserted, id: rowId, event_id: eventId, ts }
 }
 
 /** 读取大脑事件流（支持单次历史 JSONL 透明迁移、平台与时间游标过滤）。 */
@@ -364,10 +455,7 @@ export function listBrainEventsDb(stream = 'events', { legacyFile = null, dbPath
     } else {
       db.exec('BEGIN IMMEDIATE')
       try {
-        const ins = db.prepare(`
-          INSERT OR REPLACE INTO brain_events (id, stream, platform, kind, ts, payload)
-          VALUES (?, ?, ?, ?, ?, ?)
-        `)
+        const ins = db.prepare('INSERT OR REPLACE INTO brain_events (id, stream, platform, kind, ts, payload) VALUES (?, ?, ?, ?, ?, ?)')
         legacy.forEach((ev, idx) => {
           const ts = parseEventTs(ev, idx)
           const { id, platform: plat, kind } = extractBrainEventFields(ev, `${s}-legacy-${idx}-${ts}`)
@@ -386,11 +474,7 @@ export function listBrainEventsDb(stream = 'events', { legacyFile = null, dbPath
   const rows = platform
     ? db.prepare('SELECT payload FROM brain_events WHERE stream = ? AND platform = ? AND ts >= ? ORDER BY ts DESC LIMIT ?').all(s, String(platform), safeSince, safeLimit)
     : db.prepare('SELECT payload FROM brain_events WHERE stream = ? AND ts >= ? ORDER BY ts DESC LIMIT ?').all(s, safeSince, safeLimit)
-  const out = []
-  for (const r of rows) {
-    try { out.push(JSON.parse(r.payload)) } catch {}
-  }
-  return out
+  return parseJsonRows(rows, 'state-db:parse-brain-events')
 }
 
 export function countBrainEventsDb(stream = 'events', { dbPath = null } = {}) {
