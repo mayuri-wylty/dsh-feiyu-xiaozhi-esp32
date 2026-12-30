@@ -14,6 +14,7 @@ import {
 import { replaceOutboxDb, ackOutboxItem, closeAllStateDbs } from '../core/infra/state-db.js'
 import { createOutbox } from '../core/infra/outbox.js'
 import { processQqEvent } from '../core/brain/qq-decision.mjs'
+import { translateInbound, sendOutboxItem, connectorRequest } from '../connectors/qq/index.mjs'
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-conn-proto-'))
 const DB_PATH = path.join(TMP, 'feiyu-state.sqlite')
@@ -326,6 +327,131 @@ test('P0-1 + P2-2 + P2-3: 并发 ack 防 Lost Update、clear 保护 approved、�
     assert.equal(seen.qqSender, '10001')
   } finally {
     delete globalThis.__feiyuRaceStarted
+    if (prevDataDir === undefined) delete process.env.FEIYU_DATA_DIR
+    else process.env.FEIYU_DATA_DIR = prevDataDir
+  }
+})
+
+test('P1-3 + P1-4: QQ at_me/reply_id 入站透传、富媒体/气泡出站与 editedText 覆盖、403 自动重读 Token 文件', async () => {
+  const prevDataDir = process.env.FEIYU_DATA_DIR
+  const dir = path.join(TMP, 'qq-parity')
+  fs.mkdirSync(dir, { recursive: true })
+  process.env.FEIYU_DATA_DIR = dir
+  try {
+    // 1) 入站 OneBot 数组消息：正确提取 at_me / reply_id / marks
+    const inboundArr = translateInbound({
+      post_type: 'message',
+      message_type: 'group',
+      self_id: 99999,
+      user_id: 10001,
+      group_id: 555666,
+      message_id: 778899,
+      time: 1767000200,
+      message: [
+        { type: 'reply', data: { id: '445566' } },
+        { type: 'at', data: { qq: '99999' } },
+        { type: 'text', data: { text: ' 帮我看看这句' } },
+        { type: 'face', data: { id: 12 } },
+      ],
+    })
+    assert.equal(inboundArr.raw_ref.at_me, true)
+    assert.equal(inboundArr.raw_ref.reply_id, '445566')
+    assert.ok(inboundArr.raw_ref.marks.includes('【引用回复了一条消息】'))
+    assert.ok(inboundArr.raw_ref.marks.includes('【QQ表情】'))
+
+    // CQ 字符串消息兜底解析
+    const inboundCq = translateInbound({
+      post_type: 'message',
+      message_type: 'group',
+      self_id: 99999,
+      user_id: 10002,
+      group_id: 555666,
+      message_id: 778900,
+      message: '[CQ:reply,id=-1234][CQ:at,qq=99999] 在嘛',
+    })
+    assert.equal(inboundCq.raw_ref.at_me, true)
+    assert.equal(inboundCq.raw_ref.reply_id, '-1234')
+
+    // 2) processQqEvent -> outbox -> sendOutboxItem：未改稿按 voiceParts -> bubbles -> sticker 发送
+    const outbox = createOutbox({
+      filePath: path.join(dir, 'queue.jsonl'),
+      rejectionsPath: path.join(dir, 'rejections.jsonl'),
+      deliver: async () => ({ ok: true, queued: true, delivered: false }),
+    })
+    const res = await processQqEvent(inboundArr, {
+      outbox,
+      chatFn: async () => ({ content: '第一句在这儿！第二句也给你听～' }),
+    })
+    assert.equal(res.ok, true)
+    const stored = outbox.get(res.outboxId)
+    assert.ok(Array.isArray(stored.meta?.bubbles) && stored.meta.bubbles.length >= 1)
+
+    const richCalls = []
+    const richItem = {
+      id: 'rich-1',
+      targetId: 'qq-group:555666',
+      draftText: '总文案',
+      meta: {
+        voiceParts: ['C:\\tmp\\voice1.wav'],
+        bubbles: ['第一条气泡', '第二条气泡'],
+        sticker: 'C:\\tmp\\happy.png',
+      },
+    }
+    const richSend = await sendOutboxItem(richItem, {
+      bubbleDelayMs: 0,
+      callApi: async (action, payload) => {
+        richCalls.push({ action, payload })
+        return { ok: true, external_msg_id: String(richCalls.length) }
+      },
+    })
+    assert.equal(richSend.ok, true)
+    assert.equal(richSend.external_msg_id, '4')
+    assert.deepEqual(
+      richCalls.map((c) => `${c.action}:${c.payload.message[0].type}`),
+      ['send_group_msg:record', 'send_group_msg:text', 'send_group_msg:text', 'send_group_msg:image'],
+    )
+    assert.equal(richCalls[0].payload.message[0].data.file, 'file:///C:/tmp/voice1.wav')
+    assert.equal(richCalls[3].payload.message[0].data.file, 'file:///C:/tmp/happy.png')
+
+    // 3) 人工改稿 editedText 必须优先覆盖旧草稿 meta（不发旧 voiceParts / bubbles / sticker）
+    const editedCalls = []
+    const editedSend = await sendOutboxItem(
+      { ...richItem, editedText: '人工定稿内容' },
+      {
+        bubbleDelayMs: 0,
+        callApi: async (action, payload) => {
+          editedCalls.push({ action, payload })
+          return { ok: true, external_msg_id: 'ed-1' }
+        },
+      },
+    )
+    assert.equal(editedSend.ok, true)
+    assert.equal(editedCalls.length, 1)
+    assert.deepEqual(editedCalls[0].payload.message, [{ type: 'text', data: { text: '人工定稿内容' } }])
+
+    // 4) 403 Token 漂移自恢复：重读 FEIYU_CONNECTOR_TOKEN_FILE 后重试一次成功
+    const tokenFile = path.join(dir, '.connector-token')
+    fs.writeFileSync(tokenFile, 'new-host-token', 'utf8')
+    let curToken = 'stale-token'
+    const seenTokens = []
+    const recovery = await connectorRequest('GET', '/dsh-feiyu/api/connector/outbox?platform=qq', undefined, {
+      baseUrl: 'http://127.0.0.1:3080',
+      tokenFile,
+      getToken: () => curToken,
+      setToken: (t) => { curToken = t },
+      fetchFn: async (_url, init) => {
+        const t = init.headers['X-Feiyu-Connector-Token']
+        seenTokens.push(t)
+        if (t !== 'new-host-token') {
+          return { ok: false, status: 403, text: async () => JSON.stringify({ error: 'forbidden' }) }
+        }
+        return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, items: [] }) }
+      },
+    })
+    assert.equal(recovery.ok, true)
+    assert.deepEqual(seenTokens, ['stale-token', 'new-host-token'])
+    assert.equal(curToken, 'new-host-token')
+  } finally {
     if (prevDataDir === undefined) delete process.env.FEIYU_DATA_DIR
     else process.env.FEIYU_DATA_DIR = prevDataDir
   }

@@ -9,6 +9,7 @@ import {
   loadConnectorManifests,
   buildConnectorEnv,
 } from '../lib/connector-manifest.js'
+import { persistConnectorToken, resolveConnectorTokenFile } from '../lib/connector-auth.js'
 import { createChannelRegistry } from '../lib/channels.js'
 
 test('N22 connector-manifest: 解析有效 manifest、拦截非法与路径穿越', () => {
@@ -50,6 +51,7 @@ test('N22 connector-manifest: 解析有效 manifest、拦截非法与路径穿�
     })
     assert.equal(env.FEIYU_CONNECTOR_URL, 'http://127.0.0.1:3080')
     assert.equal(env.FEIYU_CONNECTOR_TOKEN, 'tok-xyz')
+    assert.equal(env.FEIYU_CONNECTOR_TOKEN_FILE, path.join(path.resolve('C:/tmp/feiyu-data'), '.connector-token'))
     assert.equal(env.FEIYU_DATA_DIR, 'C:/tmp/feiyu-data')
     assert.equal(env.FOO, 'bar')
   } finally {
@@ -123,4 +125,50 @@ test('N22+P0 真实仓库 connectors/ 加载与宿主自定义通道并存', () 
   return reg.reconcile('qq', { force: true }).then(() => {
     assert.equal(customStartCalled, true, '自定义宿主通道不得被 manifest 覆盖')
   })
+})
+
+test('P1-3 persistConnectorToken 落盘与 channels.dispose 清理 manifest 子进程', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feiyu-tok-dispose-'))
+  try {
+    const tokenFile = resolveConnectorTokenFile(dir)
+    const written = persistConnectorToken('fresh-secret-token-123', { dataDir: dir })
+    assert.equal(written, tokenFile)
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), 'fresh-secret-token-123')
+
+    let killed = 0
+    const fakeChild = {
+      pid: 4321,
+      exitCode: null,
+      signalCode: null,
+      on() {},
+      kill() { killed += 1; fakeChild.exitCode = 0 },
+    }
+    const reg = createChannelRegistry({
+      readCfg: () => ({ platforms: { qq: true } }),
+      writeCfg: () => {},
+      channels: {},
+      log: () => {},
+    })
+    reg.registerManifestChannel({
+      name: 'qq-connector',
+      platform: 'qq',
+      runtime: 'node',
+      entry: 'index.mjs',
+    }, {
+      dir: path.resolve('connectors/qq'),
+      connectorUrl: 'http://127.0.0.1:3080',
+      connectorToken: 'fresh-secret-token-123',
+      tokenFile,
+      dataDir: dir,
+      spawn: () => fakeChild,
+    })
+    const rec = await reg.reconcile('qq', { force: true })
+    assert.equal(rec.running, true)
+    const disp = await reg.dispose()
+    assert.equal(disp.ok, true)
+    assert.equal(disp.stopped, 1)
+    assert.equal(killed, 1)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

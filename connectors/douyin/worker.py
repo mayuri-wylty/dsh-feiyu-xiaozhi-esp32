@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -24,24 +25,44 @@ import rpa_actions
 
 
 class ConnectorClient:
-    def __init__(self, platform: str = "douyin", base_url: str = "", token: str = ""):
+    def __init__(self, platform: str = "douyin", base_url: str = "", token: str = "", token_file: str = ""):
         self.platform = platform
         self.base_url = (base_url or os.environ.get("FEIYU_CONNECTOR_URL") or "http://127.0.0.1:3080").rstrip("/")
         self.token = token or os.environ.get("FEIYU_CONNECTOR_TOKEN") or ""
+        data_dir = os.environ.get("FEIYU_DATA_DIR") or ""
+        default_tf = os.path.join(data_dir, ".connector-token") if data_dir else ""
+        self.token_file = token_file or os.environ.get("FEIYU_CONNECTOR_TOKEN_FILE") or default_tf
+
+    def _reload_token(self) -> bool:
+        if not self.token_file or not os.path.exists(self.token_file):
+            return False
+        try:
+            fresh = Path(self.token_file).read_text(encoding="utf-8").strip()
+        except OSError:
+            return False
+        if fresh and fresh != self.token:
+            self.token = fresh
+            return True
+        return False
 
     def enabled(self) -> bool:
         return bool(self.token)
 
-    def _req(self, method: str, path: str, payload=None, timeout: float = 10.0):
+    def _req(self, method: str, path: str, payload=None, timeout: float = 10.0, _retried: bool = False):
         headers = {"X-Feiyu-Connector-Token": self.token}
         data = None
         if payload is not None:
             data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             headers["Content-Type"] = "application/json; charset=utf-8"
         req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=headers, method=method)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            return json.loads(raw) if raw else {}
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as exc:
+            if exc.code == 403 and not _retried and self._reload_token():
+                return self._req(method, path, payload=payload, timeout=timeout, _retried=True)
+            raise
 
     def post_inbound(self, event: dict):
         if not self.enabled():

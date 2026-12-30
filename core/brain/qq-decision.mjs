@@ -215,8 +215,8 @@ export async function decideQqReply({
   return { skip: false, text: plain, restText, bubbles, voiceParts, emotion, emotionProfile: profile, sticker }
 }
 
-/** 消费 brain_events 入站 QQ 事件，决策后写入 outbox_items 队列。 */
-export async function processQqEvent(event, { outbox = createOutbox(), chatFn } = {}) {
+/** 消费 brain_events 入站 QQ 事件，决策后写入 outbox_items 队列（保留富媒体与分条元数据）。 */
+export async function processQqEvent(event, { outbox = createOutbox(), chatFn, wantVoice = false } = {}) {
   const rawRef = event?.raw_ref || {}
   const isGroup = event?.kind === 'group_message' || Boolean(rawRef.group_id)
   const targetId = isGroup ? `qq-group:${rawRef.group_id}` : `qq:${rawRef.user_id || event?.sender || ''}`
@@ -224,8 +224,10 @@ export async function processQqEvent(event, { outbox = createOutbox(), chatFn } 
     chatId: targetId,
     userId: String(event?.sender || rawRef.user_id || ''),
     userText: String(event?.content || ''),
+    replyId: String(rawRef.reply_id || ''),
     isGroup,
     atMe: Boolean(rawRef.at_me),
+    wantVoice: Boolean(wantVoice),
     chatFn,
   })
   if (decided.skip) return { ok: true, skipped: true, reason: decided.reason }
@@ -235,6 +237,12 @@ export async function processQqEvent(event, { outbox = createOutbox(), chatFn } 
     targetLabel: isGroup ? `QQ群 ${rawRef.group_id}` : `QQ ${rawRef.user_id || event?.sender || ''}`,
     triggerSummary: String(event?.content || '').slice(0, 120),
     draftText: decided.text,
+    meta: {
+      bubbles: Array.isArray(decided.bubbles) ? decided.bubbles : [],
+      voiceParts: Array.isArray(decided.voiceParts) ? decided.voiceParts : [],
+      sticker: decided.sticker || null,
+      emotion: decided.emotion || null,
+    },
   })
   return { ok: true, skipped: false, outboxId: item.id, decision: decided }
 }
