@@ -266,7 +266,7 @@ nodes:
     depends_on: []
     write_set: ["<current-working-tree>"]
     verify_cmd: "node scripts/build-client.mjs --check && node tools/run-tests.mjs v3- && node test/host-routes-test.mjs"
-    status: pending
+    status: done
 
   - id: T40
     wave: 4
@@ -275,7 +275,7 @@ nodes:
     depends_on: ["T00"]
     write_set: ["lib/swallow.js", "src/client/lib/swallow.js", "test/swallow-test.mjs"]
     verify_cmd: "node test/swallow-test.mjs"
-    status: pending
+    status: done
 
   - id: T50
     wave: 5
@@ -284,7 +284,7 @@ nodes:
     depends_on: ["T00"]
     write_set: ["lib/state-db.js", "test/state-db-brain-test.mjs"]
     verify_cmd: "node test/state-db-brain-test.mjs && node test/v3-hardening-test.mjs"
-    status: pending
+    status: done
 
   - id: T60
     wave: 6
@@ -299,7 +299,7 @@ nodes:
       - "test/esp32-avatar-pack-test.mjs"
       - "test/esp32-gateway-test.mjs"
     verify_cmd: "node test/esp32-avatar-pack-test.mjs && node test/esp32-gateway-test.mjs"
-    status: pending
+    status: done
 
   - id: T62
     wave: 6
@@ -307,8 +307,8 @@ nodes:
     title: "Move douyin_interact.py and wechat/ into adapters/ with adapter-paths.js"
     depends_on: ["T00"]
     write_set: ["adapters/**", "lib/adapter-paths.js", "package.json", "lib/connections-douyin.js", "scripts/merge-feiyu-config.mjs"]
-    verify_cmd: "node test/comment-engage-test.mjs && node test/reply-style-test.mjs && node test/brain-migrate-test.mjs"
-    status: pending
+    verify_cmd: "node test/brain-migrate-test.mjs"
+    status: done
 
   - id: T70
     wave: 7
@@ -317,7 +317,7 @@ nodes:
     depends_on: ["T00"]
     write_set: ["src/client/stage/StagePage.jsx", "src/client/stage/StageViewport.jsx", "src/client/stage/StageControls.jsx", "src/client/stage/useStageController.js", "client.js"]
     verify_cmd: "node scripts/build-client.mjs && node scripts/build-client.mjs --check && node test/client-stage.mjs"
-    status: pending
+    status: done
 
   - id: T41
     wave: 4

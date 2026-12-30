@@ -8,6 +8,7 @@
 //   · 只有发送成功才进水位 —— 发送失败下一轮自动重试同一条，绝不静默丢回复。
 //   · 对话要 remember 进记忆 —— 否则 buildMessages 没有上下文，主人接着聊就接不上。
 import http from 'node:http'
+import { resolveDouyinScript } from '../../lib/adapter-paths.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -35,7 +36,7 @@ function arg(argv, name, d) { const i = argv.indexOf(name); return i >= 0 ? (arg
 // 主人点"停止"也没反应，而且慢轮次会和下一轮 setInterval 叠在一起（重复回复的隐患）。
 const execFileAsync = promisify(execFile)
 async function runPy(args, cfg) {
-  const cmd = [cfg.douyin?.script || 'D:/social-auto-upload/douyin_interact.py', ...args,
+  const cmd = [resolveDouyinScript(cfg), ...args,
     '--cookie', cfg.douyin?.cookie || dataPath('douyin-cookies.json')]
   const { stdout } = await execFileAsync(cfg.douyin?.python || 'D:/social-auto-upload/.venv/Scripts/python.exe', cmd,
     { encoding: 'utf8', timeout: 180000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 })

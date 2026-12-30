@@ -5,6 +5,7 @@
 //
 //   node feiyu.mjs watch [--duration 10] [--max 3] [--dry]
 import { execFileSync } from 'node:child_process'
+import { resolveDouyinScript } from '../../lib/adapter-paths.js'
 import os from 'node:os'
 import path from 'node:path'
 import { config } from '../lib/config.mjs'
@@ -22,7 +23,7 @@ function arg(argv, name, d) { const i = argv.indexOf(name); return i >= 0 ? (arg
 function has(argv, name) { return argv.includes(name) }
 
 function pyPath(cfg) { return cfg.douyin?.python || 'D:/social-auto-upload/.venv/Scripts/python.exe' }
-function scriptPath(cfg) { return cfg.douyin?.script || 'D:/social-auto-upload/douyin_interact.py' }
+function scriptPath(cfg) { return resolveDouyinScript(cfg) }
 function cookiePath(cfg) { return cfg.douyin?.cookie || dataPath('douyin-cookies.json') }
 
 function runPy(argv, cfg) {

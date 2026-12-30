@@ -39,11 +39,11 @@ if (fs.existsSync(cfgPath)) {
 const next = merge(cur, {
   douyin: {
     python: fwd(path.join(repo, 'deps', 'douyin', '.venv', 'Scripts', 'python.exe')),
-    script: fwd(path.join(repo, 'douyin_interact.py')),
+    script: fwd(path.join(repo, 'adapters', 'douyin', 'douyin_interact.py')),
   },
   wechat: {
     python: fwd(path.join(repo, 'deps', 'wechat', '.venv', 'Scripts', 'python.exe')),
-    script: fwd(path.join(repo, 'wechat', 'wechat_bot.py')),
+    script: fwd(path.join(repo, 'adapters', 'wechat', 'wechat_bot.py')),
   },
   qq: {
     napcat_launcher: launcher,

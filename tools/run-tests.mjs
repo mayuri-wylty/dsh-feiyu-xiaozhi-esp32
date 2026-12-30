@@ -163,6 +163,9 @@ const TESTS = [
   'v3-first-principles-loop-test.mjs',
   // 架构清淤与底座加固验收套件（client.js 立绘剥离 + 零 spawnSync + node:sqlite 收编）
   'v3-hardening-test.mjs',
+  // Post-V3 DAG Wave 4-8 清债套件（T40 吞错黑匣子 + T50 brain_events 扩表）
+  'swallow-test.mjs',
+  'state-db-brain-test.mjs',
 ]
 
 const filter = process.argv[2] || ''

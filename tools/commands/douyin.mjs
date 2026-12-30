@@ -10,6 +10,7 @@
 //
 // 风控铁律：评论默认 DRY（只打印不真发），interact 全程 DRY；确认选题准了再手动 --go。
 import { execFileSync } from 'node:child_process'
+import { resolveDouyinScript } from '../../lib/adapter-paths.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -30,7 +31,7 @@ function pyPath(cfg) {
   return cfg.douyin?.python || 'D:/social-auto-upload/.venv/Scripts/python.exe'
 }
 function scriptPath(cfg) {
-  return cfg.douyin?.script || 'D:/social-auto-upload/douyin_interact.py'
+  return resolveDouyinScript(cfg)
 }
 function cookiePath(cfg) {
   return cfg.douyin?.cookie || dataPath('douyin-cookies.json')
