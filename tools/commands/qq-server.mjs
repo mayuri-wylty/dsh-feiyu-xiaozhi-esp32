@@ -32,7 +32,7 @@ import { generateStickerImage } from '../lib/imggen.mjs'
 import { availableTags } from '../lib/stickers.mjs'
 import * as brain from '../brain/index.mjs'
 import { platformOn } from '../lib/platforms.mjs'
-import { execFile, spawnSync, spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 /** 项目根（起子进程时用来定位 tools/feiyu.mjs，不能依赖 cwd）。 */
@@ -827,28 +827,7 @@ export async function run(argv = []) {
   const STARTED_AT = Date.now()
   const dayKeyNow = () => new Date().toLocaleDateString('sv-SE')
 
-  /**
-   * 跑一条自己的 CLI（= 她"自己动手"，10-27）。
-   * 用宿主同一个 node（process.execPath），不用 shell，超时可控；
-   * 失败只返回空串并记一行日志 —— 绝不让"没做成"变成谎话。
-   */
-  function runCli(args = [], timeoutMs = 180000) {
-    try {
-      const feiyu = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\//, '')), '..', 'feiyu.mjs')
-      const r = spawnSync(process.execPath, [feiyu, ...args], {
-        encoding: 'utf8', timeout: timeoutMs, windowsHide: true,
-        env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
-      })
-      const out = String(r.stdout || '')
-      if (r.status !== 0) {
-        log(`[qq] 自跑 ${args[0]} 退出码 ${r.status}：${String(r.stderr || out).slice(0, 120)}`)
-      }
-      return out
-    } catch (e) { logErr('[qq] 自跑失败：' + (e?.message ?? e)); return '' }
-  }
-
-  /** 异步版自跑：看番可能连着跑好几分钟，用 spawnSync 会把事件循环钉住 ——
-   *  那段时间她连主人发的消息都回不了。所以看番一律走这条。 */
+  /** 异步版自跑（T52 已清除死代码 runCli/spawnSync）：看番可能连着跑好几分钟，一律走异步 execFile 不阻塞事件循环。 */
   async function runCliAsync(args = [], timeoutMs = 900000) {
     try {
       const feiyu = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\//, '')), '..', 'feiyu.mjs')
