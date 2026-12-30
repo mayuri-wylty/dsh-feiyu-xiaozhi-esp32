@@ -197,7 +197,7 @@ await ok('人格层真的会注入"你能自己动手"（含 selfup 权限）', 
 
 // ⑦ 记忆卫生：日志钩子读"今天最新"而不是"文件最底部"
 await ok('qq-server 的网志钩子取的是当天段落最上面几条', () => {
-  const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'tools', 'commands', 'qq-server.mjs'), 'utf8')
+  const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'core', 'brain', 'qq-decision.mjs'), 'utf8')
   assert.ok(/function todayWebLines/.test(src), '缺 todayWebLines')
   assert.ok(/## \$\{today\}/.test(src), '要按 ## 日期 找当天段落')
   assert.ok(!/web-log\.md'[\s\S]{0,80}slice\(-3\)/.test(src), '不能再 slice(-3) 取文件末尾')
@@ -256,8 +256,8 @@ await ok('提示词里要有"这是在接上面那条"的引用块，且不许�
 })
 
 await ok('qq-server 真的把 quoteLine 送进提示词，并且写进记忆', () => {
-  const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'tools', 'commands', 'qq-server.mjs'), 'utf8')
-  assert.ok(/resolveQuote\(parsed\.replyId/.test(src), '入口要拿 replyId 去解析')
+  const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'core', 'brain', 'qq-decision.mjs'), 'utf8')
+  assert.ok(/resolveQuote\(parsed\?\.replyId|replyId \? resolveQuote\(replyId\)/.test(src), '入口要拿 replyId 去解析')
   assert.ok(/quote: quoteLine/.test(src), 'buildMessages 要收到 quote')
   assert.ok(/memory\.remember\('qq', chatId, userId, 'user', memText/.test(src), '记忆里要带引用上下文')
   assert.ok(/warmQuoteIndex/.test(src), '老消息要靠预热历史才取得到原文')

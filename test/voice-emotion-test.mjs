@@ -166,7 +166,7 @@ await okAsync('只给一段时不拼接（直接复制）', async () => {
 
 console.log('打分器（L0）')
 ok('评分器脚本存在且用的是 pyin + 起伏/音域公式', () => {
-  const py = fs.readFileSync(new URL('../tools/lib/prosody.py', import.meta.url), 'utf8')
+  const py = fs.readFileSync(new URL('../core/lib/prosody.py', import.meta.url), 'utf8')
   assert.match(py, /librosa\.pyin/)
   assert.doesNotMatch(py, /librosa\.yin\(/)          // yin 会把噪声估成倍频，起伏虚高
   assert.match(py, /rng \* 0\.5 \+ sd \* 1\.2/)
@@ -220,7 +220,7 @@ ok('tts.mjs：默认 cut0、候选循环、一句话一个音色', () => {
   assert.match(src, /scoreWavs/)
 })
 ok('qq-server：情绪标签先剥掉再发、语音按情绪合成、剩余文字补发', () => {
-  const src = read('tools/commands/qq-server.mjs')
+  const src = read('core/brain/qq-decision.mjs')
   assert.match(src, /parseEmotionTag\(out\)/)
   assert.match(src, /synth\(line, undefined, \{ emotion \}\)/)
   assert.match(src, /splitVoiceParts\(plain/)

@@ -73,7 +73,7 @@ ok('不存在的会话不串数据', gotOther.length === 0, String(gotOther.leng
 // ⑤ 源码守卫：推送必须带 kind，recent 必须有过滤
 const memSrc = fs.readFileSync(path.join(REPO, 'core', 'lib', 'memory.mjs'), 'utf8')
 const notifySrc = fs.readFileSync(path.join(REPO, 'core', 'lib', 'notify.mjs'), 'utf8')
-const qqSrc = fs.readFileSync(path.join(REPO, 'tools', 'commands', 'qq-server.mjs'), 'utf8')
+const qqSrc = fs.readFileSync(path.join(REPO, 'core', 'brain', 'qq-decision.mjs'), 'utf8')
 ok('notify 推送带 kind:push', /kind:\s*'push'/.test(notifySrc))
 ok('主动搭话推送带 kind:push', qqSrc.includes("{ kind: 'push' }"))
 ok('recent 过滤 push', memSrc.includes("r.kind !== 'push'"))

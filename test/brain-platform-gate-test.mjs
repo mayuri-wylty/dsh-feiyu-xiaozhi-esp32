@@ -143,7 +143,7 @@ ok('record.write：key=null（tools）一律放行', r3.ok === true, JSON.string
 const e4 = event.emit({ proc: 'gate-self', platform: 'self', chatId: 'self:1', userId: 'self', role: 'event', text: '自省事件放行' })
 ok('event.emit：key=null（self）一律放行', e4.ok === true, JSON.stringify({ ok: e4.ok, reason: e4.reason }))
 
-/* ⑤ 微信平台关着：tail.poll 跳过本轮，游标与状态文件都不动 -------------------- */
+/* ⑤⑥ V5 N40：wechat-tail 已迁移至 Local Connector Protocol，保持 no-op 且零写盘 ---- */
 writeConfig({ bilibili: true, qq: true, wechat: false, douyin: true, esp32: true })
 const wxid = 'wxid_GATE'
 const wxDir = path.join(tmp, 'wechat', wxid)
@@ -159,22 +159,20 @@ const brainBeforeTail = snap(brainDir)
 ok('前置：tail 游标还不存在', !fs.existsSync(cursorFile))
 
 const pOff = tail.poll({ now: Date.now() })
-ok('poll：微信平台关着 → skipped=platform-off',
-  pOff.skipped === true && pOff.reason === 'platform-off', JSON.stringify(pOff))
+ok('poll：微信平台关着 → skipped=migrated-to-connector-protocol',
+  pOff.skipped === true && pOff.reason === 'migrated-to-connector-protocol', JSON.stringify(pOff))
 ok('poll：关着时游标不创建（不推进）', !fs.existsSync(cursorFile))
 ok('poll：关着时 brain 目录一字未动', snap(brainDir) === brainBeforeTail)
 ok('poll：关着时一条事件都没发', pOff.emitted === 0)
 
 const aOff = tail.autoStart({})
-ok('autoStart：微信平台关着 → 不启动', aOff.started === false && aOff.reason === 'platform-off', JSON.stringify(aOff))
+ok('autoStart：已迁移为 Connector 协议 → 不启动文件轮询', aOff.started === false && aOff.reason === 'migrated-to-connector-protocol', JSON.stringify(aOff))
 ok('autoStart：没有留下定时器', tail.autoStatus().running === false)
 
-/* ⑥ 微信平台打开：同一份假联系人文件照常进 inbox、游标前进 ------------------ */
 writeConfig({ bilibili: true, qq: true, wechat: true, douyin: true, esp32: true })
 const pOn = tail.poll({ now: Date.now() })
-ok('poll：平台打开 → 照常发事件', pOn.skipped === false && pOn.emitted === 1, JSON.stringify(pOn))
-ok('poll：平台打开 → 游标推进到行尾',
-  fs.existsSync(cursorFile) && Number(JSON.parse(fs.readFileSync(cursorFile, 'utf8')).offset) > 0)
+ok('poll：平台打开时文件轮询仍保持退役 no-op', pOn.skipped === true && pOn.reason === 'migrated-to-connector-protocol' && pOn.emitted === 0, JSON.stringify(pOn))
+ok('poll：不再创建或推进 .tail-* 游标文件', !fs.existsSync(cursorFile))
 
 closeAllStateDbs()
 fs.rmSync(tmp, { recursive: true, force: true })

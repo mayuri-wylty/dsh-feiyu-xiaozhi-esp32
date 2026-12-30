@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { config } from '../../core/lib/config.mjs'
 import { platformOn } from '../../core/lib/platforms.mjs'
+import { startBriefRefresher } from '../../core/lib/ledger.mjs'
 import { getConnectorToken } from '../../lib/connector-auth.js'
 
 export { splitBubbles, parseMessage } from '../../core/brain/qq-decision.mjs'
@@ -20,6 +21,7 @@ export async function run(argv = []) {
     console.error('✗ QQ 平台开关关着（feiyu.config.json → platforms.qq = false）')
     process.exit(3)
   }
+  if (cfg.ledger?.enabled !== false) startBriefRefresher(10, (m) => console.log('[feiyu] ' + m))
   const qqCfg = cfg.qq ?? {}
   const port = String(Number(argv[0]) || Number(qqCfg.port) || 8080)
   const env = {

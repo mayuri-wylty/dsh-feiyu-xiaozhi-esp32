@@ -128,7 +128,7 @@ const fires = () => readJsonl(paths.alarmFiresPath())
 
 // ⑦ nodeBin：不回退 process.execPath（Electron 跑不了脚本）；子进程必须有 error 监听
 {
-  const src = fs.readFileSync(new URL('../tools/brain/runner.mjs', import.meta.url), 'utf8')
+  const src = fs.readFileSync(new URL('../core/brain/runner.mjs', import.meta.url), 'utf8')
   ok('runner 的 nodeBin 不回退 process.execPath', !/opts\.nodeBin\s*\|\|\s*process\.execPath/.test(src))
   ok('spawnChild 在 nodeBin 为空时直接返回 false', /if \(!feiyuMjs \|\| !nodeBin\) return false/.test(src))
   ok('子进程挂了 error 监听', /p\.on\('error'/.test(src))

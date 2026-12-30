@@ -49,7 +49,7 @@ ok('缺省（无 web 段）按关闭处理', !AUTH.test(capabilityBlock({})))
 // ── ③ 执行闸门：web.mjs 只调同一个判定，不再各比布尔值 ────────────────────
 const webSrc = fs.readFileSync(path.join(root, 'tools', 'commands', 'web.mjs'), 'utf8')
 const personaSrc = fs.readFileSync(path.join(root, 'core', 'lib', 'persona.mjs'), 'utf8')
-ok('web.mjs 从 config 引入 selfUpgradeAllowed', /import\s*\{[^}]*selfUpgradeAllowed[^}]*\}\s*from\s*'\.\.\/lib\/config\.mjs'/.test(webSrc))
+ok('web.mjs 从 config 引入 selfUpgradeAllowed', /import\s*\{[^}]*selfUpgradeAllowed[^}]*\}\s*from\s*'\.\.\/\.\.\/core\/lib\/config\.mjs'/.test(webSrc))
 const gateUses = webSrc.match(/selfUpgradeAllowed\(cfg\)/g) || []
 ok('web.mjs 的执行闸门与提示行都调 selfUpgradeAllowed（≥2 处）', gateUses.length >= 2, '实际 ' + gateUses.length)
 ok('web.mjs 不再比较 selfUpgrade 布尔值', !/selfUpgrade\?\.enabled\s*[!=]==?\s*(?:true|false)/.test(webSrc))

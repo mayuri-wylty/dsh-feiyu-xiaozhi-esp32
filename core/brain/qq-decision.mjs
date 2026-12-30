@@ -2,11 +2,15 @@
 //
 // 纯内核模块：严禁 import lib/ / tools/ / connectors/；
 // 消费 brain_events，决策结果写入 outbox_items 审稿队列（遵守外发安全铁律）。
+import fs from 'node:fs'
 import * as guard from '../lib/guard.mjs'
 import * as memory from '../lib/memory.mjs'
 import * as llm from '../lib/llm.mjs'
+import { dataPath } from '../lib/paths.mjs'
+import * as quoteIndex from '../lib/quote.mjs'
 import { buildMessages } from '../lib/persona.mjs'
-import { parseEmotionTag, emotionProfile } from '../lib/emotion.mjs'
+import { parseEmotionTag, emotionProfile, splitVoiceParts } from '../lib/emotion.mjs'
+import { synth } from '../lib/tts.mjs'
 import { splitSticker, pickSticker } from '../lib/stickers.mjs'
 import { mentionsDays, sanitizeDayClaims } from '../lib/timefix.mjs'
 import * as brain from './index.mjs'
@@ -113,17 +117,63 @@ export function evaluateGroupCooldown(groupId, { now = Date.now(), cooldownMs = 
   return { allowed: true, waitMs: 0 }
 }
 
-/** 生成 QQ 回复决策（情绪解析、表情挑选、气泡拆分与天数护栏）。 */
+/** 读取当天网志段落顶部若干条（避免误读文件末尾旧记录）。 */
+export function todayWebLines(max = 3) {
+  try {
+    const file = dataPath('web-log.md')
+    if (!fs.existsSync(file)) return []
+    const today = new Date().toLocaleDateString('sv-SE')
+    const raw = fs.readFileSync(file, 'utf8')
+    const marker = `## ${today}`
+    const start = raw.indexOf(marker)
+    if (start < 0) return []
+    const after = raw.slice(start + marker.length)
+    const nextIdx = after.indexOf('\n## ')
+    const section = nextIdx >= 0 ? after.slice(0, nextIdx) : after
+    return section.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('- ')).slice(0, Math.max(1, max))
+  } catch (e) {
+    void e
+    return []
+  }
+}
+
+/** 解析被引用消息 ID 为可读提示行。 */
+export function resolveQuote(replyId) {
+  const id = String(replyId || '').trim()
+  if (!id) return ''
+  return quoteIndex.describe(quoteIndex.get(id))
+}
+
+/** 预热历史消息到引用索引，确保老消息被引用时可取回原文。 */
+export function warmQuoteIndex(messages = []) {
+  let count = 0
+  for (const m of Array.isArray(messages) ? messages : []) {
+    const id = m?.message_id ?? m?.id
+    if (!id) continue
+    quoteIndex.remember(id, { text: String(m?.text ?? m?.content ?? ''), who: m?.who || 'other', name: m?.name || '' })
+    count += 1
+  }
+  return count
+}
+
+/** 登记 QQ 主动搭话推送（显式标记 kind: 'push'，防止淹没对话回忆窗口）。 */
+export function recordQqProactivePush({ chatId, userId, text }) {
+  return memory.remember('qq', chatId, userId, 'assistant', text, { kind: 'push' })
+}
+
+/** 生成 QQ 回复决策（情绪解析、表情挑选、气泡拆分、语音段规划与天数护栏）。 */
 export async function decideQqReply({
   platform = 'qq',
   chatId,
   userId,
   userText,
+  replyId = '',
   isGroup = false,
   atMe = false,
   lastMsgTs = 0,
   turnsToday = 0,
   cooldownMs = 25_000,
+  wantVoice = false,
   chatFn = (m, opts) => llm.chat(m, opts),
 } = {}) {
   const text = String(userText || '').trim()
@@ -131,24 +181,38 @@ export async function decideQqReply({
   if (isGroup && !evaluateGroupCooldown(chatId, { atMe, cooldownMs }).allowed) {
     return { skip: true, reason: 'group_cooldown', bubbles: [], emotion: null, sticker: null }
   }
-  memory.remember('qq', chatId, userId, 'user', text, { at: Date.now(), proc: 'qq-decision' })
+  const quoteLine = replyId ? resolveQuote(replyId) : ''
+  const memText = quoteLine ? `${quoteLine}\n${text}` : text
+  memory.remember('qq', chatId, userId, 'user', memText, { at: Date.now(), proc: 'qq-decision' })
   const brained = brain.assembleFor({ platform, userText: text, chatId, userId, isGroup, turnsToday })
-  const msgs = brained?.messages ?? buildMessages({ platform, userText: text, chatId, userId, isGroup, turnsToday })
+  const msgs = brained?.messages ?? buildMessages({ platform, userText: text, chatId, userId, isGroup, turnsToday, quote: quoteLine })
   const resp = await chatFn(msgs, { temperature: 0.85 })
-  const raw = String(resp?.content ?? resp ?? '')
-  const { emotion, text: withoutEmo } = parseEmotionTag(raw)
+  const out = String(resp?.content ?? resp ?? '')
+  const { emotion, text: withoutEmo } = parseEmotionTag(out)
   const { text: bodyRaw, tag } = splitSticker(withoutEmo)
-  let cleanText = guard.clean(bodyRaw)
-  if (cleanText && mentionsDays(cleanText) && lastMsgTs > 0) {
-    cleanText = sanitizeDayClaims(cleanText, Math.max(0, Date.now() - lastMsgTs))
+  let plain = guard.clean(bodyRaw)
+  if (plain && mentionsDays(plain) && lastMsgTs > 0) {
+    plain = sanitizeDayClaims(plain, Math.max(0, Date.now() - lastMsgTs))
   }
-  if (!cleanText || cleanText.toUpperCase() === 'SKIP') {
+  if (!plain || plain.toUpperCase() === 'SKIP') {
     return { skip: true, reason: 'model_skip', bubbles: [], emotion: null, sticker: null }
   }
-  const bubbles = splitBubbles(cleanText, 3, 42)
+  let voiceParts = []
+  let restText = plain
+  if (wantVoice) {
+    const parts = splitVoiceParts(plain)
+    let spokeParts = 0
+    for (const line of parts.voice || []) {
+      const audio = await synth(line, undefined, { emotion })
+      if (audio) { voiceParts.push(audio); spokeParts += 1 }
+    }
+    if (!spokeParts) restText = plain
+    else restText = parts.rest || ''
+  }
+  const bubbles = splitBubbles(restText || plain, 3, 42)
   const sticker = tag ? pickSticker(tag) : null
   const profile = emotion ? emotionProfile(emotion) : null
-  return { skip: false, text: cleanText, bubbles, emotion, emotionProfile: profile, sticker }
+  return { skip: false, text: plain, restText, bubbles, voiceParts, emotion, emotionProfile: profile, sticker }
 }
 
 /** 消费 brain_events 入站 QQ 事件，决策后写入 outbox_items 队列。 */
