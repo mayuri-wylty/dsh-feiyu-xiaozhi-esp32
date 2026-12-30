@@ -181,11 +181,16 @@ const EXPECTED = [
   '/dsh-feiyu/api/outbox/learned-rules',
   '/dsh-feiyu/api/esp32/presence-report',
   '/dsh-feiyu/api/esp32/tactile',
+  // V5 Local Connector Protocol 4 条 exact 路由（N30 挂载）
+  '/dsh-feiyu/api/connector/inbound',
+  '/dsh-feiyu/api/connector/outbox',
+  '/dsh-feiyu/api/connector/outbox/ack',
+  '/dsh-feiyu/api/connector/heartbeat',
 ]
 
 const { default: plugin } = await import('../lib/index.js')
 
-test('apply：注册 67 条 exact 路由，集合完备且无重复（松绑脆弱注册顺序耦合）', () => {
+test('apply：注册 71 条 exact 路由，集合完备且无重复（松绑脆弱注册顺序耦合）', () => {
   plugin.apply(ctx)
   assert.ok(registered.every((r) => r.kind === 'exact'), '所有宿主路由均应为 exact 匹配')
   const actualPaths = registered.map((r) => r.path)
@@ -340,6 +345,8 @@ test('医生：GET /api/doctor 秒回真实清单，条目形状固定；fix 只
   assert.equal(typeof b.checkedAt, 'number')
   assert.ok(Array.isArray(b.entries), 'entries 必须是数组')
   assert.ok(Array.isArray(b.fixable), 'fixable 必须是数组')
+  assert.ok(b.connectors && typeof b.connectors === 'object', 'connectors 心跳摘要缺失')
+  assert.equal(typeof b.connectors.online, 'number')
   assert.deepEqual(Object.keys(b.counts).sort(), ['blocker', 'info', 'warn'])
 
   for (const e of b.entries) {
